@@ -42,6 +42,7 @@ pub const BASE_BUILD_DIRS: &[&str] = &[DIR_ASSETS, DIR_SETTINGS, DIR_PACKAGES];
 
 /// Built-in schemes and the project folders they point at.
 pub const BUILTIN_SCHEMES: &[(&str, &str)] = &[
+	("Root", ""),
 	("Assets", DIR_ASSETS),
 	("Worlds", DIR_WORLDS),
 	("Shaders", DIR_SHADERS),

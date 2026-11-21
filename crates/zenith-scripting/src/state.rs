@@ -1,0 +1,24 @@
+use wasmtime_wasi::{ResourceTable, WasiCtx, WasiCtxView, WasiView};
+
+pub struct State {
+	pub wasi_ctx: WasiCtx,
+	pub resource_table: ResourceTable,
+}
+
+impl Default for State {
+	fn default() -> Self {
+		Self {
+			wasi_ctx: WasiCtx::builder().inherit_stdio().inherit_args().build(),
+			resource_table: ResourceTable::new(),
+		}
+	}
+}
+
+impl WasiView for State {
+	fn ctx(&mut self) -> WasiCtxView<'_> {
+		WasiCtxView {
+			ctx: &mut self.wasi_ctx,
+			table: &mut self.resource_table,
+		}
+	}
+}

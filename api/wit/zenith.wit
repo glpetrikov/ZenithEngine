@@ -1,0 +1,21 @@
+package zenith:main@0.1.0;
+
+interface zenith-script {
+    resource zenith-script {
+        ready-to-go: func();
+        frame: func();
+        fixed-frame: func();
+        late-frame: func();
+        on-enable: func();
+        on-disable: func();
+        on-destroy: func();
+    }
+
+    list-scripts: func() -> list<string>;
+    create: func(name: string) -> option<zenith-script>;
+}
+world script {
+    import zenith:logging/log@0.1.0;
+
+    export zenith-script;
+}

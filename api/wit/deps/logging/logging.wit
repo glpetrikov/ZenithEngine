@@ -1,0 +1,9 @@
+package zenith:logging@0.1.0;
+
+interface log {
+    debug: func(message: string);
+    trace: func(message: string);
+    info: func(message: string);
+    warn: func(message: string);
+    error: func(message: string);
+}

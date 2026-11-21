@@ -11,6 +11,10 @@ pub use thiserror::Error;
 /// `ZenithEngine` Errors
 #[derive(Debug, Error)]
 pub enum ZenithError {
+	// === Scripting ===
+	#[error("Wasm error: {0}")]
+	Wasm(String),
+
 	// === Project Errors ===
 	#[error("Unsupported project version")]
 	UnsupportedProjectVersion,

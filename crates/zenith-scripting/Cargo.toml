@@ -9,6 +9,15 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+wasmtime = "50.0.2"
+wasmtime-wasi = "50.0.2"
+zenith_filesystem = {version = "0.1.0", path = "../zenith_filesystem" }
+zenith_error = {version = "0.1.0", path = "../zenith_error" }
+tracing = "0.1.0"
+zenith_log = {version = "0.1.0", path = "../zenith_log" }
+toml = "1.2.1"
+# pollster = "1.0.3"
 
 [lints]
 workspace = true

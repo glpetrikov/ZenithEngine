@@ -1,0 +1,13 @@
+[package]
+name = "test_scripts"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "Assets/Scripts/test.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+zenith-sdk = { path = "../../api/rust" }
+
+[workspace]

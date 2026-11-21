@@ -56,6 +56,23 @@ impl Schemes {
 			.roots
 			.get(path.scheme())
 			.ok_or_else(|| ZenithError::SchemeNotRegistered(path.scheme().to_string()))?;
+		// The scheme of the project root has an empty folder: the path is the
+		// project-relative path itself (a leading `/` would leave the root).
+		if root.is_empty() {
+			let top = path.path().split('/').next().unwrap_or_default();
+			// The repository is closed for every scheme: a hook in
+			// `.git/hooks` runs programs.
+			if top == DIR_GIT {
+				return Err(ZenithError::InvalidZPath(format!(
+					"{path}: the repository is not reachable through a scheme"
+				)));
+			}
+			return Ok(if path.path().is_empty() {
+				".".to_string()
+			} else {
+				path.path().to_string()
+			});
+		}
 		Ok(if path.path().is_empty() {
 			root.clone()
 		} else {
@@ -118,6 +135,17 @@ mod tests {
 				Err(ZenithError::SchemeNotRegistered(_))
 			),
 			"unknown scheme"
+		);
+
+		assert_eq!(
+			s.resolve(&ZPath::parse("Root://Test.zenithproject")?)?,
+			"Test.zenithproject",
+			"the project root: no leading slash"
+		);
+		assert_eq!(s.resolve(&ZPath::parse("Root://")?)?, ".", "the root itself");
+		assert!(
+			s.resolve(&ZPath::parse("Root://.git/hooks/pre-commit")?).is_err(),
+			"the repository is closed"
 		);
 
 		s.register("textures", "Assets/Textures")?;
