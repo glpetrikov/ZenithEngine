@@ -64,8 +64,21 @@ impl ScriptModule {
 		})
 	}
 
+	fn push_time(&mut self) {
+		let (delta, fixed_delta) = {
+			let state = self.store.data();
+			(state.delta, state.fixed_delta)
+		};
+
+		let api = self.bindings.zenith_main_zenith_script();
+		call(&mut self.store, "<module>", "update_time", |s| {
+			api.call_update_time(s, delta, fixed_delta)
+		});
+	}
+
 	pub fn frame(&mut self, delta: f32) {
 		self.store.data_mut().delta = delta;
+		self.push_time();
 		let api = self.bindings.zenith_main_zenith_script().zenith_script();
 
 		for instance in self.instances.iter_mut().filter(|i| i.enabled) {
@@ -97,6 +110,7 @@ impl ScriptModule {
 
 	pub fn fixed_frame(&mut self, fixed_delta: f32) {
 		self.store.data_mut().fixed_delta = fixed_delta;
+		self.push_time();
 		let api = self.bindings.zenith_main_zenith_script().zenith_script();
 
 		for instance in self.instances.iter().filter(|i| i.enabled && i.started) {

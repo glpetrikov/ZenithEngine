@@ -20,19 +20,14 @@ pub struct Scripting<'a> {
 }
 
 impl<'a> Scripting<'a> {
-	/// ## Builds scripts with `build_trusted` and loads them
+	/// ## Builds scripts with `build_trusted` and loads every target
 	///
 	/// ## Errors
-	/// if the build fails or the WASM cannot be loaded
+	/// if the build fails or a WASM cannot be loaded
 	#[instrument(skip(project))]
 	pub fn new(project: &'a Project) -> ZResult<Self> {
 		// TODO: add Pre-compiled WASM (cwasm)
 		let build = BuildSettings::load_or_create(project)?;
-
-		let wasm_path = project
-			.disk_path(&ZPath::new(&build.wasm_output_path)?)
-			.ok_or_else(|| ZenithError::InvalidProject("Cannot resolve WASM output path".to_string()))?;
-
 		builder::build_trusted(project)?;
 
 		let mut config = Config::new();
@@ -55,7 +50,13 @@ impl<'a> Scripting<'a> {
 			project,
 		};
 
-		scripting.load_module(&wasm_path)?;
+		for target in &build.targets {
+			let wasm_path = project
+				.disk_path(&ZPath::new(&target.wasm_output_path)?)
+				.ok_or_else(|| ZenithError::InvalidProject(format!("Cannot resolve WASM path of {}", target.name)))?;
+
+			scripting.load_module(&wasm_path)?;
+		}
 
 		Ok(scripting)
 	}

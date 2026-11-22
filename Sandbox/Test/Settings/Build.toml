@@ -1,7 +1,4 @@
+[[target]]
+name = "rust"
 wasm_output_path = "Temp://Target/wasm32-wasip2/debug/test_scripts.wasm"
-
 command = ["cargo", "build", "--target", "wasm32-wasip2"]
-
-windows_command = ["cargo", "build", "--target", "wasm32-wasip2"]
-linux_command = ["cargo", "build", "--target", "wasm32-wasip2"]
-macos_command = ["cargo", "build", "--target", "wasm32-wasip2"]

@@ -26,18 +26,10 @@ pub enum TargetOs {
 	MacOs,
 	Unknown,
 }
-
 #[derive(Deserialize, Serialize, Default)]
 pub struct BuildSettings {
-	pub(crate) wasm_output_path: String,
-	#[serde(default)]
-	command: Vec<String>,
-	#[serde(default)]
-	windows_command: Vec<String>,
-	#[serde(default)]
-	linux_command: Vec<String>,
-	#[serde(default)]
-	macos_command: Vec<String>,
+	#[serde(default, rename = "target")]
+	pub targets: Vec<BuildTarget>,
 }
 
 impl BuildSettings {
@@ -55,7 +47,23 @@ impl BuildSettings {
 
 		toml::from_str(&project.read_string(&path)?).map_err(|e| ZenithError::Toml(e.to_string()))
 	}
+}
 
+#[derive(Deserialize, Serialize, Default)]
+pub struct BuildTarget {
+	pub name: String,
+	pub wasm_output_path: String,
+	#[serde(default)]
+	command: Vec<String>,
+	#[serde(default)]
+	windows_command: Vec<String>,
+	#[serde(default)]
+	linux_command: Vec<String>,
+	#[serde(default)]
+	macos_command: Vec<String>,
+}
+
+impl BuildTarget {
 	fn command(&self) -> &[String] {
 		let os_command = match TARGET_OS {
 			TargetOs::Windows => &self.windows_command,
@@ -72,29 +80,31 @@ impl BuildSettings {
 	}
 }
 
-/// ## Builds scripts in project. Runs ANY command from Build.toml.
+/// ## Builds every target in Build.toml. Runs ANY command from it.
 ///
 /// ## Errors
-/// if Build.toml is invalid or the build command fails
+/// if Build.toml is invalid or a build command fails
 #[instrument(skip(project))]
 pub fn build_trusted(project: &Project) -> ZResult<()> {
 	let build = BuildSettings::load_or_create(project)?;
-
-	let (program, args) = build
-		.command()
-		.split_first()
-		.ok_or_else(|| ZenithError::Other("Build command is empty".to_string()))?;
 
 	let project_path = project
 		.disk_path(&ZPath::new("Root://")?)
 		.ok_or_else(|| ZenithError::InvalidProject("Cannot get Root://".to_string()))?;
 
-	zenith_log::info!(target: "zenith_script", "Building scripts");
+	for target in &build.targets {
+		let (program, args) = target
+			.command()
+			.split_first()
+			.ok_or_else(|| ZenithError::Other(format!("Build command of {} is empty", target.name)))?;
 
-	let status = Command::new(program).args(args).current_dir(project_path).status()?;
+		zenith_log::info!(target: "zenith_script", build_target = %target.name, "Building scripts");
 
-	if !status.success() {
-		return Err(ZenithError::Other(format!("Build command failed: {status}")));
+		let status = Command::new(program).args(args).current_dir(&project_path).status()?;
+
+		if !status.success() {
+			return Err(ZenithError::Other(format!("Build of {} failed: {status}", target.name)));
+		}
 	}
 
 	Ok(())

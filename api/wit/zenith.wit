@@ -13,6 +13,8 @@ interface zenith-script {
 
     list-scripts: func() -> list<string>;
     create: func(name: string) -> option<zenith-script>;
+
+    update-time: func(delta: f32, fixed-delta: f32);
 }
 
 world script {

@@ -30,7 +30,28 @@ pub mod log {
 }
 
 pub mod time {
-	pub use crate::bindings::zenith::time::time::{delta, fixed_delta};
+	use std::cell::Cell;
+
+	thread_local! {
+		static DELTA: Cell<f32> = const { Cell::new(0.0) };
+		static FIXED_DELTA: Cell<f32> = const { Cell::new(0.0) };
+	}
+
+	#[doc(hidden)]
+	pub fn __set(delta: f32, fixed_delta: f32) {
+		DELTA.set(delta);
+		FIXED_DELTA.set(fixed_delta);
+	}
+
+	/// Seconds since the previous frame
+	pub fn delta() -> f32 {
+		DELTA.get()
+	}
+
+	/// Seconds per fixed step
+	pub fn fixed_delta() -> f32 {
+		FIXED_DELTA.get()
+	}
 }
 
 pub mod prelude {
@@ -90,7 +111,7 @@ impl bindings::exports::zenith::main::zenith_script::GuestZenithScript for Scrip
 
 #[macro_export]
 macro_rules! register_scripts {
-	($($ty:ty),+ $(,)?) => {
+	($($ty:ident),+ $(,)?) => {
 		struct __ZenithComponent;
 
 		impl $crate::__private::Guest for __ZenithComponent {
@@ -110,6 +131,10 @@ macro_rules! register_scripts {
 				)+
 				::std::option::Option::None
 			}
+
+			fn update_time(delta: f32, fixed_delta: f32) {
+				$crate::time::__set(delta, fixed_delta);
+			}
 		}
 
 		$crate::bindings::__export_zenith_script!(__ZenithComponent);
@@ -118,7 +143,7 @@ macro_rules! register_scripts {
 
 #[macro_export]
 macro_rules! register_script {
-	($ty:ty) => {
+	($ty:ident) => {
 		$crate::register_scripts!($ty);
 	};
 }
