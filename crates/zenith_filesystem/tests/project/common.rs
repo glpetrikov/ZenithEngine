@@ -22,6 +22,11 @@ pub fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
 	for entry in std::fs::read_dir(from)? {
 		let entry = entry?;
 		let target = to.join(entry.file_name());
+		// Folders that tools make in a project (npm, the script build, the
+		// temporary files): large, and some of their files are locked.
+		if matches!(entry.file_name().to_str(), Some("node_modules" | "Temp" | "target")) {
+			continue;
+		}
 		if entry.file_type()?.is_dir() {
 			copy_tree(&entry.path(), &target)?;
 		} else {

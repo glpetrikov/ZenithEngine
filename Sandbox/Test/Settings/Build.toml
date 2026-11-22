@@ -2,3 +2,9 @@
 name = "rust"
 wasm_output_path = "Temp://Target/wasm32-wasip2/debug/test_scripts.wasm"
 command = ["cargo", "build", "--target", "wasm32-wasip2"]
+
+[[target]]
+name = "ts"
+wasm_output_path = "Temp://ts/scripts.wasm"
+command = ["npm", "run", "build"]
+windows_command = ["npm.cmd", "run", "build"]

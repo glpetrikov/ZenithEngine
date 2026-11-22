@@ -1,0 +1,13 @@
+{
+	"compilerOptions": {
+		"target": "es2022",
+		"module": "es2022",
+		"moduleResolution": "bundler",
+		"strict": true,
+		"noEmit": true,
+		"paths": {
+			"zenith:logging/log@0.1.0": ["./types/interfaces/zenith-logging-log.d.ts"],
+			"zenith:time/time@0.1.0": ["./types/interfaces/zenith-time-time.d.ts"]
+		}
+	}
+}

@@ -13,7 +13,10 @@ wasmtime::component::bindgen!({
 	world: "zenith:main/script",
 });
 
-pub(crate) const FUEL_PER_CALL: u64 = 42_000;
+/// Fuel for one script hook call, protects against endless loops
+pub const FUEL_PER_CALL: u64 = 50_000_000;
+/// Fuel for loading a module: instantiation, listing and creating scripts
+pub const FUEL_FOR_LOAD: u64 = 10_000_000_000;
 
 pub(crate) trait IntoZenithWasm<T> {
 	fn into_wasm_err(self) -> ZResult<T>;

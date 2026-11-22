@@ -55,7 +55,7 @@ pub mod time {
 }
 
 pub mod prelude {
-	pub use crate::{Script, debug, error, info, register_script, register_scripts, time, trace, warn};
+	pub use crate::{Script, debug, error, info, time, trace, warn, zenith_register};
 }
 
 /// Trait every Zenith script implements
@@ -138,13 +138,6 @@ macro_rules! register_scripts {
 		}
 
 		$crate::bindings::__export_zenith_script!(__ZenithComponent);
-	};
-}
-
-#[macro_export]
-macro_rules! register_script {
-	($ty:ident) => {
-		$crate::register_scripts!($ty);
 	};
 }
 

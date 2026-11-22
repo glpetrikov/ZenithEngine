@@ -3,3 +3,5 @@ Trash/
 # zenith:begin
 /Builds/
 # zenith:end
+
+node_modules

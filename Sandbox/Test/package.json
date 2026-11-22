@@ -1,0 +1,20 @@
+{
+  "name": "test",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "build": "esbuild Assets/Scripts/main.ts --bundle --format=esm --platform=neutral --main-fields=main --external:zenith:* --outfile=Temp/ts/main.js && jco componentize Temp/ts/main.js --wit ../../api/wit --world-name script --disable http --disable fetch-event -o Temp/ts/scripts.wasm"
+  },
+  "keywords": [],
+  "type": "module",
+  "devDependencies": {
+    "@bytecodealliance/componentize-js": "^0.23.0",
+    "@bytecodealliance/jco": "^1.42.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "zenith-sdk": "file:../../api/ts"
+  }
+}

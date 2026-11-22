@@ -1,0 +1,7 @@
+{
+	"name": "zenith-sdk",
+	"version": "0.1.0",
+	"type": "module",
+	"main": "zenith-sdk.ts",
+	"types": "zenith-sdk.ts"
+}

@@ -37,4 +37,4 @@ impl Script for Greeter {
 	}
 }
 
-register_scripts!(Counter, Greeter);
+zenith_register!(Counter, Greeter);

@@ -6,7 +6,7 @@ use wasmtime::{
 };
 use zenith_error::ZResult;
 
-use crate::{FUEL_PER_CALL, IntoZenithWasm, Script, state::State};
+use crate::{FUEL_FOR_LOAD, FUEL_PER_CALL, IntoZenithWasm, Script, state::State};
 
 pub struct ScriptInstance {
 	name: String,
@@ -29,7 +29,7 @@ impl ScriptModule {
 	/// if the component cannot be loaded or instantiated
 	pub fn load(engine: &Engine, linker: &Linker<State>, wasm_path: impl AsRef<Path>) -> ZResult<Self> {
 		let mut store = Store::new(engine, State::default());
-		store.set_fuel(FUEL_PER_CALL).into_wasm_err()?;
+		store.set_fuel(FUEL_FOR_LOAD).into_wasm_err()?;
 
 		let component = Component::from_file(engine, wasm_path).into_wasm_err()?;
 		let bindings = Script::instantiate(&mut store, &component, linker).into_wasm_err()?;
@@ -39,7 +39,7 @@ impl ScriptModule {
 
 		let mut instances = Vec::new();
 		for name in names {
-			store.set_fuel(FUEL_PER_CALL).into_wasm_err()?;
+			store.set_fuel(FUEL_FOR_LOAD).into_wasm_err()?;
 
 			let Some(resource) = api.call_create(&mut store, &name).into_wasm_err()? else {
 				zenith_log::warn!(target: "zenith_script", script = %name, "listed but not created");
