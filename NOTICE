@@ -71,21 +71,21 @@ cap-primitives with version 4.0.3 under Apache License 2.0.
 
 cap-std with version 4.0.3 under Apache License 2.0.
 
-cranelift-bforest with version 0.137.2 under Apache License 2.0.
+cranelift-bforest with version 0.137.3 under Apache License 2.0.
 
-cranelift-codegen-meta with version 0.137.2 under Apache License 2.0.
+cranelift-codegen-meta with version 0.137.3 under Apache License 2.0.
 
-cranelift-codegen-shared with version 0.137.2 under Apache License 2.0.
+cranelift-codegen-shared with version 0.137.3 under Apache License 2.0.
 
-cranelift-codegen with version 0.137.2 under Apache License 2.0.
+cranelift-codegen with version 0.137.3 under Apache License 2.0.
 
-cranelift-control with version 0.137.2 under Apache License 2.0.
+cranelift-control with version 0.137.3 under Apache License 2.0.
 
-cranelift-entity with version 0.137.2 under Apache License 2.0.
+cranelift-entity with version 0.137.3 under Apache License 2.0.
 
-cranelift-frontend with version 0.137.2 under Apache License 2.0.
+cranelift-frontend with version 0.137.3 under Apache License 2.0.
 
-cranelift-native with version 0.137.2 under Apache License 2.0.
+cranelift-native with version 0.137.3 under Apache License 2.0.
 
 fs-set-times with version 0.20.3 under Apache License 2.0.
 
@@ -125,29 +125,29 @@ wasmparser with version 0.261.0 under Apache License 2.0.
 
 wasmprinter with version 0.261.0 under Apache License 2.0.
 
-wasmtime-environ with version 50.0.2 under Apache License 2.0.
+wasmtime-environ with version 50.0.3 under Apache License 2.0.
 
-wasmtime-internal-cache with version 50.0.2 under Apache License 2.0.
+wasmtime-internal-cache with version 50.0.3 under Apache License 2.0.
 
-wasmtime-internal-cranelift with version 50.0.2 under Apache License 2.0.
+wasmtime-internal-cranelift with version 50.0.3 under Apache License 2.0.
 
-wasmtime-internal-fiber with version 50.0.2 under Apache License 2.0.
+wasmtime-internal-fiber with version 50.0.3 under Apache License 2.0.
 
-wasmtime-internal-unwinder with version 50.0.2 under Apache License 2.0.
+wasmtime-internal-unwinder with version 50.0.3 under Apache License 2.0.
 
-wasmtime-wasi with version 50.0.2 under Apache License 2.0.
+wasmtime-wasi with version 50.0.3 under Apache License 2.0.
 
-wasmtime with version 50.0.2 under Apache License 2.0.
+wasmtime with version 50.0.3 under Apache License 2.0.
 
 wast with version 263.0.0 under Apache License 2.0.
 
 wat with version 1.263.0 under Apache License 2.0.
 
-wiggle-generate with version 50.0.2 under Apache License 2.0.
+wiggle-generate with version 50.0.3 under Apache License 2.0.
 
-wiggle-macro with version 50.0.2 under Apache License 2.0.
+wiggle-macro with version 50.0.3 under Apache License 2.0.
 
-wiggle with version 50.0.2 under Apache License 2.0.
+wiggle with version 50.0.3 under Apache License 2.0.
 
 winx with version 0.36.4 under Apache License 2.0.
 
@@ -845,15 +845,15 @@ blake3 with version 1.8.7 under Apache License 2.0.
 
 constant_time_eq with version 0.4.2 under Apache License 2.0.
 
-cranelift-assembler-x64-meta with version 0.137.2 under Apache License 2.0.
+cranelift-assembler-x64-meta with version 0.137.3 under Apache License 2.0.
 
-cranelift-assembler-x64 with version 0.137.2 under Apache License 2.0.
+cranelift-assembler-x64 with version 0.137.3 under Apache License 2.0.
 
-cranelift-bitset with version 0.137.2 under Apache License 2.0.
+cranelift-bitset with version 0.137.3 under Apache License 2.0.
 
-cranelift-isle with version 0.137.2 under Apache License 2.0.
+cranelift-isle with version 0.137.3 under Apache License 2.0.
 
-cranelift-srcgen with version 0.137.2 under Apache License 2.0.
+cranelift-srcgen with version 0.137.3 under Apache License 2.0.
 
 dear-imgui-build-support with version 0.18.0 under Apache License 2.0.
 
@@ -975,9 +975,9 @@ proc-macro2 with version 1.0.107 under Apache License 2.0.
 
 profiling with version 1.0.18 under Apache License 2.0.
 
-pulley-interpreter with version 50.0.2 under Apache License 2.0.
+pulley-interpreter with version 50.0.3 under Apache License 2.0.
 
-pulley-macros with version 50.0.2 under Apache License 2.0.
+pulley-macros with version 50.0.3 under Apache License 2.0.
 
 quote with version 1.0.47 under Apache License 2.0.
 
@@ -1041,21 +1041,21 @@ utf8parse with version 0.2.2 under Apache License 2.0.
 
 variadics_please with version 2.0.0 under Apache License 2.0.
 
-wasmtime-internal-component-macro with version 50.0.2 under Apache License 2.0.
+wasmtime-internal-component-macro with version 50.0.3 under Apache License 2.0.
 
-wasmtime-internal-component-util with version 50.0.2 under Apache License 2.0.
+wasmtime-internal-component-util with version 50.0.3 under Apache License 2.0.
 
-wasmtime-internal-core with version 50.0.2 under Apache License 2.0.
+wasmtime-internal-core with version 50.0.3 under Apache License 2.0.
 
-wasmtime-internal-jit-debug with version 50.0.2 under Apache License 2.0.
+wasmtime-internal-jit-debug with version 50.0.3 under Apache License 2.0.
 
-wasmtime-internal-jit-icache-coherence with version 50.0.2 under Apache License 2.0.
+wasmtime-internal-jit-icache-coherence with version 50.0.3 under Apache License 2.0.
 
-wasmtime-internal-versioned-export-macros with version 50.0.2 under Apache License 2.0.
+wasmtime-internal-versioned-export-macros with version 50.0.3 under Apache License 2.0.
 
-wasmtime-internal-wit-bindgen with version 50.0.2 under Apache License 2.0.
+wasmtime-internal-wit-bindgen with version 50.0.3 under Apache License 2.0.
 
-wasmtime-wasi-io with version 50.0.2 under Apache License 2.0.
+wasmtime-wasi-io with version 50.0.3 under Apache License 2.0.
 
 wast with version 35.0.2 under Apache License 2.0.
 

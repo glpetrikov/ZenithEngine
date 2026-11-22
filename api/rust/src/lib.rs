@@ -29,8 +29,12 @@ pub mod log {
 	pub use crate::bindings::zenith::logging::log::{debug, error, info, trace, warn};
 }
 
+pub mod time {
+	pub use crate::bindings::zenith::time::time::{delta, fixed_delta};
+}
+
 pub mod prelude {
-	pub use crate::{Script, debug, error, info, register_script, register_scripts, trace, warn};
+	pub use crate::{Script, debug, error, info, register_script, register_scripts, time, trace, warn};
 }
 
 /// Trait every Zenith script implements

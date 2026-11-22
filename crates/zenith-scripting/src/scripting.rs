@@ -79,9 +79,9 @@ impl<'a> Scripting<'a> {
 	}
 
 	/// ## Every frame, before engine systems
-	pub fn frame(&mut self) {
+	pub fn frame(&mut self, delta: f32) {
 		for module in &mut self.modules {
-			module.frame();
+			module.frame(delta);
 		}
 	}
 
@@ -93,9 +93,9 @@ impl<'a> Scripting<'a> {
 	}
 
 	/// ## At a fixed rate (60 per second), before the physics step
-	pub fn fixed_frame(&mut self) {
+	pub fn fixed_frame(&mut self, fixed_delta: f32) {
 		for module in &mut self.modules {
-			module.fixed_frame();
+			module.fixed_frame(fixed_delta);
 		}
 	}
 }

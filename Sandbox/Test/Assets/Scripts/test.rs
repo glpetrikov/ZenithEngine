@@ -14,8 +14,10 @@ impl Script for Counter {
 	}
 
 	fn frame(&mut self) {
-		self.number += 1.0;
-		debug!("Number is {}", self.number);
+		self.number += 10.0 * time::delta();
+		info!("Number is {}", self.number);
+
+		info!("Fixed Delta is {}", time::fixed_delta())
 	}
 }
 

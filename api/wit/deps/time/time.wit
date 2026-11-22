@@ -1,0 +1,6 @@
+package zenith:time@0.1.0;
+
+interface time {
+    delta: func() -> f32;
+    fixed-delta: func() -> f32;
+}

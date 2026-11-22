@@ -3,6 +3,8 @@ use wasmtime_wasi::{ResourceTable, WasiCtx, WasiCtxView, WasiView};
 pub struct State {
 	pub wasi_ctx: WasiCtx,
 	pub resource_table: ResourceTable,
+	pub delta: f32,
+	pub fixed_delta: f32,
 }
 
 impl Default for State {
@@ -10,6 +12,8 @@ impl Default for State {
 		Self {
 			wasi_ctx: WasiCtx::builder().inherit_stdio().inherit_args().build(),
 			resource_table: ResourceTable::new(),
+			delta: 0.0,
+			fixed_delta: 1.0 / 60.0,
 		}
 	}
 }

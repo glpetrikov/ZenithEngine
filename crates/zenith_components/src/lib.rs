@@ -4,11 +4,38 @@ use serde::{Deserialize, Serialize};
 
 /// The time of the frame. The world sets it before its systems run; a system
 /// reads it as `Res<Time>`.
-#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct Time {
-	/// Seconds since the frame before.
-	pub dt: f32,
+	/// Seconds since the previous frame.
+	#[serde(alias = "Dt")]
+	pub delta: f32,
+	/// Seconds per fixed step.
+	pub fixed_delta: f32,
+	/// Seconds since the engine started.
+	pub elapsed: f64,
+	/// Frames since the engine started.
+	pub frame: u64,
+}
+
+impl Default for Time {
+	fn default() -> Self {
+		Self {
+			delta: 0.0,
+			fixed_delta: 1.0 / 60.0,
+			elapsed: 0.0,
+			frame: 0,
+		}
+	}
+}
+
+impl Time {
+	/// Call once per frame with the measured frame time.
+	pub fn advance(&mut self, delta: f32) {
+		self.delta = delta;
+		self.elapsed += f64::from(delta);
+		self.frame += 1;
+	}
 }
 
 #[derive(Component, Debug, Clone, Serialize, Deserialize)]

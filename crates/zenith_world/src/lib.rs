@@ -138,12 +138,12 @@ impl World {
 	/// Runs the game for a frame of `dt` seconds: sets [`Time`], runs the
 	/// systems, and ends the frame of the input.
 	#[instrument(skip(self))]
-	pub fn update_systems(&mut self, dt: f32) {
-		self.world.insert_resource(Time { dt });
+	pub fn update_systems(&mut self, delta: f32) {
+		self.world.resource_mut::<Time>().advance(delta);
 		self.schedule.run(&mut self.world);
 		// What only lasts a frame (new presses, mouse movement) is over now
 		// that the systems have seen it.
-		self.input_mut().end_frame(dt);
+		self.input_mut().end_frame(delta);
 	}
 
 	/// The input of the world: keyboard, mouse, gamepads and actions. Systems
@@ -405,13 +405,13 @@ mod tests {
 
 	#[allow(clippy::needless_pass_by_value)] // a system takes its parameters by value
 	fn tick(time: Res<Time>, mut clock: bevy_ecs::system::ResMut<Clock>) {
-		clock.0 += time.dt;
+		clock.0 += time.delta;
 	}
 
 	#[test]
 	fn systems_see_the_time_of_the_frame() {
 		let mut world = World::new("w");
-		assert_eq!(world.world().resource::<Time>().dt, 0.0, "a new world has a clock");
+		assert_eq!(world.world().resource::<Time>().delta, 0.0, "a new world has a clock");
 		world.world_mut().init_resource::<Clock>();
 		world.schedule_mut().add_systems(tick.into_configs());
 		world.update_systems(0.25);

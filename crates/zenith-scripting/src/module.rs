@@ -64,7 +64,8 @@ impl ScriptModule {
 		})
 	}
 
-	pub fn frame(&mut self) {
+	pub fn frame(&mut self, delta: f32) {
+		self.store.data_mut().delta = delta;
 		let api = self.bindings.zenith_main_zenith_script().zenith_script();
 
 		for instance in self.instances.iter_mut().filter(|i| i.enabled) {
@@ -94,7 +95,8 @@ impl ScriptModule {
 		}
 	}
 
-	pub fn fixed_frame(&mut self) {
+	pub fn fixed_frame(&mut self, fixed_delta: f32) {
+		self.store.data_mut().fixed_delta = fixed_delta;
 		let api = self.bindings.zenith_main_zenith_script().zenith_script();
 
 		for instance in self.instances.iter().filter(|i| i.enabled && i.started) {
