@@ -63,6 +63,8 @@ struct ViewParams(Option<wgpu::Buffer>);
 pub struct Sky {
 	intensity: f32,
 	layout: Option<LayoutId>,
+	/// The picture of the default sky, for a view with no `Environment`.
+	fallback: Option<wgpu::TextureView>,
 	// The pass of one view is prepared and recorded before the next view's.
 	pipeline: Option<PipelineId>,
 	group: Option<wgpu::BindGroup>,
@@ -73,6 +75,7 @@ impl Default for Sky {
 		Self {
 			intensity: 1.0,
 			layout: None,
+			fallback: None,
 			pipeline: None,
 			group: None,
 		}
@@ -101,6 +104,7 @@ impl RenderPass for Sky {
 
 	fn init(&mut self, ctx: &mut InitContext<'_>) -> ZResult<()> {
 		self.layout = Some(ctx.cache.layout(&layout_entries()));
+		self.fallback = Some(default_sky(ctx.device, ctx.queue));
 		if ctx.cache.named_shader(shaders::SKY).is_none() {
 			return Err(ZenithError::Other(format!("no shader {}", shaders::SKY)));
 		}
@@ -119,9 +123,12 @@ impl RenderPass for Sky {
 		) else {
 			return PassAction::Skip;
 		};
-		// The sky is not loaded yet: nothing to draw.
-		let Some(texture) = environment.texture else {
-			return PassAction::Skip;
+		// A picture that is not loaded yet: nothing to draw. A view with no
+		// picture by design gets the default sky.
+		let texture = match (environment.texture, &self.fallback) {
+			(Some(texture), _) => texture,
+			(None, Some(sky)) if environment.default_sky => sky.clone(),
+			_ => return PassAction::Skip,
 		};
 		let Some(layout) = ctx.cache.get_layout(layout_id).cloned() else {
 			return PassAction::Skip;
@@ -197,4 +204,56 @@ impl RenderPass for Sky {
 		pass.draw(0..3, 0..1);
 		Ok(())
 	}
+}
+
+/// The default sky as an equirectangular picture one pixel wide: a blue sky
+/// over a pale horizon, a grey ground under it. The rows go from the zenith
+/// (the top) to the nadir (the bottom).
+fn default_sky(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
+	const ROWS: u32 = 256;
+	const ZENITH: [f32; 3] = [0.03, 0.20, 1.10];
+	const HORIZON: [f32; 3] = [0.45, 0.70, 1.15];
+	const GROUND: [f32; 3] = [0.30, 0.31, 0.33];
+	let mut texels = Vec::with_capacity(ROWS as usize * 4);
+	for row in 0..ROWS {
+		// The height of the direction: 1 at the top, -1 at the bottom.
+		let up = 1.0 - 2.0 * (row as f32 + 0.5) / ROWS as f32;
+		let sky_amount = up.clamp(0.0, 1.0).sqrt();
+		let ground_amount = ((-up) / 0.15).clamp(0.0, 1.0);
+		for channel in 0..3 {
+			let sky = (ZENITH[channel] - HORIZON[channel]).mul_add(sky_amount, HORIZON[channel]);
+			let color = (GROUND[channel] - sky).mul_add(ground_amount, sky);
+			texels.push(half::f16::from_f32(color).to_bits());
+		}
+		texels.push(half::f16::from_f32(1.0).to_bits());
+	}
+	let texture = device.create_texture(&wgpu::TextureDescriptor {
+		label: Some("Zenith Default Sky"),
+		size: wgpu::Extent3d {
+			width: 1,
+			height: ROWS,
+			depth_or_array_layers: 1,
+		},
+		mip_level_count: 1,
+		sample_count: 1,
+		dimension: wgpu::TextureDimension::D2,
+		format: wgpu::TextureFormat::Rgba16Float,
+		usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+		view_formats: &[],
+	});
+	queue.write_texture(
+		texture.as_image_copy(),
+		bytemuck::cast_slice(&texels),
+		wgpu::TexelCopyBufferLayout {
+			offset: 0,
+			bytes_per_row: Some(8),
+			rows_per_image: Some(ROWS),
+		},
+		wgpu::Extent3d {
+			width: 1,
+			height: ROWS,
+			depth_or_array_layers: 1,
+		},
+	);
+	texture.create_view(&wgpu::TextureViewDescriptor::default())
 }

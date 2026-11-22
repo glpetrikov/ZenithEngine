@@ -51,10 +51,12 @@ fn a_cube_is_drawn_over_the_background() {
 	scene.spawn_cube(DVec3::ZERO);
 	// The mesh, the material and its textures arrive over a few frames.
 	scene.render_frames(30);
-	let background = scene.pixel(2, 2);
+	// The sky changes from the top to the bottom, so the background is read
+	// in the row of the cube.
+	let background = scene.pixel(2, SIZE / 2);
 	let center = scene.pixel(SIZE / 2, SIZE / 2);
 	assert_ne!(center, background, "the cube is in the middle");
-	assert_eq!(scene.pixel(SIZE - 3, SIZE - 3), background, "and not in the corner");
+	assert_eq!(scene.pixel(SIZE - 3, SIZE / 2), background, "and not at the edge");
 }
 
 #[test]
@@ -64,7 +66,7 @@ fn a_cube_behind_the_camera_is_not_seen() {
 	};
 	scene.spawn_cube(DVec3::new(0.0, 0.0, 10.0));
 	scene.render_frames(30);
-	assert_eq!(scene.pixel(SIZE / 2, SIZE / 2), scene.pixel(2, 2));
+	assert_eq!(scene.pixel(SIZE / 2, SIZE / 2), scene.pixel(2, SIZE / 2));
 }
 
 fn view(number: u32, target: ViewTarget, order: i32, viewport: Option<[f32; 4]>, clear: ClearMode) -> ExtractedView {

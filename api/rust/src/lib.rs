@@ -110,7 +110,7 @@ impl bindings::exports::zenith::main::zenith_script::GuestZenithScript for Scrip
 }
 
 #[macro_export]
-macro_rules! register_scripts {
+macro_rules! zenith_register {
 	($($ty:ident),+ $(,)?) => {
 		struct __ZenithComponent;
 

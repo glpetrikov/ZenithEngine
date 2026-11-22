@@ -214,6 +214,8 @@ pub struct EnvironmentData {
 	/// The number of mip levels of the picture.
 	pub mip_levels: u32,
 	pub intensity: f32,
+	/// There is no picture by design: the sky pass draws the default sky.
+	pub default_sky: bool,
 }
 
 /// Gives the sky of the view (the `Environment` of its camera).
@@ -228,19 +230,36 @@ impl RenderPass for InputEnvironment {
 
 	fn prepare(&mut self, ctx: &mut PrepareContext<'_>) -> PassAction {
 		let key = ctx.view.key;
-		let Some((sky, intensity)) = ctx
+		let Some(view) = ctx
 			.world
 			.get_resource::<ExtractedViews>()
 			.and_then(|views| views.0.iter().find(|view| view.key() == key))
-			.and_then(|view| view.environment)
 		else {
 			return PassAction::Skip;
+		};
+		// A 3D camera with no `Environment` gets the default sky; a 2D one (an
+		// orthographic camera) keeps the color it is cleared to.
+		let Some((sky, intensity)) = view.environment else {
+			if matches!(view.projection, crate::components::Projection::Orthographic { .. }) {
+				return PassAction::Skip;
+			}
+			ctx.set_data(
+				"environment",
+				EnvironmentData {
+					texture: None,
+					mip_levels: 1,
+					intensity: 1.0,
+					default_sky: true,
+				},
+			);
+			return PassAction::Run;
 		};
 		let texture = ctx.cache.texture(sky);
 		let data = EnvironmentData {
 			texture: texture.map(|texture| texture.view.clone()),
 			mip_levels: texture.map_or(1, |texture| texture.texture.mip_level_count()),
 			intensity,
+			default_sky: false,
 		};
 		ctx.set_data("environment", data);
 		PassAction::Run

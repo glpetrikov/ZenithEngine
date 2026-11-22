@@ -978,6 +978,12 @@ Every stage ends with something that can be checked.
 12. **The graph editor** with imnodes. *Done:* the panel Render Graph (Window menu): a list of the graphs of the renderer and of the project (`.zenithgraph` assets, loaded on a click), nodes and pins made from `PassDesc` (a pin is colored by what its slot carries, a title by the category of its pass), parameters as ImGui widgets made from `ParamDesc` right in the node, links by dragging (checked: output to input, the same kind of slot, not to itself; Ctrl-drag detaches), delete with the Delete key, adding a node from a menu on right click (by category), every edit goes into `Renderer::set_graph`, which compiles it, so the errors and warnings of the compiler are listed under the nodes and the nodes with errors are red; the last version that compiled keeps running. Save writes a project graph back, Save As puts a copy with a new id into `Assets/Graphs`; "Show in Viewport" draws the Viewport with the graph being edited; "Main graph" makes it the main one. Node positions come from the file, nodes without one are laid out in columns by depth, and the positions imnodes holds are written back. The pieces without a window (pins, links, layout, parameters, a UI run with no window) are tested; the panel was not run by hand. Left out: undo, copy and paste of nodes, a view of the textures of a graph (stage 15), renaming a graph.
 13. **PBR: the surface model, as soon as possible.** Cook-Torrance (GGX, Smith visibility, Schlick Fresnel) with energy-conserving diffuse, so plastic is plastic (a dielectric: a dull base color and a small white highlight) and metal is metal (the highlight takes the color of the metal, no diffuse); roughness and metallic as numbers and as textures (the packed metallic-roughness texture of glTF), occlusion and emissive maps, a normal scale; image based lighting by the split-sum method (a GGX-prefiltered environment with roughness in the mips, irradiance as spherical harmonics, a BRDF lookup), specular occlusion and horizon fade. See section 24. Check: a row of spheres, roughness from 0 to 1 across and metallic 0 and 1 in two rows, under the sky and a sun, that looks like the reference pictures of the same test in other engines.
 14. **PBR: detail from textures.** Texture slots and import settings per kind (sRGB for color, linear for data, channel packing into one texture), UV scale and offset per material, tiling detail maps, parallax occlusion mapping from a height map, triplanar mapping, vertex colors, and the extra layers: clear coat, anisotropy, sheen, transmission (with stage 20). Check: a brick wall with a height map that has depth when looked at from the side, and a floor that does not look tiled from afar.
+14a. **Depth of field, as soon as possible** (section 25). A setting of the
+    camera (focus distance, aperture, and the like), blurring what is in front
+    of the focus and what is behind it, as a node of the graph. Check: a row of
+    spheres with the focus on the middle one: the near ones and the far ones
+    blur, the middle one is sharp, and the focus distance changes in the
+    Details of the camera.
 15. **Line rendering and debug views.** A line renderer in the engine (not only for the editor): world-space lines with a thickness, a color and an optional depth test, batched, as an API for games and tools (`DebugDraw`: line, polyline, box, sphere, circle, arrow, frustum, grid) and as the `zenith.lines` pass; the editor passes (grid, gizmos, outline) move onto it. Debug views: a node `zenith.debug_view` that shows a buffer of the graph instead of the picture, with a mode and a palette: depth (a color ramp from near to far, linear or logarithmic, with the range as parameters), normals, roughness, velocity, entity id (a color per id), overdraw, lights per cluster (a heat map), shadow cascades (a color per cascade), mip level, wireframe. A Debug view menu in the Viewport chooses the mode; every texture slot of any graph can be viewed from the graph editor with a click on its pin. Check: the depth of the sample scene as colors that change with distance, and the lights-per-cluster heat map once stage 18 is there.
 16. **The editor: panels.** Details, Hierarchy, the file panel and the
     selection in the Viewport, in the UE-like layout (see "The panels" in
@@ -987,6 +993,12 @@ Every stage ends with something that can be checked.
     remembered folders. Check: a model is dragged from the file panel into the
     world, picked in the Viewport, its material changed in the Details, the
     world saved, and after a restart the same folders are open.
+16a. **The editor camera copies the main camera**, once the editor is full
+    (after stage 16): the camera of the Viewport takes the sky, the color
+    temperature, the exposure and the depth of field from the main camera of
+    the world, so the Viewport shows what the game shows (section 25). Check:
+    the sky and the temperature are changed on the camera in the Details and
+    the Viewport follows at once; a switch makes the editor camera its own.
 17. **Scriptable render passes** (section 20), after the scripting, made by Gleb, can call
     into the engine. Check: a fullscreen effect written as a script and a
     WESL file in the project, put into the graph in the graph editor.
@@ -1000,7 +1012,7 @@ Every stage ends with something that can be checked.
     (section 19), removing the old `zenith_renderer`.
 24. **The big ones, in pieces** (each piece useful alone): virtual geometry
     (Nanite-like), global illumination (Lumen-like), ReSTIR for the path
-    tracer, depth of field with bokeh, motion blur, Gaussian splatting.
+    tracer, the bokeh discs of the depth of field (the depth of field itself is stage 14a), motion blur, Gaussian splatting.
     See their sections at the end of section 23.
 
 ## 17. Open questions
@@ -1333,7 +1345,7 @@ graph):
 | Fog | exponential height fog, a color or the sky | planned, stage 20 |
 | Bloom | downsample and upsample chain (no big blur), a threshold and an intensity | planned, stage 20 |
 | Automatic exposure | a histogram of the scene luminance, eye adaptation over time | planned, stage 20 |
-| Depth of field | circle of confusion from depth, a bokeh gather | later |
+| Depth of field | circle of confusion from depth, near and far blur, a bokeh gather | planned early, stage 14a, section 25 |
 | Motion blur | from the velocity buffer | later |
 | Tone mapping | ACES, Reinhard, none; AgX and Khronos PBR Neutral to add | done / planned, stage 20 |
 | Color grading | a 3D lookup table and the usual sliders (contrast, saturation, white balance) | planned, stage 20 |
@@ -1641,7 +1653,7 @@ What the lists of modern techniques name, with what we do about each.
 | Technique | What it is | Plan |
 | --- | --- | --- |
 | Motion blur | smear along the velocity | later, after TAA (needs the same buffer) |
-| Depth of field and bokeh | blur by the distance from the focus plane, with bright discs | later, after stage 20 |
+| Depth of field and bokeh | blur by the distance from the focus plane (in front of it and behind it), with bright discs | the blur: stage 14a, section 25; the bokeh discs: later, after stage 20 |
 | Subsurface scattering | light that enters a material and leaves nearby (skin, wax, leaves) | screen-space blur of the diffuse light for raster, later; true in the path tracer |
 | Iridescence / thin film | rainbow on soap, oil, beetles, heated metal | a material parameter (thickness and index of the film), the shader computes the interference per color; cheap, planned with the material work |
 | Dispersion | the rainbow in glass | section 22 |
@@ -1857,3 +1869,86 @@ walks (no collision) is enough for the demo.
 The textures for it (a brick wall, a floor, a sky) are free CC0 ones; they
 have to be put into the sample project by hand or with permission to
 download them.
+
+## 25. The camera: the sky, the color and the depth of field
+
+Today a camera has a projection, a clear mode and an optional `Environment`
+(a picture for the sky). With no `Environment` a 3D camera draws the default
+sky (a gradient, made by `zenith.sky` from a small built-in texture); a 2D
+(orthographic) camera keeps the color it is cleared to. This section is what
+the camera should have besides.
+
+### The sky of a camera **[decided]**
+
+One setting, `sky`, with three kinds:
+
+| Kind | What it is |
+| --- | --- |
+| Solid color | one color (a flat background, also for a 2D camera); the ambient light comes from the `AmbientLight` as now |
+| Skymap | an equirectangular picture (as `Environment` today), with an intensity and a rotation |
+| Default sky | the gradient of today, with the colors of the zenith, the horizon and the ground as parameters |
+
+The sky and the lighting from it are separate choices: a solid color
+background can still light the scene with a skymap (a switch, "lighting from
+the skymap, background a color"), which is what the editors of other engines
+do.
+
+### The color of the picture **[decided]**
+
+Camera settings that change the picture, all optional with a neutral default:
+
+- **Temperature and tint** (white balance): the color temperature in kelvin
+  (6500 K is neutral) and a green-magenta tint. Done in the tone mapping
+  step, before the curve, so one setting works with every tone mapper.
+- **Exposure:** manual in EV (today `exposure`) or automatic (stage 20), with
+  the compensation.
+- **Contrast, saturation, gain** (a small grading; the full grading with a
+  lookup table is stage 20).
+
+### The editor camera copies the main camera (stage 16a)
+
+When the editor is full (after stage 16) the camera of the Viewport takes
+these settings from the main camera of the open world: the sky (kind, color,
+skymap), the temperature and tint, the exposure and the depth of field. So the
+Viewport shows what the game shows, and a change on the camera is seen at
+once. Rules:
+
+- The position, the rotation, the speed and the field of view stay the
+  editor's own (the editor camera flies; the game camera does not follow it).
+- A switch in the Viewport menu, "Use the settings of the main camera" (on by
+  default); off, the editor camera has its own, saved with the layout.
+- There may be several cameras in a world: the main one is the one that is
+  marked so, or the first by `order`. A world with no camera gives the editor
+  the defaults.
+
+### Depth of field (stage 14a, as soon as possible) **[decided]**
+
+Depth of field blurs **both**: what is in front of the focus plane (the near
+field, the foreground) and what is behind it (the far field, the background).
+Only the plane of focus and a band around it are sharp. People often think of
+the blurred background only, but a foreground branch in front of a face blurs
+too, and the engine does both.
+
+The settings are on the **camera** (a `DepthOfField` part of the camera, off
+by default):
+
+- **Focus distance** in meters, or **focus on an entity** (a target the
+  camera keeps in focus), or "focus under the cursor/center of the screen".
+- **Aperture** (f-stop; a smaller number is a stronger blur) and **focal
+  length**, or one number in the camera's "physical" mode. A plain mode with
+  the two distances (where the blur starts and where it is full) for those who
+  do not know the optics.
+- **Max blur radius** in pixels and a **quality** (samples) to bound the cost.
+- Later: **bokeh shape** (blades, round) and the bright discs, which are in
+  section 23 (after stage 20).
+
+How: a circle of confusion per pixel from the depth and these settings
+(the formula of a thin lens), then a gather blur in half resolution, the near
+field and the far field apart so that a sharp object in focus does not bleed
+into the blurred background and a blurred foreground still covers the sharp
+thing behind it; then a composite. It is a node (`zenith.depth_of_field`) with
+the camera settings as its input, after the opaque and transparent passes and
+before bloom and the tone mapping. It needs the depth and the color (it works
+with the buffers that exist today, so it does not wait for the thin G-buffer of
+stage 18). The editor draws a "focus plane" in the Viewport when the camera
+is selected. Check: see stage 14a.
