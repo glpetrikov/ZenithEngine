@@ -17,7 +17,12 @@ zenith_error = {version = "0.1.0", path = "../zenith_error" }
 tracing = "0.1.0"
 zenith_log = {version = "0.1.0", path = "../zenith_log" }
 toml = "1.2.1"
+bevy_ecs = { workspace = true }
+zenith_components = { version = "0.1.0", path = "../zenith_components" }
 # pollster = "1.0.3"
+
+[dev-dependencies]
+zenith_world = { version = "0.1.0", path = "../zenith_world" }
 
 [lints]
 workspace = true

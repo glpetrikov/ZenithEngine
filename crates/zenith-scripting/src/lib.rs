@@ -1,11 +1,15 @@
 mod api;
 mod builder;
+mod components;
 mod module;
 mod scripting;
 mod state;
+mod systems;
 
 pub use builder::{BuildSettings, TARGET_OS, TargetOs};
-pub use scripting::Scripting;
+pub use components::{PendingDestroy, Scripts, ScriptsCreated};
+pub use scripting::{ScriptRuntime, Scripting, install};
+pub use systems::{FixedFrame, ScriptSet, add_systems, fixed_schedule};
 use zenith_error::{ZResult, ZenithError};
 
 wasmtime::component::bindgen!({

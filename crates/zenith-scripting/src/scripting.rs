@@ -1,31 +1,49 @@
-use std::path::Path;
+use std::{
+	path::Path,
+	sync::{Mutex, PoisonError},
+};
 
+use bevy_ecs::{entity::Entity, resource::Resource};
 use tracing::instrument;
-use wasmtime::{Config, Engine, component::Linker};
+use wasmtime::{
+	Config, Engine,
+	component::{Linker, ResourceAny},
+};
 use zenith_error::{ZResult, ZenithError};
 use zenith_filesystem::{Project, ZPath};
 
 use crate::{
 	IntoZenithWasm, Script,
 	builder::{self, BuildSettings},
-	module::ScriptModule,
+	module::{Hook, ScriptModule},
 	state::State,
 };
 
-pub struct Scripting<'a> {
-	engine: Engine,
-	linker: Linker<State>,
-	modules: Vec<ScriptModule>,
-	project: &'a Project,
+/// One script on one entity
+pub struct Instance {
+	pub entity: Entity,
+	/// Index into `ScriptRuntime::modules`
+	pub module: usize,
+	pub name: String,
+	pub resource: ResourceAny,
+	pub enabled: bool,
+	pub started: bool,
 }
 
-impl<'a> Scripting<'a> {
+pub struct ScriptRuntime {
+	engine: Engine,
+	linker: Linker<State>,
+	pub modules: Vec<ScriptModule>,
+	pub instances: Vec<Instance>,
+}
+
+impl ScriptRuntime {
 	/// ## Builds scripts with `build_trusted` and loads every target
 	///
 	/// ## Errors
 	/// if the build fails or a WASM cannot be loaded
 	#[instrument(skip(project))]
-	pub fn new(project: &'a Project) -> ZResult<Self> {
+	pub fn new(project: &Project) -> ZResult<Self> {
 		// TODO: add Pre-compiled WASM (cwasm)
 		let build = BuildSettings::load_or_create(project)?;
 		builder::build_trusted(project)?;
@@ -43,11 +61,11 @@ impl<'a> Scripting<'a> {
 		wasmtime_wasi::p2::add_to_linker_sync(&mut linker).into_wasm_err()?;
 		Script::add_to_linker::<_, wasmtime::component::HasSelf<_>>(&mut linker, |state| state).into_wasm_err()?;
 
-		let mut scripting = Self {
+		let mut runtime = Self {
 			engine,
 			linker,
 			modules: Vec::new(),
-			project,
+			instances: Vec::new(),
 		};
 
 		for target in &build.targets {
@@ -55,10 +73,10 @@ impl<'a> Scripting<'a> {
 				.disk_path(&ZPath::new(&target.wasm_output_path)?)
 				.ok_or_else(|| ZenithError::InvalidProject(format!("Cannot resolve WASM path of {}", target.name)))?;
 
-			scripting.load_module(&wasm_path)?;
+			runtime.load_module(&wasm_path)?;
 		}
 
-		Ok(scripting)
+		Ok(runtime)
 	}
 
 	/// ## Loads one WASM file with all its scripts
@@ -70,41 +88,87 @@ impl<'a> Scripting<'a> {
 		self.modules.push(module);
 		Ok(())
 	}
+	/// Creates the scripts `names` for `entity` and enables them
+	pub fn spawn(&mut self, entity: Entity, names: &[String]) {
+		for name in names {
+			let Some((index, module)) = self.modules.iter_mut().enumerate().find(|(_, m)| m.has(name)) else {
+				zenith_log::error!(target: "zenith_script", script = %name, "no module has this script");
+				continue;
+			};
 
-	/// ## Builds scripts in project. Runs ANY command from Build.toml.
-	///
-	/// ## Errors
-	/// if Build.toml is invalid or the build command fails
-	pub fn build_trusted(&self) -> ZResult<()> {
-		builder::build_trusted(self.project)
-	}
+			let resource = match module.create(name, entity) {
+				Ok(Some(resource)) => resource,
+				Ok(None) => {
+					zenith_log::warn!(target: "zenith_script", script = %name, "listed but not created");
+					continue;
+				}
+				Err(e) => {
+					zenith_log::error!(target: "zenith_script", script = %name, error = %e, "create failed");
+					continue;
+				}
+			};
 
-	/// ## Every frame, before engine systems
-	pub fn frame(&mut self, delta: f32) {
-		for module in &mut self.modules {
-			module.frame(delta);
+			module.run(name, entity, resource, Hook::OnEnable);
+			self.instances.push(Instance {
+				entity,
+				module: index,
+				name: name.clone(),
+				resource,
+				enabled: true,
+				started: false,
+			});
 		}
 	}
 
-	/// ## Every frame, after engine systems (camera follow and similar)
-	pub fn late_frame(&mut self) {
-		for module in &mut self.modules {
-			module.late_frame();
+	/// Destroys every script of `entity`
+	pub fn despawn(&mut self, entity: Entity) {
+		let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.instances)
+			.into_iter()
+			.partition(|i| i.entity == entity);
+		self.instances = kept;
+		for instance in gone {
+			self.destroy(instance);
 		}
 	}
 
-	/// ## At a fixed rate (60 per second), before the physics step
-	pub fn fixed_frame(&mut self, fixed_delta: f32) {
-		for module in &mut self.modules {
-			module.fixed_frame(fixed_delta);
+	fn destroy(&mut self, instance: Instance) {
+		let Some(module) = self.modules.get_mut(instance.module) else {
+			return;
+		};
+		if instance.enabled {
+			module.run(&instance.name, instance.entity, instance.resource, Hook::OnDisable);
+		}
+		module.run(&instance.name, instance.entity, instance.resource, Hook::OnDestroy);
+		module.drop_script(&instance.name, instance.resource);
+	}
+}
+
+/// The scripting runtime as a bevy resource.
+/// A `Store` is not `Sync`, so it sits behind a `Mutex`; it is only reached
+/// through `&mut`, so the lock is never actually taken.
+#[derive(Resource)]
+pub struct Scripting(Mutex<ScriptRuntime>);
+
+impl Scripting {
+	pub fn new(runtime: ScriptRuntime) -> Self {
+		Self(Mutex::new(runtime))
+	}
+
+	pub fn get(&mut self) -> &mut ScriptRuntime {
+		self.0.get_mut().unwrap_or_else(PoisonError::into_inner)
+	}
+}
+
+impl Drop for ScriptRuntime {
+	fn drop(&mut self) {
+		for instance in std::mem::take(&mut self.instances) {
+			self.destroy(instance);
 		}
 	}
 }
 
-impl Drop for Scripting<'_> {
-	fn drop(&mut self) {
-		for module in &mut self.modules {
-			module.destroy_all();
-		}
-	}
+/// Puts the runtime into a world
+pub fn install(world: &mut bevy_ecs::world::World, runtime: ScriptRuntime) {
+	world.insert_resource(Scripting::new(runtime));
+	world.init_resource::<PendingDestroy>();
 }

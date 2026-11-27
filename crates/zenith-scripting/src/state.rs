@@ -5,6 +5,8 @@ pub struct State {
 	pub resource_table: ResourceTable,
 	pub delta: f32,
 	pub fixed_delta: f32,
+	/// The entity whose script runs right now
+	pub entity: Option<Entity>,
 }
 
 impl Default for State {
@@ -14,6 +16,7 @@ impl Default for State {
 			resource_table: ResourceTable::new(),
 			delta: 0.0,
 			fixed_delta: 1.0 / 60.0,
+			entity: None,
 		}
 	}
 }

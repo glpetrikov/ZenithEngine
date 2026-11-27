@@ -6453,6 +6453,7 @@ dependencies = [
  "zenith_error",
  "zenith_filesystem",
  "zenith_log",
+ "zenith_world",
 ]
 
 [[package]]

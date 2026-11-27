@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use bevy_ecs::entity::Entity;
 use wasmtime::{
 	Engine, Store,
 	component::{Component, Linker, ResourceAny},
@@ -8,22 +9,42 @@ use zenith_error::ZResult;
 
 use crate::{FUEL_FOR_LOAD, FUEL_PER_CALL, IntoZenithWasm, Script, state::State};
 
-pub struct ScriptInstance {
-	name: String,
-	resource: ResourceAny,
-	enabled: bool,
-	started: bool,
+/// A lifecycle hook of a script
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hook {
+	ReadyToGo,
+	Frame,
+	FixedFrame,
+	LateFrame,
+	OnEnable,
+	OnDisable,
+	OnDestroy,
 }
 
-/// One WASM file and every script created from it
+impl Hook {
+	const fn name(self) -> &'static str {
+		match self {
+			Self::ReadyToGo => "ready_to_go",
+			Self::Frame => "frame",
+			Self::FixedFrame => "fixed_frame",
+			Self::LateFrame => "late_frame",
+			Self::OnEnable => "on_enable",
+			Self::OnDisable => "on_disable",
+			Self::OnDestroy => "on_destroy",
+		}
+	}
+}
+
+/// One WASM file: its Store and the names of the scripts it can create.
+/// The instances belong to entities, the module only runs them.
 pub struct ScriptModule {
 	store: Store<State>,
 	bindings: Script,
-	instances: Vec<ScriptInstance>,
+	names: Vec<String>,
 }
 
 impl ScriptModule {
-	/// ## Loads a WASM module and creates every script it contains
+	/// ## Loads a WASM module and lists its scripts
 	///
 	/// ## Errors
 	/// if the component cannot be loaded or instantiated
@@ -33,42 +54,33 @@ impl ScriptModule {
 
 		let component = Component::from_file(engine, wasm_path).into_wasm_err()?;
 		let bindings = Script::instantiate(&mut store, &component, linker).into_wasm_err()?;
+		let names = bindings
+			.zenith_main_zenith_script()
+			.call_list_scripts(&mut store)
+			.into_wasm_err()?;
 
-		let api = bindings.zenith_main_zenith_script();
-		let names = api.call_list_scripts(&mut store).into_wasm_err()?;
-
-		let mut instances = Vec::new();
-		for name in names {
-			store.set_fuel(FUEL_FOR_LOAD).into_wasm_err()?;
-
-			let Some(resource) = api.call_create(&mut store, &name).into_wasm_err()? else {
-				zenith_log::warn!(target: "zenith_script", script = %name, "listed but not created");
-				continue;
-			};
-
-			call(&mut store, &name, "on_enable", |s| {
-				api.zenith_script().call_on_enable(s, resource)
-			});
-			instances.push(ScriptInstance {
-				name,
-				resource,
-				enabled: true,
-				started: false,
-			});
-		}
-
-		Ok(Self {
-			store,
-			bindings,
-			instances,
-		})
+		Ok(Self { store, bindings, names })
 	}
 
-	fn push_time(&mut self) {
-		let (delta, fixed_delta) = {
-			let state = self.store.data();
-			(state.delta, state.fixed_delta)
-		};
+	pub fn has(&self, name: &str) -> bool {
+		self.names.iter().any(|n| n == name)
+	}
+
+	/// ## Creates the script `name` for `entity`
+	///
+	/// ## Errors
+	/// if the guest traps or runs out of fuel
+	pub fn create(&mut self, name: &str, entity: Entity) -> ZResult<Option<ResourceAny>> {
+		self.store.data_mut().entity = Some(entity);
+		self.store.set_fuel(FUEL_FOR_LOAD).into_wasm_err()?;
+		let api = self.bindings.zenith_main_zenith_script();
+		api.call_create(&mut self.store, name).into_wasm_err()
+	}
+
+	pub fn push_time(&mut self, delta: f32, fixed_delta: f32) {
+		let state = self.store.data_mut();
+		state.delta = delta;
+		state.fixed_delta = fixed_delta;
 
 		let api = self.bindings.zenith_main_zenith_script();
 		call(&mut self.store, "<module>", "update_time", |s| {
@@ -76,63 +88,26 @@ impl ScriptModule {
 		});
 	}
 
-	pub fn frame(&mut self, delta: f32) {
-		self.store.data_mut().delta = delta;
-		self.push_time();
+	/// Runs one hook of one script, logs instead of failing
+	pub fn run(&mut self, name: &str, entity: Entity, resource: ResourceAny, hook: Hook) {
+		self.store.data_mut().entity = Some(entity);
 		let api = self.bindings.zenith_main_zenith_script().zenith_script();
 
-		for instance in self.instances.iter_mut().filter(|i| i.enabled) {
-			let resource = instance.resource;
-
-			if !instance.started {
-				instance.started = true;
-				call(&mut self.store, &instance.name, "ready_to_go", |s| {
-					api.call_ready_to_go(s, resource)
-				});
-			}
-
-			call(&mut self.store, &instance.name, "frame", |s| {
-				api.call_frame(s, resource)
-			});
-		}
+		call(&mut self.store, name, hook.name(), |s| match hook {
+			Hook::ReadyToGo => api.call_ready_to_go(s, resource),
+			Hook::Frame => api.call_frame(s, resource),
+			Hook::FixedFrame => api.call_fixed_frame(s, resource),
+			Hook::LateFrame => api.call_late_frame(s, resource),
+			Hook::OnEnable => api.call_on_enable(s, resource),
+			Hook::OnDisable => api.call_on_disable(s, resource),
+			Hook::OnDestroy => api.call_on_destroy(s, resource),
+		});
+		self.store.data_mut().entity = None;
 	}
 
-	pub fn late_frame(&mut self) {
-		let api = self.bindings.zenith_main_zenith_script().zenith_script();
-
-		for instance in self.instances.iter().filter(|i| i.enabled && i.started) {
-			let resource = instance.resource;
-			call(&mut self.store, &instance.name, "late_frame", |s| {
-				api.call_late_frame(s, resource)
-			});
-		}
-	}
-
-	pub fn fixed_frame(&mut self, fixed_delta: f32) {
-		self.store.data_mut().fixed_delta = fixed_delta;
-		self.push_time();
-		let api = self.bindings.zenith_main_zenith_script().zenith_script();
-
-		for instance in self.instances.iter().filter(|i| i.enabled && i.started) {
-			let resource = instance.resource;
-			call(&mut self.store, &instance.name, "fixed_frame", |s| {
-				api.call_fixed_frame(s, resource)
-			});
-		}
-	}
-
-	pub fn destroy_all(&mut self) {
-		let api = self.bindings.zenith_main_zenith_script().zenith_script();
-
-		for instance in self.instances.drain(..) {
-			let resource = instance.resource;
-			call(&mut self.store, &instance.name, "on_destroy", |s| {
-				api.call_on_destroy(s, resource)
-			});
-
-			if let Err(e) = resource.resource_drop(&mut self.store) {
-				zenith_log::error!(target: "zenith_script", script = %instance.name, error = %format!("{e:#}"), "resource drop failed");
-			}
+	pub fn drop_script(&mut self, name: &str, resource: ResourceAny) {
+		if let Err(e) = resource.resource_drop(&mut self.store) {
+			zenith_log::error!(target: "zenith_script", script = %name, error = %format!("{e:#}"), "resource drop failed");
 		}
 	}
 }
