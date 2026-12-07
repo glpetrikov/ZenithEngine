@@ -179,7 +179,8 @@ impl AssetRegistry {
 				for problem in &mut self.problems {
 					if let AssetProblem::Duplicate {
 						id: duplicate, kept, ..
-					} = problem && *duplicate == id
+					} = problem
+						&& *duplicate == id
 					{
 						kept.clone_from(&ignored);
 					}
