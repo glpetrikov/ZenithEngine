@@ -1,0 +1,21 @@
+[package]
+name = "zenith-core"
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+version.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+glam = { version = "0.34.1", default-features = false, features = [
+    "std",
+    "float-types",
+    "bytemuck",
+    "serde",
+] }
+mimalloc = "0.1.52"
+
+[lints]
+workspace = true

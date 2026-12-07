@@ -103,7 +103,7 @@ regenerates `NOTICE` (needs `cargo-about`).
 
 - [x] Base Project System
 - [ ] Editor Based on dear-imgui-rs
-- [ ] Base WGPU Rendering (scene renderer for the viewport)
+- [x] Base WGPU Rendering (scene renderer for the viewport)
 - [ ] Input (action maps — shared, needed for editor Play mode too)
 - [ ] Window & Input for zenith_runtime (standalone binary)
 - [ ] WASM Scripting
@@ -117,7 +117,7 @@ regenerates `NOTICE` (needs `cargo-about`).
 - [ ] ZenithEngine Hub
 - [ ] Editor coworking
 - [ ] 0.1 Release
-- [ ] Rewrite editor from dear-app to "bored metal"(dear-imgui-rs, wgpu)
+- [x] Rewrite editor from dear-app to "bored metal"(dear-imgui-rs, wgpu)
 - [ ] Multithreading & Job System(Rendering, Physics, Asset loading threads for example)
 - [ ] Build-in Multiplayer
 

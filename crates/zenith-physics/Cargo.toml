@@ -1,0 +1,16 @@
+[package]
+name = "zenith-physics"
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+version.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+rapier3d-f64 = { version = "0.36.1", features = ["parallel", "serde-serialize", "enhanced-determinism", "fem"] }
+bevy_ecs = { workspace = true }
+
+[lints]
+workspace = true
