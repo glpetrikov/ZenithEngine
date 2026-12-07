@@ -1,0 +1,19 @@
+[package]
+name = "zenith-hub"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+# The name differs from the binary's: on Windows their .pdb files would clash.
+name = "zenith_hub_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zenith-hub-core = { path = "../crates/zenith-hub-core" }

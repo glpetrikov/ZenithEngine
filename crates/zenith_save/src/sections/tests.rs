@@ -34,7 +34,7 @@ fn every_kind_of_value_comes_back() -> TestResult {
 	saver.save_u64("huge", u64::try_from(i64::MAX)?)?;
 	saver.save_f32("speed", 1.5)?;
 	saver.save_f64("pi", std::f64::consts::PI)?;
-	saver.save_string("name", "Ada \"the\" Лавлейс\n")?;
+	saver.save_string("name", "Ada \"the\" Løvelace\n")?;
 	saver.save_bytes("blob", &[0, 1, 2, 254, 255])?;
 	saver.end()?;
 	let info = saver.finish()?;
@@ -56,7 +56,7 @@ fn every_kind_of_value_comes_back() -> TestResult {
 		(player.load_f64("pi")? - std::f64::consts::PI).abs() < f64::EPSILON,
 		"f64"
 	);
-	assert_eq!(player.load_string("name")?, "Ada \"the\" Лавлейс\n", "text");
+	assert_eq!(player.load_string("name")?, "Ada \"the\" Løvelace\n", "text");
 	assert_eq!(player.load_bytes("blob")?, [0, 1, 2, 254, 255], "bytes");
 	assert_eq!(player.load_i32_or("lives", 3)?, 3, "a default for a missing value");
 	assert_eq!(player.load_i32_or("score", 3)?, -32, "and not for one that is there");

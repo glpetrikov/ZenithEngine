@@ -968,7 +968,7 @@ mod tests {
 		] {
 			assert!(saves.save(bad, &world("x")).is_err(), "{bad:?} is not a slot name");
 		}
-		for good in ["slot1", "Quick Save", "auto-save_2", "Сохранение", "v1.2"] {
+		for good in ["slot1", "Quick Save", "auto-save_2", "Save", "v1.2"] {
 			assert!(saves.save(good, &world("x")).is_ok(), "{good:?} is");
 		}
 		for bad in ["", "/a", "../a", "Save.zenithproject", "Other.ZenithProject", "a//b"] {

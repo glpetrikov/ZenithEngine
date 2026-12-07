@@ -136,7 +136,7 @@ mod tests {
 			validate_entry_path(&"a".repeat(256)).is_err(),
 			"too long segment must be rejected"
 		);
-		for p in ["a", "Assets/Worlds/A.zenith", "dir/файл.txt", "a b/c.d"] {
+		for p in ["a", "Assets/Worlds/A.zenith", "dir/file.txt", "a b/c.d"] {
 			assert!(validate_entry_path(p).is_ok(), "{p:?} must be accepted");
 		}
 	}

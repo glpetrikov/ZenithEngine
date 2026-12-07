@@ -1,5 +1,5 @@
 [workspace]
-members = ["bins/zenith_editor", "bins/zenith_runtime", "cli/*", "crates/*"]
+members = ["bins/zenith_editor", "bins/zenith_runtime", "cli/*", "crates/*", "zenith-hub/crates/zenith-hub-core", "zenith-hub/src-tauri"]
 default-members = ["bins/zenith_editor"]
 resolver = "3"
 
