@@ -1,0 +1,26 @@
+Name = "Zenith Light"
+ThemeType = "Light"
+Description = "Light theme of Zenith Workshop"
+
+[Palette]
+bg_primary = "#f5f5f5"
+bg_secondary = "#e8e8e8"
+bg_tertiary = "#d6d6d6"
+text = "#1f1f1f"
+accent_muted = "#c3cee6"
+accent = "#3d4f71"
+
+[Colors]
+background = "$bg_primary"
+text = "$text"
+logo = "$accent"
+hover = "$bg_tertiary"
+"toolbar.background" = "$bg_secondary"
+"menu.background" = "$bg_secondary"
+"menu.hover" = "$accent_muted"
+
+[Style]
+rounding = 6
+font_size = 14
+"toolbar.height" = 40
+"menu.width" = 180

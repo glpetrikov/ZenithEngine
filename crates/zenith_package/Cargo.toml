@@ -9,7 +9,6 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
-csscolorparser = { version = "0.8.4", features = ["serde"] }
 semver = { version = "1.0.28", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 spdx = "0.13.5"

@@ -1,0 +1,19 @@
+[package]
+name = "zenith-workshop"
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+version.workspace = true
+repository.workspace = true
+
+[dependencies]
+gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", features = ["font-kit", "wayland", "x11"] }
+zenith-theme = { version = "0.1.0", path = "../../crates/zenith-theme" }
+zenith_error = { version = "0.1.0", path = "../../crates/zenith_error" }
+
+[build-dependencies]
+winresource = "0.1"
+
+[lints]
+workspace = true

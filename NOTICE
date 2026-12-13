@@ -39,11 +39,25 @@ deranged with version 0.5.9 under Apache License 2.0.
 
 as-raw-xcb-connection with version 1.0.1 under Apache License 2.0.
 
+cmov with version 0.5.4 under Apache License 2.0.
+
+ctutils with version 0.4.9 under Apache License 2.0.
+
+embed_plist with version 1.2.2 under Apache License 2.0.
+
 encoding_rs with version 0.8.44 under Apache License 2.0.
+
+kurbo with version 0.13.1 under Apache License 2.0.
+
+multiversion-macros with version 0.8.1 under Apache License 2.0.
+
+multiversion with version 0.8.1 under Apache License 2.0.
 
 multiversion_no_op with version 1.0.0 under Apache License 2.0.
 
 nohash-hasher with version 0.2.0 under Apache License 2.0.
+
+polycool with version 0.4.0 under Apache License 2.0.
 
 raw-window-metal with version 1.1.0 under Apache License 2.0.
 
@@ -52,6 +66,10 @@ serde_arrays with version 0.2.0 under Apache License 2.0.
 siphasher with version 1.0.4 under Apache License 2.0.
 
 static_assertions with version 1.1.0 under Apache License 2.0.
+
+target-features with version 0.1.6 under Apache License 2.0.
+
+tinyvec with version 1.13.3 under Apache License 2.0.
 
 unsynn with version 0.3.0 under Apache License 2.0.
 
@@ -109,9 +127,13 @@ rustix with version 0.38.44 under Apache License 2.0.
 
 rustix with version 1.1.6 under Apache License 2.0.
 
+target-lexicon with version 0.12.16 under Apache License 2.0.
+
 target-lexicon with version 0.13.6 under Apache License 2.0.
 
 wasi with version 0.11.1+wasi-snapshot-preview1 under Apache License 2.0.
+
+wasip2 with version 1.0.4+wasi-0.2.12 under Apache License 2.0.
 
 wasm-compose with version 0.261.0 under Apache License 2.0.
 
@@ -151,9 +173,13 @@ wiggle with version 50.0.3 under Apache License 2.0.
 
 winx with version 0.36.4 under Apache License 2.0.
 
+wit-bindgen with version 0.57.1 under Apache License 2.0.
+
 wit-component with version 0.261.0 under Apache License 2.0.
 
 wit-parser with version 0.261.0 under Apache License 2.0.
+
+rangemap with version 1.9.0 under Apache License 2.0.
 
 approx with version 0.5.1 under Apache License 2.0.
 
@@ -167,13 +193,21 @@ windows-implement with version 0.60.2 under Apache License 2.0.
 
 windows-interface with version 0.59.3 under Apache License 2.0.
 
+windows-link with version 0.101.0 under Apache License 2.0.
+
 windows-link with version 0.2.1 under Apache License 2.0.
 
 windows-numerics with version 0.3.1 under Apache License 2.0.
 
+windows-registry with version 0.6.1 under Apache License 2.0.
+
 windows-result with version 0.4.1 under Apache License 2.0.
 
 windows-strings with version 0.5.1 under Apache License 2.0.
+
+windows-sys with version 0.101.0 under Apache License 2.0.
+
+windows-sys with version 0.45.0 under Apache License 2.0.
 
 windows-sys with version 0.52.0 under Apache License 2.0.
 
@@ -183,21 +217,31 @@ windows-sys with version 0.60.2 under Apache License 2.0.
 
 windows-sys with version 0.61.2 under Apache License 2.0.
 
+windows-targets with version 0.42.2 under Apache License 2.0.
+
 windows-targets with version 0.52.6 under Apache License 2.0.
 
 windows-targets with version 0.53.5 under Apache License 2.0.
 
 windows-threading with version 0.2.1 under Apache License 2.0.
 
+windows-version with version 0.1.7 under Apache License 2.0.
+
 windows with version 0.62.2 under Apache License 2.0.
+
+windows_aarch64_gnullvm with version 0.42.2 under Apache License 2.0.
 
 windows_aarch64_gnullvm with version 0.52.6 under Apache License 2.0.
 
 windows_aarch64_gnullvm with version 0.53.1 under Apache License 2.0.
 
+windows_aarch64_msvc with version 0.42.2 under Apache License 2.0.
+
 windows_aarch64_msvc with version 0.52.6 under Apache License 2.0.
 
 windows_aarch64_msvc with version 0.53.1 under Apache License 2.0.
+
+windows_i686_gnu with version 0.42.2 under Apache License 2.0.
 
 windows_i686_gnu with version 0.52.6 under Apache License 2.0.
 
@@ -207,21 +251,33 @@ windows_i686_gnullvm with version 0.52.6 under Apache License 2.0.
 
 windows_i686_gnullvm with version 0.53.1 under Apache License 2.0.
 
+windows_i686_msvc with version 0.42.2 under Apache License 2.0.
+
 windows_i686_msvc with version 0.52.6 under Apache License 2.0.
 
 windows_i686_msvc with version 0.53.1 under Apache License 2.0.
+
+windows_x86_64_gnu with version 0.42.2 under Apache License 2.0.
 
 windows_x86_64_gnu with version 0.52.6 under Apache License 2.0.
 
 windows_x86_64_gnu with version 0.53.1 under Apache License 2.0.
 
+windows_x86_64_gnullvm with version 0.42.2 under Apache License 2.0.
+
 windows_x86_64_gnullvm with version 0.52.6 under Apache License 2.0.
 
 windows_x86_64_gnullvm with version 0.53.1 under Apache License 2.0.
 
+windows_x86_64_msvc with version 0.42.2 under Apache License 2.0.
+
 windows_x86_64_msvc with version 0.52.6 under Apache License 2.0.
 
 windows_x86_64_msvc with version 0.53.1 under Apache License 2.0.
+
+macro_rules_attribute-proc_macro with version 0.2.3 under Apache License 2.0.
+
+macro_rules_attribute with version 0.2.3 under Apache License 2.0.
 
 csscolorparser with version 0.8.4 under Apache License 2.0.
 
@@ -247,6 +303,16 @@ codespan-reporting with version 0.13.1 under Apache License 2.0.
 
 memfd with version 0.6.6 under Apache License 2.0.
 
+self_cell with version 1.3.0 under Apache License 2.0.
+
+serialize-to-javascript-impl with version 0.1.2 under Apache License 2.0.
+
+serialize-to-javascript with version 0.1.2 under Apache License 2.0.
+
+sys-locale with version 0.3.2 under Apache License 2.0.
+
+unicode-linebreak with version 0.1.5 under Apache License 2.0.
+
 zune-core with version 0.5.4 under Apache License 2.0.
 
 zune-jpeg with version 0.5.15 under Apache License 2.0.
@@ -254,6 +320,8 @@ zune-jpeg with version 0.5.15 under Apache License 2.0.
 ntapi with version 0.4.3 under Apache License 2.0.
 
 ipnet with version 2.12.3 under Apache License 2.0.
+
+swift-rs with version 1.0.9 under Apache License 2.0.
 
 annotate-snippets with version 0.12.18 under Apache License 2.0.
 
@@ -277,7 +345,17 @@ toml_parser with version 1.1.7+spec-1.1.0 under Apache License 2.0.
 
 toml_writer with version 1.2.0+spec-1.1.0 under Apache License 2.0.
 
+cosmic-text with version 0.19.0 under Apache License 2.0.
+
+bit_field with version 0.10.4 under Apache License 2.0.
+
+json-patch with version 5.0.0 under Apache License 2.0.
+
+notify-rust with version 4.19.0 under Apache License 2.0.
+
 winapi with version 0.3.9 under Apache License 2.0.
+
+wio with version 0.2.2 under Apache License 2.0.
 
 anstream with version 1.0.0 under Apache License 2.0.
 
@@ -295,11 +373,19 @@ colorchoice with version 1.0.5 under Apache License 2.0.
 
 crc32fast with version 1.5.6 under Apache License 2.0.
 
+float-ord with version 0.3.2 under Apache License 2.0.
+
 foreign-types-macros with version 0.2.4 under Apache License 2.0.
+
+foreign-types-shared with version 0.1.1 under Apache License 2.0.
 
 foreign-types-shared with version 0.3.1 under Apache License 2.0.
 
+foreign-types with version 0.3.2 under Apache License 2.0.
+
 foreign-types with version 0.5.0 under Apache License 2.0.
+
+hex with version 0.4.3 under Apache License 2.0.
 
 is_terminal_polyfill with version 1.70.2 under Apache License 2.0.
 
@@ -307,15 +393,39 @@ jni-sys with version 0.3.1 under Apache License 2.0.
 
 jni-sys with version 0.4.1 under Apache License 2.0.
 
+native-tls with version 0.2.18 under Apache License 2.0.
+
 once_cell_polyfill with version 1.70.2 under Apache License 2.0.
 
+openssl-macros with version 0.1.1 under Apache License 2.0.
+
+openssl with version 0.10.82 under Apache License 2.0.
+
 quick-error with version 2.0.1 under Apache License 2.0.
+
+serde_spanned with version 0.6.9 under Apache License 2.0.
+
+toml with version 0.8.23 under Apache License 2.0.
+
+toml_datetime with version 0.6.11 under Apache License 2.0.
+
+toml_edit with version 0.22.27 under Apache License 2.0.
+
+toml_write with version 0.1.2 under Apache License 2.0.
+
+async-broadcast with version 0.7.2 under Apache License 2.0.
+
+jsonptr with version 0.8.2 under Apache License 2.0.
 
 futures-channel with version 0.3.34 under Apache License 2.0.
 
 futures-core with version 0.3.34 under Apache License 2.0.
 
+futures-executor with version 0.3.34 under Apache License 2.0.
+
 futures-io with version 0.3.34 under Apache License 2.0.
+
+futures-macro with version 0.3.34 under Apache License 2.0.
 
 futures-sink with version 0.3.34 under Apache License 2.0.
 
@@ -329,13 +439,21 @@ typenum with version 1.20.1 under Apache License 2.0.
 
 maybe-owned with version 0.3.4 under Apache License 2.0.
 
+reqwest with version 0.13.5 under Apache License 2.0.
+
 ctrlc with version 3.5.3 under Apache License 2.0.
+
+cookie with version 0.18.3 under Apache License 2.0.
+
+http with version 1.6.0 under Apache License 2.0.
 
 logos-codegen with version 0.16.1 under Apache License 2.0.
 
 logos-derive with version 0.16.1 under Apache License 2.0.
 
 logos with version 0.16.1 under Apache License 2.0.
+
+ppv-lite86 with version 0.2.21 under Apache License 2.0.
 
 glam with version 0.33.12 under Apache License 2.0.
 
@@ -347,6 +465,8 @@ gpu-allocator with version 0.28.0 under Apache License 2.0.
 
 tracing-web with version 0.1.4 under Apache License 2.0.
 
+rustls-pki-types with version 1.16.0 under Apache License 2.0.
+
 file-id with version 0.2.3 under Apache License 2.0.
 
 notify-debouncer-full with version 0.7.0 under Apache License 2.0.
@@ -356,6 +476,14 @@ notify-types with version 2.3.1 under Apache License 2.0.
 memmap2 with version 0.9.12 under Apache License 2.0.
 
 core_detect with version 1.0.0 under Apache License 2.0.
+
+gif with version 0.14.2 under Apache License 2.0.
+
+glow with version 0.18.0 under Apache License 2.0.
+
+keyboard-types with version 0.8.3 under Apache License 2.0.
+
+weezl with version 0.1.12 under Apache License 2.0.
 
 addr2line with version 0.26.1 under Apache License 2.0.
 
@@ -373,7 +501,19 @@ async-channel with version 2.5.0 under Apache License 2.0.
 
 async-executor with version 1.14.1 under Apache License 2.0.
 
-async-task with version 4.7.1 under Apache License 2.0.
+async-fs with version 2.3.0 under Apache License 2.0.
+
+async-io with version 2.6.0 under Apache License 2.0.
+
+async-lock with version 3.5.0 under Apache License 2.0.
+
+async-net with version 2.0.0 under Apache License 2.0.
+
+async-process with version 2.6.0 under Apache License 2.0.
+
+async-signal with version 0.2.15 under Apache License 2.0.
+
+async-task with version 4.8.0 under Apache License 2.0.
 
 atomic-waker with version 1.1.2 under Apache License 2.0.
 
@@ -383,6 +523,8 @@ backtrace with version 0.3.77 under Apache License 2.0.
 
 base64 with version 0.13.1 under Apache License 2.0.
 
+base64 with version 0.21.7 under Apache License 2.0.
+
 base64 with version 0.22.1 under Apache License 2.0.
 
 base64 with version 0.23.1 under Apache License 2.0.
@@ -391,9 +533,13 @@ bitflags with version 1.3.2 under Apache License 2.0.
 
 bitflags with version 2.13.2 under Apache License 2.0.
 
+blocking with version 1.7.0 under Apache License 2.0.
+
 bstr with version 1.14.0 under Apache License 2.0.
 
 bumpalo with version 3.20.4 under Apache License 2.0.
+
+camino with version 1.2.6 under Apache License 2.0.
 
 cap-primitives with version 4.0.3 under Apache License 2.0.
 
@@ -411,13 +557,27 @@ concurrent-queue with version 2.5.0 under Apache License 2.0.
 
 console_log with version 1.1.0 under Apache License 2.0.
 
+const-random-macro with version 0.1.18 under Apache License 2.0.
+
+const-random with version 0.1.20 under Apache License 2.0.
+
 core-foundation-sys with version 0.8.7 under Apache License 2.0.
+
+core-foundation with version 0.10.0 under Apache License 2.0.
 
 core-foundation with version 0.9.4 under Apache License 2.0.
 
 core-graphics-types with version 0.1.3 under Apache License 2.0.
 
+core-graphics-types with version 0.2.0 under Apache License 2.0.
+
 core-graphics with version 0.23.2 under Apache License 2.0.
+
+core-graphics with version 0.24.0 under Apache License 2.0.
+
+core-graphics with version 0.25.0 under Apache License 2.0.
+
+core-text with version 21.0.0 under Apache License 2.0.
 
 cpp_demangle with version 0.5.1 under Apache License 2.0.
 
@@ -430,6 +590,8 @@ crossbeam-epoch with version 0.9.21 under Apache License 2.0.
 crossbeam-queue with version 0.3.14 under Apache License 2.0.
 
 crossbeam-utils with version 0.8.23 under Apache License 2.0.
+
+data-url with version 0.3.2 under Apache License 2.0.
 
 debugid with version 0.8.0 under Apache License 2.0.
 
@@ -444,6 +606,8 @@ encoding_rs_io with version 0.1.8 under Apache License 2.0.
 equivalent with version 1.0.3 under Apache License 2.0.
 
 errno with version 0.3.15 under Apache License 2.0.
+
+euclid with version 0.22.14 under Apache License 2.0.
 
 event-listener-strategy with version 0.5.4 under Apache License 2.0.
 
@@ -481,6 +645,10 @@ glob with version 0.3.4 under Apache License 2.0.
 
 hash32 with version 0.3.1 under Apache License 2.0.
 
+hashbrown with version 0.12.3 under Apache License 2.0.
+
+hashbrown with version 0.14.5 under Apache License 2.0.
+
 hashbrown with version 0.16.1 under Apache License 2.0.
 
 hashbrown with version 0.17.2 under Apache License 2.0.
@@ -489,15 +657,25 @@ heapless with version 0.8.0 under Apache License 2.0.
 
 heapless with version 0.9.4 under Apache License 2.0.
 
+heck with version 0.4.1 under Apache License 2.0.
+
 heck with version 0.5.0 under Apache License 2.0.
 
 hermit-abi with version 0.5.3 under Apache License 2.0.
+
+html5ever with version 0.40.1 under Apache License 2.0.
+
+httparse with version 1.10.1 under Apache License 2.0.
+
+hyper-tls with version 0.6.0 under Apache License 2.0.
 
 id-arena with version 2.3.0 under Apache License 2.0.
 
 idna with version 1.1.0 under Apache License 2.0.
 
 idna_adapter with version 1.2.2 under Apache License 2.0.
+
+indexmap with version 1.9.3 under Apache License 2.0.
 
 indexmap with version 2.14.2 under Apache License 2.0.
 
@@ -510,6 +688,8 @@ io-lifetimes with version 3.0.1 under Apache License 2.0.
 itertools with version 0.14.0 under Apache License 2.0.
 
 itertools with version 0.15.0 under Apache License 2.0.
+
+jni with version 0.21.1 under Apache License 2.0.
 
 jobserver with version 0.1.35 under Apache License 2.0.
 
@@ -533,7 +713,17 @@ lock_api with version 0.4.14 under Apache License 2.0.
 
 log with version 0.4.35 under Apache License 2.0.
 
+markup5ever with version 0.40.0 under Apache License 2.0.
+
 matrixmultiply with version 0.3.11 under Apache License 2.0.
+
+mime with version 0.3.18 under Apache License 2.0.
+
+muda with version 0.22.2 under Apache License 2.0.
+
+num-bigint-dig with version 0.9.1 under Apache License 2.0.
+
+num-bigint with version 0.4.8 under Apache License 2.0.
 
 num-complex with version 0.4.6 under Apache License 2.0.
 
@@ -541,13 +731,23 @@ num-derive with version 0.5.1 under Apache License 2.0.
 
 num-integer with version 0.1.47 under Apache License 2.0.
 
+num-iter with version 0.1.46 under Apache License 2.0.
+
 num-rational with version 0.4.2 under Apache License 2.0.
 
 num-traits with version 0.2.19 under Apache License 2.0.
 
+num with version 0.4.3 under Apache License 2.0.
+
+num_cpus with version 1.17.0 under Apache License 2.0.
+
 object with version 0.40.0 under Apache License 2.0.
 
 once_cell with version 1.21.4 under Apache License 2.0.
+
+openssl-probe with version 0.2.2 under Apache License 2.0.
+
+ordered-stream with version 0.2.0 under Apache License 2.0.
 
 parking with version 2.2.1 under Apache License 2.0.
 
@@ -558,6 +758,8 @@ parking_lot_core with version 0.9.12 under Apache License 2.0.
 percent-encoding with version 2.3.2 under Apache License 2.0.
 
 petgraph with version 0.6.5 under Apache License 2.0.
+
+piper with version 0.2.5 under Apache License 2.0.
 
 pkg-config with version 0.3.34 under Apache License 2.0.
 
@@ -583,7 +785,11 @@ regex-automata with version 0.4.19 under Apache License 2.0.
 
 regex-syntax with version 0.8.12 under Apache License 2.0.
 
+regex with version 1.13.2 under Apache License 2.0.
+
 renderdoc-sys with version 1.1.0 under Apache License 2.0.
+
+roxmltree with version 0.21.2 under Apache License 2.0.
 
 rustc-demangle with version 0.1.28 under Apache License 2.0.
 
@@ -601,27 +807,67 @@ scoped-tls with version 1.0.1 under Apache License 2.0.
 
 scopeguard with version 1.2.0 under Apache License 2.0.
 
+security-framework-sys with version 2.17.0 under Apache License 2.0.
+
+security-framework with version 3.7.0 under Apache License 2.0.
+
+serde_with with version 3.25.0 under Apache License 2.0.
+
+serde_with_macros with version 3.25.0 under Apache License 2.0.
+
+servo_arc with version 0.5.0 under Apache License 2.0.
+
+signal-hook-registry with version 1.4.9 under Apache License 2.0.
+
 simd_cesu8 with version 1.2.0 under Apache License 2.0.
+
+simplecss with version 0.2.2 under Apache License 2.0.
 
 smallvec with version 1.16.6 under Apache License 2.0.
 
+smol with version 2.0.2 under Apache License 2.0.
+
 smol_str with version 0.2.2 under Apache License 2.0.
+
+smol_str with version 0.3.7 under Apache License 2.0.
 
 socket2 with version 0.6.5 under Apache License 2.0.
 
 stable_deref_trait with version 1.2.1 under Apache License 2.0.
 
+string_cache with version 0.11.0 under Apache License 2.0.
+
+string_cache_codegen with version 0.11.2 under Apache License 2.0.
+
+svgtypes with version 0.16.2 under Apache License 2.0.
+
+swash with version 0.2.10 under Apache License 2.0.
+
 symlink with version 0.1.0 under Apache License 2.0.
+
+system-deps with version 7.0.8 under Apache License 2.0.
+
+system-deps with version 9.0.1 under Apache License 2.0.
+
+tao-macros with version 0.1.4 under Apache License 2.0.
 
 tar with version 0.4.46 under Apache License 2.0.
 
 tempfile with version 3.27.0 under Apache License 2.0.
 
+tendril with version 0.5.1 under Apache License 2.0.
+
 thread_local with version 1.1.10 under Apache License 2.0.
 
 ttf-parser with version 0.25.1 under Apache License 2.0.
 
+unicode-bidi with version 0.3.18 under Apache License 2.0.
+
+unicode-properties with version 0.1.3 under Apache License 2.0.
+
 unicode-segmentation with version 1.13.3 under Apache License 2.0.
+
+unicode-vo with version 0.1.0 under Apache License 2.0.
 
 unicode-width with version 0.2.3 under Apache License 2.0.
 
@@ -633,7 +879,11 @@ uuid with version 1.29.3 under Apache License 2.0.
 
 version_check with version 0.9.5 under Apache License 2.0.
 
+waker-fn with version 1.2.0 under Apache License 2.0.
+
 wasi with version 0.11.1+wasi-snapshot-preview1 under Apache License 2.0.
+
+wasip2 with version 1.0.4+wasi-0.2.12 under Apache License 2.0.
 
 wasm-bindgen-futures with version 0.4.80 under Apache License 2.0.
 
@@ -653,6 +903,8 @@ wasm-encoder with version 0.263.0 under Apache License 2.0.
 
 wasm-metadata with version 0.261.0 under Apache License 2.0.
 
+wasm_thread with version 0.3.3 under Apache License 2.0.
+
 wasmparser with version 0.261.0 under Apache License 2.0.
 
 wasmprinter with version 0.261.0 under Apache License 2.0.
@@ -665,11 +917,21 @@ web-sys with version 0.3.107 under Apache License 2.0.
 
 web-task with version 1.1.3 under Apache License 2.0.
 
+web_atoms with version 0.3.0 under Apache License 2.0.
+
+window-vibrancy with version 0.8.1 under Apache License 2.0.
+
+wit-bindgen with version 0.57.1 under Apache License 2.0.
+
 wit-component with version 0.261.0 under Apache License 2.0.
 
 wit-parser with version 0.261.0 under Apache License 2.0.
 
+wry with version 0.58.2 under Apache License 2.0.
+
 xattr with version 1.7.0 under Apache License 2.0.
+
+zed-font-kit with version 0.3.0 under Apache License 2.0.
 
 gltf-derive with version 1.4.1 under Apache License 2.0.
 
@@ -679,7 +941,13 @@ gltf with version 1.4.1 under Apache License 2.0.
 
 bit-set with version 0.10.0 under Apache License 2.0.
 
+bit-set with version 0.11.1 under Apache License 2.0.
+
+bit-vec with version 0.10.2 under Apache License 2.0.
+
 bit-vec with version 0.9.1 under Apache License 2.0.
+
+cfg-expr with version 0.17.2 under Apache License 2.0.
 
 downcast-rs with version 1.2.1 under Apache License 2.0.
 
@@ -701,25 +969,39 @@ lexical with version 7.0.5 under Apache License 2.0.
 
 presser with version 0.3.1 under Apache License 2.0.
 
+qoi with version 0.4.1 under Apache License 2.0.
+
 spdx with version 0.13.7 under Apache License 2.0.
 
 vec_map with version 0.8.2 under Apache License 2.0.
 
 hkdf with version 0.12.4 under Apache License 2.0.
 
+hkdf with version 0.13.0 under Apache License 2.0.
+
 aes-gcm-siv with version 0.11.1 under Apache License 2.0.
 
 aes with version 0.8.4 under Apache License 2.0.
+
+aes with version 0.9.4 under Apache License 2.0.
 
 block-buffer with version 0.10.4 under Apache License 2.0.
 
 block-buffer with version 0.12.1 under Apache License 2.0.
 
+block-padding with version 0.4.2 under Apache License 2.0.
+
+cbc with version 0.2.1 under Apache License 2.0.
+
 chacha20 with version 0.10.2 under Apache License 2.0.
 
 cipher with version 0.4.4 under Apache License 2.0.
 
+cipher with version 0.5.2 under Apache License 2.0.
+
 const-oid with version 0.10.3 under Apache License 2.0.
+
+cpubits with version 0.1.1 under Apache License 2.0.
 
 cpufeatures with version 0.2.17 under Apache License 2.0.
 
@@ -737,11 +1019,19 @@ digest with version 0.11.3 under Apache License 2.0.
 
 hmac with version 0.12.1 under Apache License 2.0.
 
+hmac with version 0.13.0 under Apache License 2.0.
+
 hybrid-array with version 0.4.15 under Apache License 2.0.
 
 inout with version 0.1.4 under Apache License 2.0.
 
+inout with version 0.2.6 under Apache License 2.0.
+
+md-5 with version 0.11.0 under Apache License 2.0.
+
 opaque-debug with version 0.3.1 under Apache License 2.0.
+
+pbkdf2 with version 0.13.0 under Apache License 2.0.
 
 polyval with version 0.6.2 under Apache License 2.0.
 
@@ -757,29 +1047,87 @@ console_error_panic_hook with version 0.1.7 under Apache License 2.0.
 
 rand_core with version 0.10.1 under Apache License 2.0.
 
+rand_core with version 0.9.5 under Apache License 2.0.
+
 getrandom with version 0.2.17 under Apache License 2.0.
+
+getrandom with version 0.3.4 under Apache License 2.0.
 
 getrandom with version 0.4.3 under Apache License 2.0.
 
 adler2 with version 2.0.1 under Apache License 2.0.
 
+cargo-platform with version 0.3.3 under Apache License 2.0.
+
 proc-macro-crate with version 3.5.0 under Apache License 2.0.
+
+unicode-script with version 0.5.9 under Apache License 2.0.
+
+async-recursion with version 1.2.0 under Apache License 2.0.
 
 glow with version 0.17.0 under Apache License 2.0.
 
+yazi with version 0.2.2 under Apache License 2.0.
+
+zeno with version 0.3.3 under Apache License 2.0.
+
+vcpkg with version 0.2.15 under Apache License 2.0.
+
+flume with version 0.12.0 under Apache License 2.0.
+
+font-types with version 0.12.7 under Apache License 2.0.
+
+read-fonts with version 0.41.0 under Apache License 2.0.
+
+skrifa with version 0.44.0 under Apache License 2.0.
+
+enumflags2 with version 0.7.12 under Apache License 2.0.
+
+enumflags2_derive with version 0.7.12 under Apache License 2.0.
+
 ash with version 0.38.0+1.3.281 under Apache License 2.0.
+
+font-types with version 0.11.3 under Apache License 2.0.
+
+read-fonts with version 0.37.0 under Apache License 2.0.
+
+skrifa with version 0.40.0 under Apache License 2.0.
+
+atspi-common with version 0.13.0 under Apache License 2.0.
+
+atspi-proxies with version 0.13.0 under Apache License 2.0.
+
+atspi with version 0.29.0 under Apache License 2.0.
+
+dbus with version 0.9.12 under Apache License 2.0.
+
+libdbus-sys with version 0.2.7 under Apache License 2.0.
 
 glutin_wgl_sys with version 0.6.1 under Apache License 2.0.
 
+softbuffer with version 0.4.8 under Apache License 2.0.
+
 dpi with version 0.1.2 under Apache License 2.0.
 
+tao with version 0.38.0 under Apache License 2.0.
+
 winit with version 0.30.13 under Apache License 2.0.
+
+ctor with version 1.0.14 under Apache License 2.0.
+
+link-section with version 0.19.4 under Apache License 2.0.
+
+linktime-proc-macro with version 0.2.3 under Apache License 2.0.
 
 bytemuck with version 1.25.2 under Apache License 2.0.
 
 bytemuck_derive with version 1.12.1 under Apache License 2.0.
 
 safe_arch with version 1.2.0 under Apache License 2.0.
+
+static_vcruntime with version 3.0.0 under Apache License 2.0.
+
+zenith-workshop with version 0.1.0 under Apache License 2.0.
 
 zenith_editor with version 0.1.0 under Apache License 2.0.
 
@@ -809,6 +1157,8 @@ zenith-resource with version 0.1.0 under Apache License 2.0.
 
 zenith-scripting with version 0.1.0 under Apache License 2.0.
 
+zenith-theme with version 0.1.0 under Apache License 2.0.
+
 zenith_archive with version 0.1.0 under Apache License 2.0.
 
 zenith_build with version 0.1.0 under Apache License 2.0.
@@ -833,8 +1183,6 @@ zenith_renderer_old with version 0.1.0 under Apache License 2.0.
 
 zenith_save with version 0.1.0 under Apache License 2.0.
 
-zenith_theme with version 0.1.0 under Apache License 2.0.
-
 zenith_types with version 0.1.0 under Apache License 2.0.
 
 zenith_world with version 0.1.0 under Apache License 2.0.
@@ -844,6 +1192,18 @@ zenithpack with version 0.1.0 under Apache License 2.0.
 ab_glyph with version 0.2.32 under Apache License 2.0.
 
 ab_glyph_rasterizer with version 0.1.10 under Apache License 2.0.
+
+accesskit with version 0.24.1 under Apache License 2.0.
+
+accesskit_atspi_common with version 0.19.1 under Apache License 2.0.
+
+accesskit_consumer with version 0.38.0 under Apache License 2.0.
+
+accesskit_macos with version 0.26.3 under Apache License 2.0.
+
+accesskit_unix with version 0.22.1 under Apache License 2.0.
+
+accesskit_windows with version 0.34.0 under Apache License 2.0.
 
 allocator-api2 with version 0.2.22 under Apache License 2.0.
 
@@ -878,6 +1238,10 @@ bevy_tasks with version 0.20.1 under Apache License 2.0.
 bevy_utils with version 0.20.1 under Apache License 2.0.
 
 blake3 with version 1.8.8 under Apache License 2.0.
+
+cargo_toml with version 1.0.1 under Apache License 2.0.
+
+cesu8 with version 1.1.0 under Apache License 2.0.
 
 constant_time_eq with version 0.6.2 under Apache License 2.0.
 
@@ -915,6 +1279,8 @@ dirs-sys-next with version 0.1.2 under Apache License 2.0.
 
 dirs-sys with version 0.5.0 under Apache License 2.0.
 
+dirs with version 6.0.0 under Apache License 2.0.
+
 dirs with version 7.0.0 under Apache License 2.0.
 
 dispatch2 with version 0.3.1 under Apache License 2.0.
@@ -923,9 +1289,21 @@ disqualified with version 1.1.0 under Apache License 2.0.
 
 document-features with version 0.2.12 under Apache License 2.0.
 
+dtoa with version 1.0.11 under Apache License 2.0.
+
+dunce with version 1.0.5 under Apache License 2.0.
+
+dyn-clone with version 1.0.20 under Apache License 2.0.
+
+enumn with version 0.1.14 under Apache License 2.0.
+
 erased-serde with version 0.4.11 under Apache License 2.0.
 
+etagere with version 0.2.15 under Apache License 2.0.
+
 fdeflate with version 0.3.7 under Apache License 2.0.
+
+field-offset with version 0.3.6 under Apache License 2.0.
 
 fxprof-processed-profile with version 0.8.1 under Apache License 2.0.
 
@@ -939,11 +1317,15 @@ granit-parser with version 2.2.0 under Apache License 2.0.
 
 half with version 2.7.1 under Apache License 2.0.
 
+ident_case with version 1.0.1 under Apache License 2.0.
+
 image-webp with version 0.2.4 under Apache License 2.0.
 
 image with version 0.25.10 under Apache License 2.0.
 
 indenter with version 0.3.4 under Apache License 2.0.
+
+inventory with version 0.3.25 under Apache License 2.0.
 
 itoa with version 1.0.19 under Apache License 2.0.
 
@@ -957,7 +1339,15 @@ khronos_api with version 3.1.0 under Apache License 2.0.
 
 libc with version 0.2.191 under Apache License 2.0.
 
+linebender_resource_handle with version 0.1.1 under Apache License 2.0.
+
 litrs with version 1.1.0 under Apache License 2.0.
+
+lyon_geom with version 1.0.20 under Apache License 2.0.
+
+lyon_path with version 1.0.19 under Apache License 2.0.
+
+mac-notification-sys with version 0.6.16 under Apache License 2.0.
 
 mach2 with version 0.6.0 under Apache License 2.0.
 
@@ -967,7 +1357,11 @@ miniz_oxide with version 0.9.1 under Apache License 2.0.
 
 naga-types with version 30.0.2 under Apache License 2.0.
 
+naga-types with version 31.0.1 under Apache License 2.0.
+
 naga with version 30.0.2 under Apache License 2.0.
+
+naga with version 31.0.1 under Apache License 2.0.
 
 ndk-context with version 0.1.1 under Apache License 2.0.
 
@@ -983,11 +1377,25 @@ num_enum_derive with version 0.7.6 under Apache License 2.0.
 
 objc2-app-kit with version 0.3.2 under Apache License 2.0.
 
+objc2-cloud-kit with version 0.3.2 under Apache License 2.0.
+
+objc2-core-data with version 0.3.2 under Apache License 2.0.
+
 objc2-core-foundation with version 0.3.2 under Apache License 2.0.
 
 objc2-core-graphics with version 0.3.2 under Apache License 2.0.
 
+objc2-core-image with version 0.3.2 under Apache License 2.0.
+
+objc2-core-location with version 0.3.2 under Apache License 2.0.
+
 objc2-core-services with version 0.3.2 under Apache License 2.0.
+
+objc2-core-text with version 0.3.2 under Apache License 2.0.
+
+objc2-core-video with version 0.3.2 under Apache License 2.0.
+
+objc2-exception-helper with version 0.1.1 under Apache License 2.0.
 
 objc2-io-kit with version 0.3.2 under Apache License 2.0.
 
@@ -997,9 +1405,25 @@ objc2-open-directory with version 0.3.2 under Apache License 2.0.
 
 objc2-quartz-core with version 0.3.2 under Apache License 2.0.
 
+objc2-security with version 0.3.2 under Apache License 2.0.
+
+objc2-ui-kit with version 0.3.2 under Apache License 2.0.
+
+objc2-uniform-type-identifiers with version 0.3.2 under Apache License 2.0.
+
+objc2-user-notifications with version 0.3.2 under Apache License 2.0.
+
+objc2-web-kit with version 0.3.2 under Apache License 2.0.
+
 owned_ttf_parser with version 0.25.1 under Apache License 2.0.
 
 parry3d-f64 with version 0.31.1 under Apache License 2.0.
+
+pastey with version 0.2.3 under Apache License 2.0.
+
+pathfinder_geometry with version 0.5.1 under Apache License 2.0.
+
+pathfinder_simd with version 0.5.7 under Apache License 2.0.
 
 pin-project-internal with version 1.2.0 under Apache License 2.0.
 
@@ -1023,9 +1447,15 @@ pulley-macros with version 50.0.3 under Apache License 2.0.
 
 quote with version 1.0.47 under Apache License 2.0.
 
+r-efi with version 5.3.0 under Apache License 2.0.
+
 r-efi with version 6.0.0 under Apache License 2.0.
 
 rand with version 0.10.4 under Apache License 2.0.
+
+rand with version 0.9.5 under Apache License 2.0.
+
+rand_chacha with version 0.9.0 under Apache License 2.0.
 
 range-alloc with version 0.1.5 under Apache License 2.0.
 
@@ -1033,23 +1463,43 @@ rapier3d-f64 with version 0.36.1 under Apache License 2.0.
 
 raw-window-handle with version 0.6.2 under Apache License 2.0.
 
+ref-cast-impl with version 1.0.27 under Apache License 2.0.
+
+ref-cast with version 1.0.27 under Apache License 2.0.
+
+resvg with version 0.49.0 under Apache License 2.0.
+
 rstar with version 0.13.1 under Apache License 2.0.
 
 rustc-hash with version 2.1.3 under Apache License 2.0.
 
 rustversion with version 1.0.23 under Apache License 2.0.
 
+ryu with version 1.0.23 under Apache License 2.0.
+
 semver with version 1.0.28 under Apache License 2.0.
 
 serde-saphyr with version 2.2.0 under Apache License 2.0.
 
+serde-untagged with version 0.1.9 under Apache License 2.0.
+
 serde with version 1.0.229 under Apache License 2.0.
+
+serde_bytes with version 0.11.19 under Apache License 2.0.
 
 serde_core with version 1.0.229 under Apache License 2.0.
 
 serde_derive with version 1.0.229 under Apache License 2.0.
 
+serde_derive_internals with version 0.29.1 under Apache License 2.0.
+
+serde_derive_internals with version 0.30.0 under Apache License 2.0.
+
 serde_json with version 1.0.154 under Apache License 2.0.
+
+serde_repr with version 0.1.21 under Apache License 2.0.
+
+serde_urlencoded with version 0.7.1 under Apache License 2.0.
 
 shlex with version 2.0.1 under Apache License 2.0.
 
@@ -1057,9 +1507,35 @@ simdutf8 with version 0.1.5 under Apache License 2.0.
 
 spirv with version 0.4.0+sdk-1.4.341.0 under Apache License 2.0.
 
+svg_fmt with version 0.4.5 under Apache License 2.0.
+
 syn with version 2.0.119 under Apache License 2.0.
 
 syn with version 3.0.10 under Apache License 2.0.
+
+sync_wrapper with version 1.0.3 under Apache License 2.0.
+
+tauri-build with version 2.8.0 under Apache License 2.0.
+
+tauri-codegen with version 2.8.0 under Apache License 2.0.
+
+tauri-macros with version 2.8.0 under Apache License 2.0.
+
+tauri-plugin-dialog with version 2.9.0 under Apache License 2.0.
+
+tauri-plugin-fs with version 2.8.0 under Apache License 2.0.
+
+tauri-plugin with version 2.8.0 under Apache License 2.0.
+
+tauri-runtime-wry with version 2.13.0 under Apache License 2.0.
+
+tauri-runtime with version 2.13.0 under Apache License 2.0.
+
+tauri-utils with version 2.11.0 under Apache License 2.0.
+
+tauri-winrt-notification with version 0.8.1 under Apache License 2.0.
+
+tauri with version 2.13.0 under Apache License 2.0.
 
 thiserror-impl with version 1.0.69 under Apache License 2.0.
 
@@ -1071,7 +1547,11 @@ thiserror with version 2.0.21 under Apache License 2.0.
 
 time-core with version 0.1.9 under Apache License 2.0.
 
+time-macros with version 0.2.32 under Apache License 2.0.
+
 time with version 0.3.55 under Apache License 2.0.
+
+typed-path with version 0.13.0 under Apache License 2.0.
 
 typeid with version 1.0.3 under Apache License 2.0.
 
@@ -1079,9 +1559,13 @@ uncased with version 0.9.10 under Apache License 2.0.
 
 unicode-ident with version 1.0.27 under Apache License 2.0.
 
+usvg with version 0.49.0 under Apache License 2.0.
+
 utf8parse with version 0.2.2 under Apache License 2.0.
 
 variadics_please with version 2.0.0 under Apache License 2.0.
+
+wasm-streams with version 0.5.0 under Apache License 2.0.
 
 wasmtime-internal-component-macro with version 50.0.3 under Apache License 2.0.
 
@@ -1109,21 +1593,43 @@ wesl with version 0.6.0 under Apache License 2.0.
 
 wgpu-core-deps-apple with version 30.0.2 under Apache License 2.0.
 
+wgpu-core-deps-apple with version 31.0.1 under Apache License 2.0.
+
 wgpu-core-deps-emscripten with version 30.0.2 under Apache License 2.0.
+
+wgpu-core-deps-emscripten with version 31.0.1 under Apache License 2.0.
+
+wgpu-core-deps-linux-android-bsd with version 31.0.1 under Apache License 2.0.
 
 wgpu-core-deps-wasm with version 30.0.2 under Apache License 2.0.
 
+wgpu-core-deps-wasm with version 31.0.1 under Apache License 2.0.
+
 wgpu-core-deps-windows-linux-android with version 30.0.2 under Apache License 2.0.
+
+wgpu-core-deps-windows with version 31.0.1 under Apache License 2.0.
 
 wgpu-core with version 30.0.2 under Apache License 2.0.
 
+wgpu-core with version 31.0.1 under Apache License 2.0.
+
 wgpu-hal with version 30.0.2 under Apache License 2.0.
+
+wgpu-hal with version 31.0.1 under Apache License 2.0.
 
 wgpu-naga-bridge with version 30.0.2 under Apache License 2.0.
 
+wgpu-naga-bridge with version 31.0.1 under Apache License 2.0.
+
+wgpu-sync with version 31.0.1 under Apache License 2.0.
+
 wgpu-types with version 30.0.2 under Apache License 2.0.
 
+wgpu-types with version 31.0.1 under Apache License 2.0.
+
 wgpu with version 30.0.2 under Apache License 2.0.
+
+wgpu with version 31.0.1 under Apache License 2.0.
 
 wgsl-parse with version 0.6.0 under Apache License 2.0.
 
@@ -1134,6 +1640,44 @@ winapi-i686-pc-windows-gnu with version 0.4.0 under Apache License 2.0.
 winapi-x86_64-pc-windows-gnu with version 0.4.0 under Apache License 2.0.
 
 witx with version 0.9.1 under Apache License 2.0.
+
+zune-inflate with version 0.2.54 under Apache License 2.0.
+
+gpui-macros with version 0.3.0 under Apache License 2.0.
+
+gpui with version 0.3.0 under Apache License 2.0.
+
+gpui_derive_refineable with version 0.3.0 under Apache License 2.0.
+
+gpui_http_client with version 0.3.0 under Apache License 2.0.
+
+gpui_platform with version 0.3.0 under Apache License 2.0.
+
+gpui_platform_apple with version 0.3.0 under Apache License 2.0.
+
+gpui_platform_ios with version 0.3.0 under Apache License 2.0.
+
+gpui_platform_linux with version 0.3.0 under Apache License 2.0.
+
+gpui_platform_macos with version 0.3.0 under Apache License 2.0.
+
+gpui_platform_web with version 0.3.0 under Apache License 2.0.
+
+gpui_platform_windows with version 0.3.0 under Apache License 2.0.
+
+gpui_refineable with version 0.3.0 under Apache License 2.0.
+
+gpui_renderer_d3d11 with version 0.3.0 under Apache License 2.0.
+
+gpui_renderer_wgpu with version 0.3.0 under Apache License 2.0.
+
+gpui_scheduler with version 0.3.0 under Apache License 2.0.
+
+gpui_shared_string with version 0.3.0 under Apache License 2.0.
+
+gpui_sum_tree with version 0.3.0 under Apache License 2.0.
+
+gpui_util with version 0.3.0 under Apache License 2.0.
 
 nonmax with version 0.5.5 under Apache License 2.0.
 
@@ -1159,7 +1703,17 @@ zstd-sys with version 2.2.0+zstd.1.6.0 under BSD 3-Clause &quot;New&quot; or &qu
 
 tiny-skia-path with version 0.11.4 under BSD 3-Clause &quot;New&quot; or &quot;Revised&quot; License.
 
+tiny-skia-path with version 0.12.0 under BSD 3-Clause &quot;New&quot; or &quot;Revised&quot; License.
+
 tiny-skia with version 0.11.4 under BSD 3-Clause &quot;New&quot; or &quot;Revised&quot; License.
+
+tiny-skia with version 0.12.0 under BSD 3-Clause &quot;New&quot; or &quot;Revised&quot; License.
+
+alloc-no-stdlib with version 3.0.0 under BSD 3-Clause &quot;New&quot; or &quot;Revised&quot; License.
+
+brotli-decompressor with version 6.4.2 under BSD 3-Clause &quot;New&quot; or &quot;Revised&quot; License.
+
+brotli with version 9.1.5 under BSD 3-Clause &quot;New&quot; or &quot;Revised&quot; License.
 
 subtle with version 2.6.1 under BSD 3-Clause &quot;New&quot; or &quot;Revised&quot; License.
 
@@ -1167,7 +1721,15 @@ ittapi-sys with version 0.4.0 under BSD 3-Clause &quot;New&quot; or &quot;Revise
 
 ittapi-sys with version 0.4.0 under BSD 3-Clause &quot;New&quot; or &quot;Revised&quot; License.
 
+lebe with version 0.5.3 under BSD 3-Clause &quot;New&quot; or &quot;Revised&quot; License.
+
+alloc-stdlib with version 0.3.0 under BSD 3-Clause &quot;New&quot; or &quot;Revised&quot; License.
+
+exr with version 1.74.3 under BSD 3-Clause &quot;New&quot; or &quot;Revised&quot; License.
+
 ittapi with version 0.4.0 under BSD 3-Clause &quot;New&quot; or &quot;Revised&quot; License.
+
+sha1_smol with version 1.0.1 under BSD 3-Clause &quot;New&quot; or &quot;Revised&quot; License.
 
 encoding_rs with version 0.8.44 under BSD 3-Clause &quot;New&quot; or &quot;Revised&quot; License.
 
@@ -1175,17 +1737,53 @@ zstd-sys with version 2.2.0+zstd.1.6.0 under BSD 3-Clause &quot;New&quot; or &qu
 
 notify with version 8.2.2 under Creative Commons Zero v1.0 Universal.
 
+tiny-keccak with version 2.0.2 under Creative Commons Zero v1.0 Universal.
+
 inotify-sys with version 0.1.8 under ISC License.
 
 inotify with version 0.11.5 under ISC License.
 
 libloading with version 0.8.9 under ISC License.
 
+uds_windows with version 1.2.1 under MIT License.
+
+freetype-sys with version 0.20.1 under MIT License.
+
+freetype-sys with version 0.20.1 under MIT License.
+
 cfg_aliases with version 0.2.2 under MIT License.
+
+schemars_derive with version 0.8.22 under MIT License.
+
+schemars with version 1.2.3 under MIT License.
+
+freetype-sys with version 0.20.1 under MIT License.
+
+freetype-sys with version 0.20.1 under MIT License.
+
+freetype-sys with version 0.20.1 under MIT License.
+
+freetype-sys with version 0.20.1 under MIT License.
+
+freetype-sys with version 0.20.1 under MIT License.
+
+freetype-sys with version 0.20.1 under MIT License.
+
+freetype-sys with version 0.20.1 under MIT License.
+
+brotli with version 9.1.5 under MIT License.
+
+openssl-sys with version 0.9.118 under MIT License.
 
 mio with version 1.2.5 under MIT License.
 
+float-cmp with version 0.9.0 under MIT License.
+
+hyper with version 1.13.0 under MIT License.
+
 libudev-sys with version 0.1.4 under MIT License.
+
+plist with version 1.10.5 under MIT License.
 
 wayland-backend with version 0.3.17 under MIT License.
 
@@ -1203,15 +1801,31 @@ wayland-scanner with version 0.31.11 under MIT License.
 
 wayland-sys with version 0.31.11 under MIT License.
 
+winreg with version 0.56.0 under MIT License.
+
+new_debug_unreachable with version 1.0.6 under MIT License.
+
 ordered-float with version 5.5.1 under MIT License.
 
 dlib with version 0.5.3 under MIT License.
 
+which with version 8.0.7 under MIT License.
+
+schannel with version 0.1.30 under MIT License.
+
+webkit2gtk-sys with version 3.1.0 under MIT License.
+
+webkit2gtk with version 3.1.0 under MIT License.
+
 inflections with version 1.1.1 under MIT License.
+
+xkbcommon with version 0.8.0 under MIT License.
 
 kqueue-sys with version 1.1.2 under MIT License.
 
 kqueue with version 1.2.1 under MIT License.
+
+memoffset with version 0.9.1 under MIT License.
 
 redox_syscall with version 0.4.1 under MIT License.
 
@@ -1219,17 +1833,29 @@ redox_syscall with version 0.5.18 under MIT License.
 
 redox_syscall with version 0.9.5 under MIT License.
 
+version-compare with version 0.2.1 under MIT License.
+
+h2 with version 0.4.21 under MIT License.
+
 bytes with version 1.12.2 under MIT License.
 
 smithay-client-toolkit with version 0.19.2 under MIT License.
 
 calloop with version 0.13.0 under MIT License.
 
+calloop with version 0.14.5 under MIT License.
+
+want with version 0.3.2 under MIT License.
+
+try-lock with version 0.2.5 under MIT License.
+
 slab with version 0.4.12 under MIT License.
 
 sharded-slab with version 0.1.7 under MIT License.
 
 matchers with version 0.2.0 under MIT License.
+
+tokio-native-tls with version 0.3.1 under MIT License.
 
 tracing-appender with version 0.2.5 under MIT License.
 
@@ -1245,11 +1871,59 @@ tracing-subscriber with version 0.3.23 under MIT License.
 
 tracing with version 0.1.44 under MIT License.
 
+tower-layer with version 0.3.3 under MIT License.
+
+tower-service with version 0.3.3 under MIT License.
+
+tower with version 0.5.3 under MIT License.
+
+pico-args with version 0.5.0 under MIT License.
+
+tower-http with version 0.6.11 under MIT License.
+
+http-body-util with version 0.1.5 under MIT License.
+
+http-body with version 1.1.0 under MIT License.
+
 strict-num with version 0.1.1 under MIT License.
 
 calloop-wayland-source with version 0.3.0 under MIT License.
 
+calloop-wayland-source with version 0.4.2 under MIT License.
+
 wayland-csd-frame with version 0.3.0 under MIT License.
+
+hyper-util with version 0.1.21 under MIT License.
+
+zbus with version 5.19.0 under MIT License.
+
+zbus with version 6.6.0 under MIT License.
+
+zbus_macros with version 5.19.0 under MIT License.
+
+zbus_macros with version 6.6.0 under MIT License.
+
+zbus_names with version 4.3.5 under MIT License.
+
+zbus_utils with version 6.2.0 under MIT License.
+
+zbus_xml with version 5.2.1 under MIT License.
+
+zvariant with version 5.15.1 under MIT License.
+
+zvariant_derive with version 5.15.1 under MIT License.
+
+zcheapstr with version 1.4.0 under MIT License.
+
+zgvariant with version 2.0.0 under MIT License.
+
+zgvariant_derive with version 2.0.0 under MIT License.
+
+zocket with version 0.2.1 under MIT License.
+
+zruntime with version 0.2.5 under MIT License.
+
+winresource with version 0.1.34 under MIT License.
 
 synstructure with version 0.14.0 under MIT License.
 
@@ -1259,29 +1933,89 @@ mimalloc with version 0.1.52 under MIT License.
 
 wayland-protocols with version 0.32.13 under MIT License.
 
+fax with version 0.2.7 under MIT License.
+
 mint with version 0.5.9 under MIT License.
 
+precomputed-hash with version 0.1.1 under MIT License.
+
+imagesize with version 0.15.0 under MIT License.
+
+cfb with version 0.14.0 under MIT License.
+
+darling with version 0.24.1 under MIT License.
+
+darling_core with version 0.24.1 under MIT License.
+
+darling_macro with version 0.24.1 under MIT License.
+
+ico with version 0.6.0 under MIT License.
+
+tiff with version 0.11.3 under MIT License.
+
+filedescriptor with version 0.8.3 under MIT License.
+
 libmimalloc-sys with version 0.1.49 under MIT License.
 
 libmimalloc-sys with version 0.1.49 under MIT License.
+
+infer with version 0.22.0 under MIT License.
+
+schemars with version 0.8.22 under MIT License.
+
+schemars with version 1.2.3 under MIT License.
+
+schemars_derive with version 0.8.22 under MIT License.
+
+schemars_derive with version 1.2.3 under MIT License.
+
+rgb with version 0.8.53 under MIT License.
 
 ruzstd with version 0.9.1 under MIT License.
 
+strum with version 0.28.0 under MIT License.
+
+strum_macros with version 0.28.0 under MIT License.
+
 owo-colors with version 4.4.2 under MIT License.
 
+ashpd with version 0.13.13 under MIT License.
+
+ashpd with version 0.14.3 under MIT License.
+
 rfd with version 0.17.2 under MIT License.
+
+rfd with version 0.18.0 under MIT License.
 
 cfg_aliases with version 0.2.2 under MIT License.
 
 android-properties with version 0.2.2 under MIT License.
 
+zed-xim with version 0.3.0 under MIT License.
+
 xcursor with version 0.3.11 under MIT License.
+
+fontconfig-parser with version 0.5.9 under MIT License.
+
+urlpattern with version 0.6.0 under MIT License.
 
 rfd with version 0.17.2 under MIT License.
 
+rfd with version 0.18.0 under MIT License.
+
 sctk-adwaita with version 0.10.1 under MIT License.
 
+oo7 with version 0.7.3 under MIT License.
+
 libredox with version 0.1.25 under MIT License.
+
+dom_query with version 0.30.0 under MIT License.
+
+is-docker with version 0.2.0 under MIT License.
+
+is-wsl with version 0.4.0 under MIT License.
+
+core_maths with version 0.1.1 under MIT License.
 
 convert_case with version 0.10.0 under MIT License.
 
@@ -1291,7 +2025,13 @@ block2 with version 0.6.2 under MIT License.
 
 dispatch with version 0.2.0 under MIT License.
 
+dlopen2 with version 0.8.2 under MIT License.
+
+dlopen2_derive with version 0.4.3 under MIT License.
+
 dpi with version 0.1.2 under MIT License.
+
+harfrust with version 0.5.2 under MIT License.
 
 libm with version 0.2.16 under MIT License.
 
@@ -1313,31 +2053,131 @@ objc2 with version 0.5.3 under MIT License.
 
 objc2 with version 0.6.5 under MIT License.
 
+seahash with version 4.1.0 under MIT License.
+
+taffy with version 0.16.1 under MIT License.
+
+webview2-com-macros with version 0.8.1 under MIT License.
+
+webview2-com-sys with version 0.39.1 under MIT License.
+
+webview2-com with version 0.39.1 under MIT License.
+
+zed-xim-ctext with version 0.3.0 under MIT License.
+
+zed-xim-parser with version 0.3.0 under MIT License.
+
+tokio-util with version 0.7.20 under MIT License.
+
 tokio with version 1.54.1 under MIT License.
 
 simd-adler32 with version 0.3.10 under MIT License.
 
 wayland-protocols-plasma with version 0.3.12 under MIT License.
 
+cargo_metadata with version 0.23.1 under MIT License.
+
+endi with version 1.1.1 under MIT License.
+
 x11-dl with version 2.21.0 under MIT License.
+
+x11 with version 2.21.0 under MIT License.
+
+zbus-lockstep-macros with version 0.5.2 under MIT License.
+
+zbus-lockstep with version 0.5.2 under MIT License.
 
 zmij with version 1.0.23 under MIT License.
 
+zvariant_utils with version 4.2.0 under MIT License.
+
+winnow with version 0.7.15 under MIT License.
+
 winnow with version 1.0.5 under MIT License.
+
+atk-sys with version 0.19.0 under MIT License.
+
+atk with version 0.19.0 under MIT License.
+
+cairo-rs with version 0.22.11 under MIT License.
+
+cairo-sys-rs with version 0.22.9 under MIT License.
+
+gdk-pixbuf-sys with version 0.22.9 under MIT License.
+
+gdk-pixbuf with version 0.22.11 under MIT License.
+
+gdk-sys with version 0.19.0 under MIT License.
+
+gdk with version 0.19.0 under MIT License.
+
+gdkwayland-sys with version 0.19.0 under MIT License.
+
+gdkx11-sys with version 0.19.0 under MIT License.
+
+gdkx11 with version 0.19.0 under MIT License.
+
+gio-sys with version 0.22.11 under MIT License.
+
+gio with version 0.22.11 under MIT License.
+
+glib-macros with version 0.22.11 under MIT License.
+
+glib-sys with version 0.22.11 under MIT License.
+
+glib with version 0.22.11 under MIT License.
+
+gobject-sys with version 0.22.9 under MIT License.
+
+gtk-sys with version 0.19.0 under MIT License.
+
+gtk3-macros with version 0.19.0 under MIT License.
+
+gtk with version 0.19.0 under MIT License.
+
+pango-sys with version 0.22.11 under MIT License.
+
+pango with version 0.22.9 under MIT License.
+
+javascriptcore-rs-sys with version 2.1.0 under MIT License.
+
+soup3-sys with version 0.9.0 under MIT License.
+
+soup3 with version 0.9.0 under MIT License.
+
+javascriptcore-rs with version 2.1.0 under MIT License.
+
+spin with version 0.10.1 under MIT License.
 
 spin with version 0.12.3 under MIT License.
 
+spin with version 0.9.9 under MIT License.
+
 tracing-core with version 0.1.36 under MIT License.
+
+zip with version 9.9.0 under MIT License.
+
+freetype-sys with version 0.20.1 under MIT License.
 
 xml-rs with version 0.8.29 under MIT License.
 
 phf with version 0.13.1 under MIT License.
 
+phf with version 0.14.0 under MIT License.
+
+phf_codegen with version 0.14.0 under MIT License.
+
 phf_generator with version 0.13.1 under MIT License.
+
+phf_generator with version 0.14.0 under MIT License.
 
 phf_macros with version 0.13.1 under MIT License.
 
+phf_macros with version 0.14.0 under MIT License.
+
 phf_shared with version 0.13.1 under MIT License.
+
+phf_shared with version 0.14.0 under MIT License.
 
 aho-corasick with version 1.1.5 under MIT License.
 
@@ -1346,6 +2186,14 @@ byteorder-lite with version 0.1.0 under MIT License.
 byteorder with version 1.5.0 under MIT License.
 
 globset with version 0.4.22 under MIT License.
+
+jiff-core with version 0.1.8 under MIT License.
+
+jiff-tzdb-platform with version 0.1.3 under MIT License.
+
+jiff-tzdb with version 0.1.10 under MIT License.
+
+jiff with version 0.2.46 under MIT License.
 
 memchr with version 2.8.3 under MIT License.
 
@@ -1373,6 +2221,10 @@ derive_more-impl with version 2.1.1 under MIT License.
 
 derive_more with version 2.1.1 under MIT License.
 
+quick-xml with version 0.42.0 under MIT License.
+
+color_quant with version 1.1.0 under MIT License.
+
 same-file with version 1.0.6 under MIT License.
 
 winapi-util with version 0.1.11 under MIT License.
@@ -1381,9 +2233,29 @@ redox_users with version 0.4.6 under MIT License.
 
 redox_users with version 0.5.3 under MIT License.
 
+embed-resource with version 3.0.12 under MIT License.
+
+xmlwriter with version 0.1.0 under MIT License.
+
+vswhom-sys with version 0.1.3 under MIT License.
+
+vswhom with version 0.1.0 under MIT License.
+
+fontdb with version 0.23.0 under MIT License.
+
+fontdb with version 0.24.0 under MIT License.
+
+tauri-winres with version 0.3.7 under MIT License.
+
 xkbcommon-dl with version 0.4.2 under MIT License.
 
+harfrust with version 0.12.0 under MIT License.
+
 crunchy with version 0.2.4 under MIT License.
+
+yeslogic-fontconfig-sys with version 6.0.2 under MIT License.
+
+open with version 5.4.5 under MIT License.
 
 nu-ansi-term with version 0.50.3 under MIT License.
 
@@ -1393,13 +2265,29 @@ quick-xml with version 0.41.0 under MIT License.
 
 urlencoding with version 2.1.3 under MIT License.
 
+cbindgen with version 0.28.0 under Mozilla Public License 2.0.
+
+dtoa-short with version 0.3.5 under Mozilla Public License 2.0.
+
+cssparser-macros with version 0.7.1 under Mozilla Public License 2.0.
+
+cssparser with version 0.38.0 under Mozilla Public License 2.0.
+
+dwrote with version 0.11.5 under Mozilla Public License 2.0.
+
 option-ext with version 0.2.0 under Mozilla Public License 2.0.
+
+selectors with version 0.41.0 under Mozilla Public License 2.0.
 
 unicode-ident with version 1.0.27 under Unicode License v3.
 
 icu_collections with version 2.4.0 under Unicode License v3.
 
 icu_locale_core with version 2.4.0 under Unicode License v3.
+
+icu_locale_fallback with version 2.4.0 under Unicode License v3.
+
+icu_locale_fallback_data with version 2.4.0 under Unicode License v3.
 
 icu_normalizer with version 2.4.0 under Unicode License v3.
 
@@ -1410,6 +2298,10 @@ icu_properties with version 2.4.0 under Unicode License v3.
 icu_properties_data with version 2.4.0 under Unicode License v3.
 
 icu_provider with version 2.4.0 under Unicode License v3.
+
+icu_segmenter with version 2.4.0 under Unicode License v3.
+
+icu_segmenter_data with version 2.4.0 under Unicode License v3.
 
 litemap with version 0.8.3 under Unicode License v3.
 
@@ -1432,6 +2324,8 @@ zerotrie with version 0.2.5 under Unicode License v3.
 zerovec-derive with version 0.11.7 under Unicode License v3.
 
 zerovec with version 0.11.9 under Unicode License v3.
+
+zlib-rs with version 0.6.9 under zlib License.
 
 slotmap with version 1.1.1 under zlib License.
 

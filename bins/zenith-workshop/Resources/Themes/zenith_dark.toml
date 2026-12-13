@@ -1,0 +1,25 @@
+Name = "Zenith Dark"
+ThemeType = "Dark"
+Description = "Default theme of Zenith Workshop"
+
+[Palette]
+bg_primary = "#1f1f1f"
+bg_secondary = "#262626"
+bg_tertiary = "#383838"
+text = "#f5f5f5"
+accent_muted = "#3d4f71"
+
+[Colors]
+background = "$bg_primary"
+text = "$text"
+logo = "$text"
+hover = "$bg_tertiary"
+"toolbar.background" = "$bg_secondary"
+"menu.background" = "$bg_secondary"
+"menu.hover" = "$accent_muted"
+
+[Style]
+rounding = 6
+font_size = 14
+"toolbar.height" = 40
+"menu.width" = 180
