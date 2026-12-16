@@ -24,3 +24,6 @@ tracing-web = "0.1"
 
 [features]
 profiling = ["dep:tracing-tracy"]
+
+[lints]
+workspace = true

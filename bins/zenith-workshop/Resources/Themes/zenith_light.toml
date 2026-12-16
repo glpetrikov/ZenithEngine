@@ -18,9 +18,24 @@ hover = "$bg_tertiary"
 "toolbar.background" = "$bg_secondary"
 "menu.background" = "$bg_secondary"
 "menu.hover" = "$accent_muted"
+"panel.background" = "$bg_secondary"
+"panel.header" = "$bg_tertiary"
+"files.background" = "$bg_secondary"
+"files.selected" = "$accent_muted"
+"files.folder" = "#c9a96a"
+border = "#141414"
+"files.tile" = "#e4e4e4"
+"input.background" = "$bg_primary"
+"input.border" = "#c4c4c4"
+"input.focus" = "$accent_muted"
+"input.selection" = "$accent_muted"
+"input.cursor" = "#1f1f1f"
 
 [Style]
 rounding = 6
 font_size = 14
 "toolbar.height" = 40
 "menu.width" = 180
+"side.width" = 300
+"files.height" = 260
+"files.tree_width" = 190

@@ -1,7 +1,8 @@
-use gpui::{Action, App, Context, SharedString, Stateful, Window, deferred, div, prelude::*, px, svg};
+use gpui::{Action, Context, Window, deferred, div, prelude::*, px, svg};
 
 use crate::{
 	NewProject, OpenProject, Quit, Redo, SaveProject, Undo, assets,
+	menu::{panel, row},
 	theme::{self, ActiveTheme},
 };
 
@@ -34,31 +35,6 @@ fn menus() -> Vec<(&'static str, Vec<Entry>)> {
 		),
 		("Window", vec![Entry::Themes]),
 	]
-}
-
-/// The box of a drop-down list.
-fn panel(cx: &App) -> gpui::Div {
-	div()
-		.flex_none()
-		.w(theme::length(cx, "menu.width"))
-		.py_1()
-		.rounded(theme::length(cx, "menu.rounding"))
-		.bg(theme::color(cx, "menu.background"))
-		.text_color(theme::color(cx, "menu.text"))
-		.shadow_lg()
-		.occlude()
-}
-
-fn row(label: impl Into<SharedString>, cx: &App) -> Stateful<gpui::Div> {
-	let label = label.into();
-	let hover = theme::color(cx, "menu.hover");
-
-	div()
-		.id(label.clone())
-		.px_3()
-		.py_1()
-		.hover(move |style| style.bg(hover))
-		.child(label)
 }
 
 impl Toolbar {
