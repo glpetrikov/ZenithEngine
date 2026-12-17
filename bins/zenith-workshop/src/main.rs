@@ -1,5 +1,6 @@
 mod assets;
 mod files;
+mod mcp;
 mod menu;
 mod text_input;
 mod theme;
@@ -36,6 +37,7 @@ fn main() -> Result<(), Report> {
 			}
 			theme::watch(cx);
 			text_input::init(cx);
+			mcp::init(cx);
 			cx.set_menus(add_menus());
 			cx.on_action(|_: &Quit, cx: &mut App| cx.quit());
 

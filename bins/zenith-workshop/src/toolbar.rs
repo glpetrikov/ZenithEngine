@@ -1,7 +1,7 @@
 use gpui::{Action, Context, Window, deferred, div, prelude::*, px, svg};
 
 use crate::{
-	NewProject, OpenProject, Quit, Redo, SaveProject, Undo, assets,
+	NewProject, OpenProject, Quit, Redo, SaveProject, Undo, assets, mcp,
 	menu::{panel, row},
 	theme::{self, ActiveTheme},
 };
@@ -17,8 +17,13 @@ enum Entry {
 	Run(&'static str, Box<dyn Action>),
 	Themes,
 }
+fn menus(mcp_running: bool) -> Vec<(&'static str, Vec<Entry>)> {
+	let mcp_label = if mcp_running {
+		"Stop MCP Server"
+	} else {
+		"Start MCP Server"
+	};
 
-fn menus() -> Vec<(&'static str, Vec<Entry>)> {
 	vec![
 		(
 			"File",
@@ -33,6 +38,7 @@ fn menus() -> Vec<(&'static str, Vec<Entry>)> {
 			"Edit",
 			vec![Entry::Run("Undo", Box::new(Undo)), Entry::Run("Redo", Box::new(Redo))],
 		),
+		("Tools", vec![Entry::Run(mcp_label, Box::new(mcp::ToggleMcp))]),
 		("Window", vec![Entry::Themes]),
 	]
 }
@@ -118,7 +124,7 @@ impl Toolbar {
 		deferred(wrapper)
 	}
 
-	fn theme_list(&self, names: &[String], cx: &mut Context<Self>) -> gpui::Div {
+	fn theme_list(&self, names: &[String], cx: &Context<Self>) -> gpui::Div {
 		let current = cx.global::<ActiveTheme>().name.clone();
 		let mut list = panel(cx);
 
@@ -144,7 +150,7 @@ impl Toolbar {
 
 impl Render for Toolbar {
 	fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-		let buttons: Vec<_> = menus()
+		let buttons: Vec<_> = menus(crate::mcp::is_running(cx))
 			.into_iter()
 			.enumerate()
 			.map(|(index, (name, entries))| self.menu(index, name, entries, cx))
