@@ -2,6 +2,7 @@
 members = ["bins/zenith-mcp","bins/zenith-workshop","bins/zenith_editor", "bins/zenith_runtime", "cli/*", "crates/*", "zenith-hub/crates/zenith-hub-core", "zenith-hub/src-tauri"]
 default-members = ["bins/zenith_editor"]
 resolver = "3"
+exclude = ["site"]
 
 [workspace.package]
 edition = "2024"
