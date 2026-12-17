@@ -12894,13 +12894,21 @@ dependencies = [
 name = "zenith-workshop"
 version = "0.1.0"
 dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
  "gpui",
  "gpui_platform",
+ "image",
+ "pollster 1.0.3",
  "serde_json",
  "tungstenite",
  "winresource",
+ "zenith-renderer",
  "zenith-theme",
+ "zenith_components",
  "zenith_error",
+ "zenith_filesystem",
+ "zenith_world",
 ]
 
 [[package]]

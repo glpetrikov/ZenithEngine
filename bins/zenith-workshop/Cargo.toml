@@ -15,6 +15,15 @@ zenith_error = { version = "0.1.0", path = "../../crates/zenith_error" }
 tungstenite = "0.28"
 serde_json = "1"
 
+zenith-renderer = { version = "0.1.0", path = "../../crates/zenith-renderer" }
+zenith_world = { version = "0.1.0", path = "../../crates/zenith_world" }
+zenith_components = { version = "0.1.0", path = "../../crates/zenith_components" }
+zenith_filesystem = { version = "0.1.0", path = "../../crates/zenith_filesystem" }
+bevy_ecs = { workspace = true }
+glam = { workspace = true }
+image = { version = "0.25", default-features = false }
+pollster = "1"
+
 [build-dependencies]
 winresource = "0.1"
 

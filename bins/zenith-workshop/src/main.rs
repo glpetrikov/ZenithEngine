@@ -5,6 +5,7 @@ mod menu;
 mod text_input;
 mod theme;
 mod toolbar;
+mod viewport;
 
 use assets::Assets;
 use files::Files;
@@ -13,6 +14,7 @@ use gpui::{
 	WindowOptions, actions, div, prelude::*, px, size,
 };
 use toolbar::Toolbar;
+use viewport::Viewport;
 use zenith_error::Report;
 
 actions!(
@@ -56,6 +58,7 @@ fn main() -> Result<(), Report> {
 				cx.new(|cx| WorkshopWindow {
 					toolbar: cx.new(|_| Toolbar::default()),
 					files: cx.new(|cx| Files::new(files::default_root(), cx)),
+					viewport: cx.new(|_| Viewport::new()),
 				})
 			})
 			.detach_and_log_err(cx);
@@ -91,6 +94,7 @@ fn add_menus() -> Vec<Menu> {
 struct WorkshopWindow {
 	toolbar: Entity<Toolbar>,
 	files: Entity<Files>,
+	viewport: Entity<Viewport>,
 }
 
 /// A titled panel that is still empty.
@@ -113,16 +117,9 @@ fn pane(title: &'static str, cx: &App) -> gpui::Div {
 				.child(title),
 		)
 }
-
 impl Render for WorkshopWindow {
 	fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-		let viewport = div()
-			.flex_1()
-			.min_h_0()
-			.flex()
-			.justify_center()
-			.items_center()
-			.child("Viewport");
+		let viewport = div().flex_1().min_h_0().overflow_hidden().child(self.viewport.clone());
 
 		let left = div()
 			.flex_1()
