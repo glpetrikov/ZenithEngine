@@ -12908,6 +12908,7 @@ dependencies = [
  "zenith_components",
  "zenith_error",
  "zenith_filesystem",
+ "zenith_input",
  "zenith_world",
 ]
 

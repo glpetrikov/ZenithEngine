@@ -16,3 +16,6 @@ tokio = { version = "1", features = ["fs", "io-util", "rt"] }
 
 [dev-dependencies]
 tempfile = "3"
+
+[lints]
+workspace = true

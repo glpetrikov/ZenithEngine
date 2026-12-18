@@ -24,6 +24,8 @@ glam = { workspace = true }
 image = { version = "0.25", default-features = false }
 pollster = "1"
 
+zenith_input = { version = "0.1.0", path = "../../crates/zenith_input" }
+
 [build-dependencies]
 winresource = "0.1"
 

@@ -1,5 +1,6 @@
 mod assets;
 mod files;
+mod history;
 mod mcp;
 mod menu;
 mod text_input;
@@ -58,7 +59,7 @@ fn main() -> Result<(), Report> {
 				cx.new(|cx| WorkshopWindow {
 					toolbar: cx.new(|_| Toolbar::default()),
 					files: cx.new(|cx| Files::new(files::default_root(), cx)),
-					viewport: cx.new(|_| Viewport::new()),
+					viewport: cx.new(Viewport::new),
 				})
 			})
 			.detach_and_log_err(cx);
