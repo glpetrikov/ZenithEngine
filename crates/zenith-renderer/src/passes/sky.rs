@@ -8,7 +8,7 @@ use crate::{
 	cache::{LayoutId, PipelineId, PipelineKey, SamplerKey},
 	graph::{
 		ExecContext, InitContext, InputDesc, OutputDesc, ParamDesc, ParamMap, PassAction, PassCategory, PassDesc,
-		PrepareContext, RenderPass, SlotKind, pass::data,
+		PrepareContext, RenderPass, SlotKind,
 	},
 	shaders,
 };
@@ -85,8 +85,6 @@ impl Default for Sky {
 impl RenderPass for Sky {
 	fn describe() -> PassDesc {
 		PassDesc::new("zenith.sky", "Sky", PassCategory::Geometry)
-			.input(InputDesc::read("camera", SlotKind::data(data::CAMERA)))
-			.input(InputDesc::read("environment", SlotKind::data(data::ENVIRONMENT)))
 			.input(InputDesc::write("color", SlotKind::Color))
 			.input(InputDesc::read("depth", SlotKind::Depth))
 			.output(OutputDesc::pass_through("color", SlotKind::Color, "color"))

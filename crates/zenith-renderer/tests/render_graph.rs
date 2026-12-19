@@ -723,3 +723,130 @@ fn what_a_skipped_pass_creates_is_cleared() {
 		"transparent black, copied over the target"
 	);
 }
+
+/// Gives a number to the whole graph: the frame context.
+#[derive(Default)]
+struct FrameValue {
+	value: f32,
+}
+
+impl RenderPass for FrameValue {
+	fn describe() -> PassDesc {
+		PassDesc::new("test.frame", "Frame", PassCategory::Input)
+			.output(OutputDesc::data("frame", NUMBER))
+			.frame_provider()
+			.param(ParamDesc::float("value", 1.0))
+	}
+
+	fn set_params(&mut self, params: &ParamMap) -> ZResult<()> {
+		self.value = params.float("value").unwrap_or(1.0);
+		Ok(())
+	}
+
+	fn prepare(&mut self, ctx: &mut PrepareContext<'_>) -> PassAction {
+		ctx.set_data("frame", self.value);
+		PassAction::Run
+	}
+
+	fn exec(&self, _: &mut ExecContext<'_>) -> ZResult<()> {
+		Ok(())
+	}
+}
+
+/// Clears a texture to green times the number of the frame context, which it
+/// reads with no input.
+#[derive(Default)]
+struct FromFrame;
+
+impl RenderPass for FromFrame {
+	fn describe() -> PassDesc {
+		PassDesc::new("test.from_frame", "From frame", PassCategory::Geometry).output(OutputDesc::create(
+			"color",
+			SlotKind::Color,
+			PLAIN,
+		))
+	}
+
+	fn exec(&self, ctx: &mut ExecContext<'_>) -> ZResult<()> {
+		let green = f64::from(ctx.data::<f32>("frame").copied().ok_or_else(|| failed("frame"))?);
+		let clear = wgpu::Color {
+			r: 0.0,
+			g: green,
+			b: 0.0,
+			a: 1.0,
+		};
+		ctx.begin_render_pass("from frame", &[("color", clear)], None)
+			.ok_or_else(|| failed("color"))
+			.map(drop)
+	}
+}
+
+fn passes_with_frame() -> PassRegistry {
+	let mut passes = passes();
+	passes.register::<FrameValue>();
+	passes.register::<FromFrame>();
+	passes
+}
+
+#[test]
+fn the_frame_context_is_there_without_a_node_or_a_link() {
+	// No frame node and no link: the graph gets one, first, and a link to it
+	// that an old graph has (the pass has no such input now) is dropped
+	// without a warning.
+	let desc = graph(
+		&[
+			(1, "test.from_frame"),
+			(2, "test.copy"),
+			(3, "test.output"),
+			(4, "test.input"),
+		],
+		&[
+			((1, "color"), (2, "color")),
+			((2, "target"), (3, "color")),
+			((4, "value"), (1, "frame")),
+		],
+	);
+	let compiled = compile(&desc, &passes_with_frame()).expect("it compiles");
+	assert_eq!(compiled.order(), ids(&[u32::MAX, 1, 2, 3]), "the provider comes first");
+	assert_eq!(compiled.diagnostics().len(), 1, "{:?}", compiled.diagnostics());
+
+	// A frame node of the graph is used, with its parameters, in place of the
+	// default one.
+	let desc = graph(
+		&[
+			(1, "test.from_frame"),
+			(2, "test.copy"),
+			(3, "test.output"),
+			(9, "test.frame"),
+		],
+		&[((1, "color"), (2, "color")), ((2, "target"), (3, "color"))],
+	);
+	let compiled = compile(&desc, &passes_with_frame()).expect("it compiles");
+	assert_eq!(compiled.order(), ids(&[9, 1, 2, 3]));
+	assert_eq!(compiled.diagnostics(), &[]);
+}
+
+#[test]
+fn a_pass_reads_the_frame_context_when_it_runs() {
+	let Some(mut gpu) = Gpu::new() else {
+		return;
+	};
+	let desc = graph(
+		&[(1, "test.from_frame"), (2, "test.copy"), (3, "test.output")],
+		&[((1, "color"), (2, "color")), ((2, "target"), (3, "color"))],
+	);
+	let mut compiled = compile(&desc, &passes_with_frame()).expect("it compiles");
+	assert_eq!(
+		gpu.run(&mut compiled, Some(wgpu::Color::BLACK)),
+		[0, 255, 0, 255],
+		"the default"
+	);
+
+	let mut desc = desc;
+	let mut node = graph(&[(9, "test.frame")], &[]).nodes;
+	node[0].params.insert("value".into(), json!(0.5));
+	desc.nodes.extend(node);
+	let mut compiled = compile(&desc, &passes_with_frame()).expect("it compiles");
+	let [_, g, _, _] = gpu.run(&mut compiled, Some(wgpu::Color::BLACK));
+	assert!((127..=128).contains(&g), "green {g}: half, from the node of the graph");
+}

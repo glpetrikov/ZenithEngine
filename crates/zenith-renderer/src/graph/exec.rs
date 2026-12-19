@@ -94,12 +94,18 @@ type Values = [Option<Box<dyn Any + Send + Sync>>];
 struct Slots<'a> {
 	inputs: &'a HashMap<String, Binding>,
 	outputs: &'a HashMap<String, Binding>,
+	/// The frame context: what the providers of the graph give, by slot name.
+	frame: &'a HashMap<String, Binding>,
 }
 
 impl Slots<'_> {
-	/// An output of that name, else an input.
+	/// An output of that name, else an input, else the frame context.
 	fn get(&self, slot: &str) -> Option<Binding> {
-		self.outputs.get(slot).or_else(|| self.inputs.get(slot)).copied()
+		self.outputs
+			.get(slot)
+			.or_else(|| self.inputs.get(slot))
+			.or_else(|| self.frame.get(slot))
+			.copied()
 	}
 
 	/// An output of the node: what it may put a note on or publish data in.
@@ -499,6 +505,7 @@ impl CompiledGraph {
 				slots: Slots {
 					inputs: &node.inputs,
 					outputs: &node.outputs,
+					frame: &self.frame,
 				},
 				textures: &textures,
 				views: &views,
@@ -518,6 +525,7 @@ impl CompiledGraph {
 			let slots = Slots {
 				inputs: &node.inputs,
 				outputs: &node.outputs,
+				frame: &self.frame,
 			};
 			if action == PassAction::Skip {
 				clear_created(frame.encoder, slots, &self.resources, &views, view);

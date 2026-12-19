@@ -21,7 +21,7 @@ use crate::{
 	extract::ExtractedMeshes,
 	graph::{
 		ExecContext, InitContext, InputDesc, OutputDesc, ParamDesc, ParamMap, PassAction, PassCategory, PassDesc,
-		PrepareContext, RenderPass, SlotKind, pass::data,
+		PrepareContext, RenderPass, SlotKind,
 	},
 	prepare::PreparedViews,
 	shaders,
@@ -254,7 +254,6 @@ fn push(vertices: &mut Vec<LineVertex>, camera: DVec3, from: DVec3, to: DVec3, c
 
 fn pass_description(name: &'static str, display: &'static str) -> PassDesc {
 	PassDesc::new(name, display, PassCategory::Debug)
-		.input(InputDesc::read("camera", SlotKind::data(data::CAMERA)))
 		.input(InputDesc::write("color", SlotKind::Color))
 		.input(InputDesc::write("depth", SlotKind::Depth))
 		.output(OutputDesc::pass_through("color", SlotKind::Color, "color"))

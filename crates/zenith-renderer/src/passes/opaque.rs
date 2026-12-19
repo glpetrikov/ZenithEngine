@@ -32,10 +32,7 @@ impl Default for Opaque {
 impl RenderPass for Opaque {
 	fn describe() -> PassDesc {
 		PassDesc::new("zenith.opaque", "Opaque", PassCategory::Geometry)
-			.input(InputDesc::read("camera", SlotKind::data(data::CAMERA)))
 			.input(InputDesc::read("meshes", SlotKind::data(data::MESHES)))
-			.input(InputDesc::read("lights", SlotKind::data(data::LIGHTS)).optional())
-			.input(InputDesc::read("environment", SlotKind::data(data::ENVIRONMENT)).optional())
 			.input(InputDesc::read("shadow_map", SlotKind::Depth).optional())
 			.output(OutputDesc::create("color", SlotKind::Color, TextureDesc::HDR))
 			.output(OutputDesc::create("depth", SlotKind::Depth, TextureDesc::DEPTH))

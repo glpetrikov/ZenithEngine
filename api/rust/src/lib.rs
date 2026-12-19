@@ -1,4 +1,16 @@
-use std::cell::RefCell;
+use std::{cell::RefCell, sync::Once};
+
+static HOOK: Once = Once::new();
+
+// Route panics into the engine log so scripts do not die silently
+#[doc(hidden)]
+pub fn __install_panic_hook() {
+	HOOK.call_once(|| {
+		std::panic::set_hook(Box::new(|info| {
+			crate::log::error(&info.to_string());
+		}));
+	});
+}
 
 extern crate self as zenith_sdk;
 
@@ -122,6 +134,8 @@ macro_rules! zenith_register {
 			}
 
 			fn create(name: ::std::string::String) -> ::std::option::Option<$crate::__private::ZenithScriptHandle> {
+				$crate::__install_panic_hook();
+
 				$(
 					if name == ::std::stringify!($ty) {
 						let script = <$ty as $crate::Script>::new();

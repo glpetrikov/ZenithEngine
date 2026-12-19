@@ -83,7 +83,6 @@ impl Default for Sprites {
 impl RenderPass for Sprites {
 	fn describe() -> PassDesc {
 		PassDesc::new("zenith.sprites", "Sprites", PassCategory::Geometry)
-			.input(InputDesc::read("camera", SlotKind::data(data::CAMERA)))
 			.input(InputDesc::read("sprites", SlotKind::data(data::SPRITES)))
 			.input(InputDesc::write("color", SlotKind::Color))
 			.input(InputDesc::write("depth", SlotKind::Depth))

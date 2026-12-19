@@ -100,8 +100,6 @@ const fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 1] {
 impl RenderPass for Shadow {
 	fn describe() -> PassDesc {
 		PassDesc::new("zenith.shadow", "Shadow", PassCategory::Lighting)
-			.input(InputDesc::read("camera", SlotKind::data(data::CAMERA)))
-			.input(InputDesc::read("lights", SlotKind::data(data::LIGHTS)))
 			.input(InputDesc::read("meshes", SlotKind::data(data::MESHES)))
 			.output(OutputDesc::create(
 				"shadow_map",
@@ -114,6 +112,7 @@ impl RenderPass for Shadow {
 			.param(
 				ParamDesc::int("size", 2048)
 					.range(256.0, 8192.0)
+					.power_of_two()
 					.tooltip("The side of the map in texels"),
 			)
 			.param(

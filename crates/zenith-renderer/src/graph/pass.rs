@@ -221,6 +221,12 @@ pub enum ParamType {
 	String,
 }
 
+/// An `f32` as the `f64` with the same shortest decimal form, so that
+/// `0.097` is written as `0.097` and not as `0.09700000286102295`.
+fn short_f64(value: f32) -> f64 {
+	value.to_string().parse().unwrap_or_else(|_| f64::from(value))
+}
+
 /// The value of a parameter.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ParamValue {
@@ -268,10 +274,10 @@ impl ParamValue {
 		match self {
 			Self::Bool(value) => Value::Bool(*value),
 			Self::Int(value) => Value::from(*value),
-			Self::Float(value) => Value::from(f64::from(*value)),
-			Self::Vec2(values) => values.iter().map(|&v| f64::from(v)).collect(),
-			Self::Vec3(values) => values.iter().map(|&v| f64::from(v)).collect(),
-			Self::Vec4(values) | Self::Color(values) => values.iter().map(|&v| f64::from(v)).collect(),
+			Self::Float(value) => Value::from(short_f64(*value)),
+			Self::Vec2(values) => values.iter().map(|&v| short_f64(v)).collect(),
+			Self::Vec3(values) => values.iter().map(|&v| short_f64(v)).collect(),
+			Self::Vec4(values) | Self::Color(values) => values.iter().map(|&v| short_f64(v)).collect(),
 			Self::Enum(value) | Self::String(value) => Value::String(value.clone()),
 		}
 	}
@@ -286,6 +292,9 @@ pub struct ParamDesc {
 	/// For `Int` and `Float`: a value outside is clamped.
 	pub min: Option<f64>,
 	pub max: Option<f64>,
+	/// For `Int`: only powers of two (a size of a map): a value in between is
+	/// moved to the nearest one, and the editor steps through them.
+	pub power_of_two: bool,
 	pub tooltip: Name,
 }
 
@@ -297,6 +306,7 @@ impl ParamDesc {
 			default,
 			min: None,
 			max: None,
+			power_of_two: false,
 			tooltip: Cow::Borrowed(""),
 		}
 	}
@@ -360,15 +370,40 @@ impl ParamDesc {
 		}
 	}
 
-	/// `value` clamped to the range.
-	fn clamp(&self, value: ParamValue) -> ParamValue {
+	/// An `Int` that is a power of two (512, 1024, 2048): the editor steps
+	/// through them, and any other value is moved to the nearest one.
+	#[must_use]
+	pub const fn power_of_two(mut self) -> Self {
+		self.power_of_two = true;
+		self
+	}
+
+	/// `value` moved into the range (and, for a power of two, to the nearest
+	/// one).
+	pub fn clamp(&self, value: ParamValue) -> ParamValue {
 		let (min, max) = (self.min.unwrap_or(f64::MIN), self.max.unwrap_or(f64::MAX));
 		match value {
+			ParamValue::Int(v) if self.power_of_two => {
+				let v = v.clamp(min.max(1.0) as i64, max.min(i64::MAX as f64) as i64);
+				ParamValue::Int(nearest_power_of_two(v))
+			}
 			ParamValue::Int(v) => ParamValue::Int((v as f64).clamp(min, max) as i64),
 			ParamValue::Float(v) => ParamValue::Float(f64::from(v).clamp(min, max) as f32),
 			other => other,
 		}
 	}
+}
+
+/// The power of two nearest to `value` (at least 1); the smaller one when
+/// both are as near.
+const fn nearest_power_of_two(value: i64) -> i64 {
+	let value = if value < 1 { 1 } else { value };
+	let Some(above) = (value as u64).checked_next_power_of_two() else {
+		return 1 << 62;
+	};
+	let above = above as i64;
+	let below = if above == value { above } else { above / 2 };
+	if value - below <= above - value { below } else { above }
 }
 
 /// The parameters of a node: every parameter of its pass, with a value.
@@ -475,9 +510,24 @@ pub struct PassDesc {
 	pub outputs: Vec<OutputDesc>,
 	pub params: Vec<ParamDesc>,
 	pub tooltip: Name,
+	/// Its outputs are the frame context: every pass of the graph reads them by
+	/// the name of the slot without a link (see [`PassDesc::frame_provider`]).
+	pub frame_provider: bool,
 }
 
 impl PassDesc {
+	/// Makes the outputs of this pass the frame context: the camera, the lights
+	/// and the environment of the view. Every pass of the graph reads them by
+	/// the name of the slot (`ctx.data("camera")`) with no link, so the graph
+	/// shows only what really flows between passes. A graph that has no node of
+	/// this type gets one with the default parameters; a node of the graph
+	/// takes the place of that one, with its parameters.
+	#[must_use]
+	pub const fn frame_provider(mut self) -> Self {
+		self.frame_provider = true;
+		self
+	}
+
 	/// A pass with no slots and no parameters yet.
 	pub fn new(type_name: impl Into<Name>, display_name: impl Into<Name>, category: PassCategory) -> Self {
 		Self {
@@ -488,6 +538,7 @@ impl PassDesc {
 			outputs: Vec::new(),
 			params: Vec::new(),
 			tooltip: Cow::Borrowed(""),
+			frame_provider: false,
 		}
 	}
 
@@ -667,6 +718,29 @@ mod tests {
 		assert_eq!(params.str("operator"), Some("aces"));
 		assert_eq!(params.vec4("tint"), Some([1.0; 4]));
 		assert_eq!(warnings.len(), 3, "{warnings:?}");
+	}
+
+	#[test]
+	fn a_power_of_two_is_moved_to_the_nearest_one() {
+		let size = ParamDesc::int("size", 2048).range(256.0, 8192.0).power_of_two();
+		for (given, kept) in [
+			(1618, 2048),
+			(1500, 1024),
+			(1536, 1024),
+			(2048, 2048),
+			(10, 256),
+			(100_000, 8192),
+			(-5, 256),
+		] {
+			assert_eq!(size.clamp(ParamValue::Int(given)), ParamValue::Int(kept), "{given}");
+		}
+	}
+
+	#[test]
+	fn a_float_is_written_the_short_way() {
+		assert_eq!(ParamValue::Float(0.097).to_json().to_string(), "0.097");
+		assert_eq!(ParamValue::Float(75.59).to_json().to_string(), "75.59");
+		assert_eq!(ParamValue::Vec2([0.1, 2.5]).to_json().to_string(), "[0.1,2.5]");
 	}
 
 	#[test]

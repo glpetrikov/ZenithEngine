@@ -199,11 +199,11 @@ mod tests {
 	#[test]
 	fn the_built_in_graph_is_read_and_written_back_as_it_was() -> ZResult<()> {
 		let graph = GraphDesc::parse(BUILTIN)?;
-		assert_eq!(graph.nodes.len(), 13);
-		assert_eq!(graph.links.len(), 25);
+		assert_eq!(graph.nodes.len(), 10);
+		assert_eq!(graph.links.len(), 14);
 		assert_eq!(
 			graph.links.first().map(|link| link.from.clone()),
-			Some(SlotRef::new(NodeId(1), "camera"))
+			Some(SlotRef::new(NodeId(2), "meshes"))
 		);
 		assert_eq!(GraphDesc::parse(&graph.to_text()?)?, graph);
 		Ok(())
@@ -242,7 +242,7 @@ mod tests {
 		);
 		graph.remove_node(fog);
 		assert!(graph.links.iter().all(|link| link.from.0 != fog));
-		assert_eq!(graph.links.len(), 24);
+		assert_eq!(graph.links.len(), 13);
 		Ok(())
 	}
 

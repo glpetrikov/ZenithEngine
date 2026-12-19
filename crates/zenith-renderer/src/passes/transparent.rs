@@ -25,10 +25,7 @@ impl Default for Transparent {
 impl RenderPass for Transparent {
 	fn describe() -> PassDesc {
 		PassDesc::new("zenith.transparent", "Transparent", PassCategory::Geometry)
-			.input(InputDesc::read("camera", SlotKind::data(data::CAMERA)))
 			.input(InputDesc::read("meshes", SlotKind::data(data::MESHES)))
-			.input(InputDesc::read("lights", SlotKind::data(data::LIGHTS)).optional())
-			.input(InputDesc::read("environment", SlotKind::data(data::ENVIRONMENT)).optional())
 			.input(InputDesc::read("shadow_map", SlotKind::Depth).optional())
 			.input(InputDesc::write("color", SlotKind::Color))
 			.input(InputDesc::read("depth", SlotKind::Depth))

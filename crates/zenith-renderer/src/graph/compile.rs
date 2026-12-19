@@ -18,6 +18,7 @@
 
 use std::{
 	any::Any,
+	borrow::Cow,
 	collections::{BTreeMap, BTreeSet, HashMap},
 	sync::Arc,
 };
@@ -157,6 +158,9 @@ pub struct CompiledGraph {
 	pub(crate) resources: Vec<Resource>,
 	/// The format and size of each physical texture.
 	pub(crate) physical: Vec<(FormatRule, ResolvedSize)>,
+	/// The frame context: the outputs of the frame providers, by slot name,
+	/// which every pass reads without a link.
+	pub(crate) frame: HashMap<String, Binding>,
 	diagnostics: Vec<Diagnostic>,
 }
 
@@ -201,6 +205,8 @@ impl std::fmt::Debug for CompiledGraph {
 /// # Errors
 /// What was found, errors and warnings, when the graph cannot run.
 pub fn compile(desc: &GraphDesc, passes: &PassRegistry) -> Result<CompiledGraph, Vec<Diagnostic>> {
+	let desc = with_frame_providers(desc, passes);
+	let desc = &*desc;
 	let mut c = Compiler::new(passes);
 	c.make_nodes(desc);
 	c.check_links(desc);
@@ -216,7 +222,16 @@ pub fn compile(desc: &GraphDesc, passes: &PassRegistry) -> Result<CompiledGraph,
 	for id in link_order {
 		c.bind(id);
 	}
-	let Some(order) = c.order(link_edges) else {
+	// The frame providers come before every other node: they have no inputs,
+	// and the others read what they give with no link.
+	let mut edges = link_edges;
+	let providers = c.providers();
+	for &provider in &providers {
+		for &node in c.nodes.keys().filter(|node| !providers.contains(node)) {
+			edges.insert((provider, node));
+		}
+	}
+	let Some(order) = c.order(edges) else {
 		return Err(c.diagnostics);
 	};
 	c.check_outputs();
@@ -228,13 +243,47 @@ pub fn compile(desc: &GraphDesc, passes: &PassRegistry) -> Result<CompiledGraph,
 	if c.failed() {
 		return Err(c.diagnostics);
 	}
+	// The first provider of each output is the one that is read.
+	let mut frame: HashMap<String, Binding> = HashMap::new();
+	for node in nodes.iter().filter(|node| providers.contains(&node.id)) {
+		for (slot, binding) in &node.outputs {
+			frame.entry(slot.clone()).or_insert(*binding);
+		}
+	}
 	Ok(CompiledGraph {
 		name: desc.name.clone(),
 		nodes,
 		resources: c.resources,
 		physical,
+		frame,
 		diagnostics: c.diagnostics,
 	})
+}
+
+/// The graph with a node for every frame provider (the camera, the lights, the
+/// environment) it has none of, with the default parameters: the passes read
+/// the frame context, so the graph does not link it.
+fn with_frame_providers<'a>(desc: &'a GraphDesc, passes: &PassRegistry) -> Cow<'a, GraphDesc> {
+	let mut missing: Vec<&PassDesc> = passes
+		.iter()
+		.filter(|pass| pass.frame_provider && !desc.nodes.iter().any(|node| node.pass == pass.type_name))
+		.collect();
+	if missing.is_empty() {
+		return Cow::Borrowed(desc);
+	}
+	missing.sort_by(|a, b| a.type_name.cmp(&b.type_name));
+	let mut desc = desc.clone();
+	for (n, pass) in (0u32..).zip(missing) {
+		// Ids from the top: the graph never uses them (it counts up).
+		desc.nodes.push(NodeDesc {
+			id: NodeId(u32::MAX - n),
+			pass: pass.type_name.to_string(),
+			params: serde_json::Map::new(),
+			editor: None,
+			extra: serde_json::Map::new(),
+		});
+	}
+	Cow::Owned(desc)
 }
 
 /// A slot: a node and the name of one of its slots.
@@ -296,6 +345,15 @@ impl<'a> Compiler<'a> {
 		});
 	}
 
+	/// The nodes that give the frame context.
+	fn providers(&self) -> BTreeSet<NodeId> {
+		self.nodes
+			.iter()
+			.filter(|(_, (_, pass))| pass.frame_provider)
+			.map(|(&id, _)| id)
+			.collect()
+	}
+
 	fn failed(&self) -> bool {
 		self.diagnostics.iter().any(|d| d.severity == Severity::Error)
 	}
@@ -325,6 +383,12 @@ impl<'a> Compiler<'a> {
 			let (Some((_, from)), Some((_, to))) = (self.nodes.get(&link.from.0), self.nodes.get(&link.to.0)) else {
 				continue; // a node left out takes its links along
 			};
+			// A link from a frame provider into a pass that reads it from the
+			// frame context (graphs written before it) means nothing now.
+			if from.frame_provider && from.output_named(&link.from.1).is_some() && to.input_named(&link.to.1).is_none()
+			{
+				continue;
+			}
 			let problem = match (from.output_named(&link.from.1), to.input_named(&link.to.1)) {
 				(None, _) => Some(format!("{} has no output {:?}", from.type_name, link.from.1)),
 				(_, None) => Some(format!("{} has no input {:?}", to.type_name, link.to.1)),
@@ -399,6 +463,7 @@ impl<'a> Compiler<'a> {
 			self.error(None, "no output node is left: the graph draws nothing".into());
 			return false;
 		}
+		live.extend(self.providers());
 		let mut stack: Vec<NodeId> = live.iter().copied().collect();
 		while let Some(id) = stack.pop() {
 			for ((to, _), from) in &self.incoming {

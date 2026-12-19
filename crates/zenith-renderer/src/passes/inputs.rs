@@ -43,6 +43,7 @@ impl RenderPass for InputCamera {
 	fn describe() -> PassDesc {
 		PassDesc::new("zenith.input_camera", "Camera", PassCategory::Input)
 			.output(OutputDesc::data("camera", data::CAMERA))
+			.frame_provider()
 	}
 
 	fn prepare(&mut self, ctx: &mut PrepareContext<'_>) -> PassAction {
@@ -154,6 +155,7 @@ impl RenderPass for InputLights {
 	fn describe() -> PassDesc {
 		PassDesc::new("zenith.input_lights", "Lights", PassCategory::Input)
 			.output(OutputDesc::data("lights", data::LIGHTS))
+			.frame_provider()
 			.param(
 				ParamDesc::color(
 					"ambient",
@@ -226,6 +228,7 @@ impl RenderPass for InputEnvironment {
 	fn describe() -> PassDesc {
 		PassDesc::new("zenith.input_environment", "Environment", PassCategory::Input)
 			.output(OutputDesc::data("environment", data::ENVIRONMENT))
+			.frame_provider()
 	}
 
 	fn prepare(&mut self, ctx: &mut PrepareContext<'_>) -> PassAction {

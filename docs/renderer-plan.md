@@ -255,6 +255,21 @@ the contexts for them, and for a pass of a game that needs what no node gives.
 knows the view (its target, its viewport), but a pass takes the matrices from
 the slot.
 
+**The frame context.** The camera, the lights and the environment are needed
+by almost every pass, so they are not wired: their input nodes are *frame
+providers* (`PassDesc::frame_provider`). Every pass reads their outputs by the
+name of the slot (`ctx.data("camera")`) with no link, and the graph shows only
+what flows between passes. A graph that has none of these nodes gets one with
+the default parameters when it is compiled; a node of the graph (to set the
+`ambient` light) takes its place. Providers always run first. A link from a
+provider into a pass that has no such input (a graph written before) is
+dropped without a warning.
+
+**Parameters.** A float is written in its shortest form (`0.097`, not
+`0.09700000286102295`). An `Int` that is a size of a map is a power of two
+(`ParamDesc::power_of_two`): `ParamDesc::clamp` moves any other value to the
+nearest one, and the editor steps through 512, 1024, 2048, 4096.
+
 **Transforms** have no node of their own: they are the instance buffer of
 `Meshes` and `Sprites` (per instance: the model matrix relative to the camera
 and the normal matrix). A transform means nothing without the thing it
