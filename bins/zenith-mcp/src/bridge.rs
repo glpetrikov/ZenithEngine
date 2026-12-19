@@ -40,6 +40,7 @@ pub async fn send_command(command: &str, payload: Value) -> Result<Value, String
 			}
 		}
 	}
+	drop(connection);
 	Err(format!("can't reach the editor at {EDITOR_URL}: {last_error}"))
 }
 
@@ -59,10 +60,9 @@ async fn request_once(connection: &mut Option<Socket>, id: &str, request: &str) 
 		.await
 		.map_err(|error| Failure::Link(error.to_string()))?;
 
-	match timeout(RESPONSE_TIMEOUT, wait_for_response(socket, id)).await {
-		Ok(result) => result,
-		Err(_) => Err(Failure::Link("the editor did not answer in time".to_string())),
-	}
+	timeout(RESPONSE_TIMEOUT, wait_for_response(socket, id))
+		.await
+		.unwrap_or_else(|_| Err(Failure::Link("the editor did not answer in time".to_string())))
 }
 
 /// Reads until the response with our id arrives; other messages are skipped.

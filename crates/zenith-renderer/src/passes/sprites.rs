@@ -169,7 +169,7 @@ impl RenderPass for Sprites {
 				format: DEPTH_FORMAT,
 				depth_write_enabled: Some(false),
 				depth_compare: Some(if self.depth_test {
-					wgpu::CompareFunction::LessEqual
+					crate::depth::COMPARE
 				} else {
 					wgpu::CompareFunction::Always
 				}),

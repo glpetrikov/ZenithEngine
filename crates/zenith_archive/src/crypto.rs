@@ -318,10 +318,7 @@ mod tests {
 		];
 		for text in cases {
 			assert_eq!(text.len(), 64, "test input must be 64 bytes long");
-			let message = EncryptionKey::from_hex(&text)
-				.err()
-				.map(|e| e.to_string())
-				.unwrap_or_default();
+			let message = EncryptionKey::from_hex(&text).err().map_or_default(|e| e.to_string());
 			assert!(message.contains("not a hex digit"), "{message:?}");
 			assert!(!message.contains(&text[..20]), "the error must not echo the input");
 		}

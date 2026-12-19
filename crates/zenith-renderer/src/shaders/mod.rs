@@ -133,12 +133,13 @@ mod tests {
 	#[test]
 	fn every_copy_of_the_engine_names_itself_and_a_version() {
 		for (name, source) in ENGINE {
+			let version = version_of(source).unwrap_or(0);
+			assert!(version >= 1, "{name} has no version");
 			assert_eq!(
 				source.lines().next(),
-				Some(format!("{HEADER} {name} 1").as_str()),
+				Some(format!("{HEADER} {name} {version}").as_str()),
 				"the first line of {name}"
 			);
-			assert_eq!(version_of(source), Some(1));
 		}
 	}
 

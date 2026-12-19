@@ -46,7 +46,7 @@ pub fn light_matrix(direction: Vec3, distance: f32) -> Mat4 {
 	let up = if direction.y.abs() > 0.99 { Vec3::Z } else { Vec3::Y };
 	let view = glam::camera::rh::view::look_at_mat4(-direction * distance, Vec3::ZERO, up);
 	let proj =
-		glam::camera::rh::proj::directx::orthographic(-distance, distance, -distance, distance, 0.0, distance * 2.0);
+		glam::camera::rh::proj::directx::orthographic(-distance, distance, -distance, distance, distance * 2.0, 0.0);
 	proj * view
 }
 
@@ -199,11 +199,11 @@ impl RenderPass for Shadow {
 			depth_stencil: Some(wgpu::DepthStencilState {
 				format: DEPTH_FORMAT,
 				depth_write_enabled: Some(true),
-				depth_compare: Some(wgpu::CompareFunction::Less),
+				depth_compare: Some(crate::depth::COMPARE_STRICT),
 				stencil: wgpu::StencilState::default(),
 				bias: wgpu::DepthBiasState {
-					constant: 2,
-					slope_scale: 2.0,
+					constant: -2,
+					slope_scale: -2.0,
 					clamp: 0.0,
 				},
 			}),
@@ -277,11 +277,11 @@ mod tests {
 	}
 
 	#[test]
-	fn a_point_nearer_to_the_light_has_less_depth() {
+	fn a_point_nearer_to_the_light_has_more_depth() {
 		let matrix = light_matrix(Vec3::new(0.3, -1.0, 0.2), 10.0);
 		let high = matrix.project_point3(Vec3::new(0.0, 3.0, 0.0)).z;
 		let low = matrix.project_point3(Vec3::new(0.0, -3.0, 0.0)).z;
-		assert!(high < low, "{high} {low}");
+		assert!(high > low, "{high} {low}");
 	}
 
 	#[test]

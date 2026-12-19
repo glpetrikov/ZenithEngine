@@ -233,7 +233,7 @@ pub fn import_model(
 	if project.exists(&model_path)? {
 		return Err(already_exists(&model_path));
 	}
-	let beside = source.parent().map(Path::to_path_buf).unwrap_or_default();
+	let beside = source.parent().map_or_default(Path::to_path_buf);
 	let mut writes = Writes::new(project);
 	let result = match extension.to_ascii_lowercase().as_str() {
 		"obj" => import_obj(&mut writes, registry, source, &beside, folder, model_path),
@@ -614,7 +614,7 @@ pub fn replace_source(project: &Project, path: &ZPath, source: &Path) -> ZResult
 			// A glTF is kept as one `.glb`, as when it was imported.
 			let (bytes, format) = match extension.as_str() {
 				"gltf" | "glb" => {
-					let beside = source.parent().map(Path::to_path_buf).unwrap_or_default();
+					let beside = source.parent().map_or_default(Path::to_path_buf);
 					(gltf::to_glb(&gltf::read(&bytes, &beside)?)?, "glb")
 				}
 				_ => (bytes, extension.as_str()),

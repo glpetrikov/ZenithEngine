@@ -3,6 +3,11 @@ mod state;
 
 use commands::{projects, settings, versions};
 
+/// Starts the hub window and runs until it closes.
+///
+/// # Panics
+/// The window cannot be started.
+#[allow(clippy::expect_used)] // the app cannot go on without its window
 pub fn run() {
 	tauri::Builder::default()
 		.plugin(tauri_plugin_dialog::init())

@@ -128,7 +128,7 @@ fn removing_a_file_deletes_only_its_data_file() -> TestResult {
 			"other files in the folder are never deleted"
 		);
 		if key.is_some() {
-			let dir = removed.split_once('/').map(|(d, _)| d.to_string()).unwrap_or_default();
+			let dir = removed.split_once('/').map_or_default(|(d, _)| d.to_string());
 			let still_used = after.keys().any(|n| n.starts_with(&format!("{dir}/")));
 			assert_eq!(
 				out.join(&dir).exists(),

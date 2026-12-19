@@ -398,10 +398,10 @@ impl ParamDesc {
 /// both are as near.
 const fn nearest_power_of_two(value: i64) -> i64 {
 	let value = if value < 1 { 1 } else { value };
-	let Some(above) = (value as u64).checked_next_power_of_two() else {
+	let Some(above) = value.cast_unsigned().checked_next_power_of_two() else {
 		return 1 << 62;
 	};
-	let above = above as i64;
+	let above = above.cast_signed();
 	let below = if above == value { above } else { above / 2 };
 	if value - below <= above - value { below } else { above }
 }

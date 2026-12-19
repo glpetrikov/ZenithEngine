@@ -108,7 +108,7 @@ fn unchanged_files_are_byte_identical_between_builds() -> TestResult {
 		let before = build_folder(&files, k.clone())?;
 		let mut changed = files.clone();
 		changed.insert("Assets/text.txt".into(), b"different".to_vec());
-		let after = build_folder(&changed, k.clone())?;
+		let after = build_folder(&changed, k)?;
 
 		let diff: Vec<&String> = before
 			.files
@@ -227,7 +227,7 @@ fn data_file_from_another_build_is_rejected() -> TestResult {
 	let foreign = replaced(
 		&ours,
 		&name,
-		theirs.files.values().next().map(|b| b.to_vec()).unwrap_or_default(),
+		theirs.files.values().next().map_or_default(|b| b.to_vec()),
 	);
 	let reader = open(&foreign, Some(&key(1)))?;
 	assert!(
@@ -333,7 +333,7 @@ fn folder_output_is_reproducible_and_golden() -> TestResult {
 	let files = sample_files();
 	for k in [None, Some(key(7))] {
 		let a = build_folder(&files, k.clone())?;
-		let b = build_folder(&files, k.clone())?;
+		let b = build_folder(&files, k)?;
 		assert_eq!(a.files, b.files, "two folder builds are identical file by file");
 	}
 

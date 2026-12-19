@@ -30,10 +30,7 @@ const SMALL_ENTRY: u64 = if cfg!(test) { 64 * 1024 } else { 8 * 1024 * 1024 };
 const WINDOW: u64 = if cfg!(test) { 512 * 1024 } else { 64 * 1024 * 1024 };
 
 pub fn temp_path(target: &Path) -> PathBuf {
-	let mut name = target
-		.file_name()
-		.map(std::ffi::OsStr::to_os_string)
-		.unwrap_or_default();
+	let mut name = target.file_name().map_or_default(std::ffi::OsStr::to_os_string);
 	name.push(TMP_SUFFIX);
 	target.with_file_name(name)
 }

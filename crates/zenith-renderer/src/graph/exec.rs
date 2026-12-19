@@ -348,7 +348,7 @@ fn depth_attachment<'a>(
 		view: views.get(binding.resource.0)?.as_ref()?,
 		depth_ops: Some(wgpu::Operations {
 			load: if binding.clear {
-				wgpu::LoadOp::Clear(1.0)
+				wgpu::LoadOp::Clear(crate::depth::CLEAR)
 			} else {
 				wgpu::LoadOp::Load
 			},

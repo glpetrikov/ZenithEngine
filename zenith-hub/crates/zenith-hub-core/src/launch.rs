@@ -9,6 +9,9 @@ use crate::{HubError, Result, paths, projects, versions};
 pub const EDITOR_NAME: &str = "zenith_editor";
 
 /// Looks for the editor in the version root, then in bin/.
+///
+/// # Errors
+/// The version folder cannot be found or has no editor.
 pub fn editor_path(version: &str) -> Result<PathBuf> {
 	let dir = paths::version_dir(version)?;
 	let exe = format!("{EDITOR_NAME}{}", std::env::consts::EXE_SUFFIX);
@@ -20,6 +23,10 @@ pub fn editor_path(version: &str) -> Result<PathBuf> {
 
 /// Starts the editor of the project's pinned version: `zenith_editor --path
 /// <project>`.
+///
+/// # Errors
+/// The project has no pinned version, the version is not installed, or the
+/// editor cannot be started.
 pub fn open_project(path: &str) -> Result<()> {
 	let project = Path::new(path);
 	let engine = projects::engine_of(project)?;
@@ -51,11 +58,15 @@ fn make_executable(path: &Path) -> Result<()> {
 }
 
 #[cfg(not(unix))]
+#[allow(clippy::unnecessary_wraps, clippy::missing_const_for_fn)] // the same signature as on Unix
 fn make_executable(_path: &Path) -> Result<()> {
 	Ok(())
 }
 
 /// Opens a folder in the system file manager.
+///
+/// # Errors
+/// The file manager cannot be started.
 pub fn reveal(path: &Path) -> Result<()> {
 	let program = if cfg!(windows) {
 		"explorer"

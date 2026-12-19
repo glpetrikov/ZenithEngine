@@ -93,7 +93,7 @@ impl ResolvedTheme {
 			.map(|theme| Layer::new(theme, &palette))
 			.collect::<ZResult<_>>()?;
 
-		let kind = themes.first().map(|theme| theme.theme_type).unwrap_or_default();
+		let kind = themes.first().map_or_default(|theme| theme.theme_type);
 
 		Ok(Self { layers, kind })
 	}
@@ -123,12 +123,12 @@ impl Layer {
 			.iter()
 			.map(|(key, value)| {
 				let color = match value {
-					ColorValue::Literal(color) => color.clone(),
+					ColorValue::Literal(color) => *color,
 					ColorValue::Reference(name) => {
 						let palette_key = name.strip_prefix('$').unwrap_or(name.as_str());
 						palette
 							.get(palette_key)
-							.cloned()
+							.copied()
 							.ok_or_else(|| ZenithError::UnknownPaletteReference(name.clone(), key.clone()))?
 					}
 				};

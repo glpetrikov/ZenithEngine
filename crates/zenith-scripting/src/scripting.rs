@@ -13,7 +13,7 @@ use zenith_error::{ZResult, ZenithError};
 use zenith_filesystem::{Project, ZPath};
 
 use crate::{
-	IntoZenithWasm, Script,
+	IntoZenithWasm, PendingDestroy, Script,
 	builder::{self, BuildSettings},
 	module::{Hook, ScriptModule},
 	state::State,
@@ -127,11 +127,11 @@ impl ScriptRuntime {
 			.partition(|i| i.entity == entity);
 		self.instances = kept;
 		for instance in gone {
-			self.destroy(instance);
+			self.destroy(&instance);
 		}
 	}
 
-	fn destroy(&mut self, instance: Instance) {
+	fn destroy(&mut self, instance: &Instance) {
 		let Some(module) = self.modules.get_mut(instance.module) else {
 			return;
 		};
@@ -150,7 +150,7 @@ impl ScriptRuntime {
 pub struct Scripting(Mutex<ScriptRuntime>);
 
 impl Scripting {
-	pub fn new(runtime: ScriptRuntime) -> Self {
+	pub const fn new(runtime: ScriptRuntime) -> Self {
 		Self(Mutex::new(runtime))
 	}
 
@@ -162,7 +162,7 @@ impl Scripting {
 impl Drop for ScriptRuntime {
 	fn drop(&mut self) {
 		for instance in std::mem::take(&mut self.instances) {
-			self.destroy(instance);
+			self.destroy(&instance);
 		}
 	}
 }

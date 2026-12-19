@@ -25,6 +25,9 @@ impl Default for Config {
 
 impl Config {
 	/// A missing file gives the defaults.
+	///
+	/// # Errors
+	/// The file cannot be read or is not valid TOML.
 	pub fn load() -> Result<Self> {
 		match fsutil::read_optional(&paths::config_file()?)? {
 			Some(text) => Ok(toml::from_str(&text)?),
@@ -32,6 +35,10 @@ impl Config {
 		}
 	}
 
+	/// Writes the settings to their file.
+	///
+	/// # Errors
+	/// The settings cannot be written.
 	pub fn save(&self) -> Result<()> {
 		let text = toml::to_string(self)?;
 		fsutil::write_atomic(&paths::config_file()?, text.as_bytes())

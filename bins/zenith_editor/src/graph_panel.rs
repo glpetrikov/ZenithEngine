@@ -151,10 +151,7 @@ fn snapshot(renderer: &Renderer, registry: &AssetRegistry, selected: GraphId) ->
 		passes: renderer.passes().clone(),
 		loaded,
 		unloaded,
-		diagnostics: graphs
-			.get(selected)
-			.map(|entry| entry.diagnostics.clone())
-			.unwrap_or_default(),
+		diagnostics: graphs.get(selected).map_or_default(|entry| entry.diagnostics.clone()),
 		main: graphs.main(),
 	}
 }
@@ -832,8 +829,7 @@ mod tests {
 			ecs.resource::<Renderer>()
 				.graphs()
 				.get(GraphId::BUILTIN)
-				.map(|entry| entry.diagnostics.clone())
-				.unwrap_or_default()
+				.map_or_default(|entry| entry.diagnostics.clone())
 		};
 		assert!(
 			diagnostics(ecs).iter().any(|d| d.severity == Severity::Error),

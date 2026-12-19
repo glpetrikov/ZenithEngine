@@ -40,12 +40,19 @@ final grade) is part of the plan.
 
 ## Next (by the plan's stages)
 
-13 PBR model, 14 PBR detail, 14a depth of field (early), 15 line rendering and
-debug views, 16 editor panels, 16a editor camera copies the main camera,
-17 scriptable passes, 18 clustered forward, 19 shadows and ambient,
-20 post-processing (SSAO, fog, bloom, vignette, auto exposure, anti-aliasing,
-tone mappers including AgX, LUT grading), 21 atmosphere, volumetrics, decals,
-22 Software/Hardware graphs, 24 the big ones.
+The order is: the depth convention, then the buffers, then the picture, then
+the surface and the light, then the extras. Post-processing is early on purpose
+(the picture gets better for every later stage), PBR is not urgent.
+
+12a reversed-Z (inverted depth, against z-fighting; done), 13 clustered forward, the
+buffers (also the thin G-buffer the effects read) and culling, 14
+post-processing, in steps: 14.1 exposure and tone mapping, 14.2 bloom and lens
+effects, 14.3 anti-aliasing, 14.4 SSAO and fog, 14.5 color grading, 14.6 motion
+blur and physical bokeh, 14.7 outline and picking, 15 depth of field, 16 PBR
+model, 17 PBR detail, 18 shadows and ambient light, 19 atmosphere, volumetric
+fog and decals, 20 line rendering and debug views, 21 Software/Hardware graphs,
+22 scriptable passes (after the scripting), 23 later (a sample scene), 24 the big
+ones. The editor stages are in [Editor.md](Editor.md).
 
 ## Rules for the graph
 

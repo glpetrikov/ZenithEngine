@@ -25,7 +25,7 @@ async fn call(command: &str, payload: Value) -> String {
 	}
 }
 
-async fn call_with<T: Serialize>(command: &str, params: &T) -> String {
+async fn call_with<T: Serialize + Sync>(command: &str, params: &T) -> String {
 	match serde_json::to_value(params) {
 		Ok(payload) => call(command, payload).await,
 		Err(error) => format!("Error: {error}"),
@@ -57,6 +57,7 @@ impl ZenithMcp {
 	// Connection
 
 	#[tool(description = "Check that the MCP server works. Returns Hello, World!")]
+	#[allow(clippy::unused_self)] // a tool takes `&self`
 	fn hello_world(&self) -> String {
 		"Hello, World!".to_string()
 	}

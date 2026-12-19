@@ -253,13 +253,13 @@ mod tests {
 	#[test]
 	fn a_link_is_checked_in_either_direction() -> TestResult {
 		let (desc, passes) = builtin()?;
-		// 1 is the camera input (output 0: camera), 3 is opaque (input 0:
-		// camera).
-		let out = pin_id(NodeId(1), 0, true);
+		// 2 is the meshes input (output 0: meshes), 3 is opaque (input 0:
+		// meshes).
+		let out = pin_id(NodeId(2), 0, true);
 		let input = pin_id(NodeId(3), 0, false);
 		let (from, to) = link_ends(&desc, &passes, out, input)?;
-		assert_eq!((from.0, from.1.as_str()), (NodeId(1), "camera"));
-		assert_eq!((to.0, to.1.as_str()), (NodeId(3), "camera"));
+		assert_eq!((from.0, from.1.as_str()), (NodeId(2), "meshes"));
+		assert_eq!((to.0, to.1.as_str()), (NodeId(3), "meshes"));
 		let flipped = link_ends(&desc, &passes, input, out)?;
 		assert_eq!(flipped, (from, to), "the end the user started from does not matter");
 		Ok(())
@@ -268,20 +268,20 @@ mod tests {
 	#[test]
 	fn a_link_must_join_what_fits() -> TestResult {
 		let (desc, passes) = builtin()?;
-		let camera_out = pin_id(NodeId(1), 0, true);
-		let camera_in = pin_id(NodeId(3), 0, false);
+		let meshes_out = pin_id(NodeId(2), 0, true);
+		let meshes_in = pin_id(NodeId(3), 0, false);
 		// An output to an output, an input to an input, a node to itself.
-		assert!(link_ends(&desc, &passes, camera_out, pin_id(NodeId(2), 0, true)).is_err());
-		assert!(link_ends(&desc, &passes, camera_in, pin_id(NodeId(8), 0, false)).is_err());
-		assert!(link_ends(&desc, &passes, pin_id(NodeId(3), 0, true), camera_in).is_err());
-		// Camera data into the meshes input: different things.
-		let meshes_in = pin_id(NodeId(3), 1, false);
-		let error = link_ends(&desc, &passes, camera_out, meshes_in)
+		assert!(link_ends(&desc, &passes, meshes_out, pin_id(NodeId(8), 0, true)).is_err());
+		assert!(link_ends(&desc, &passes, meshes_in, pin_id(NodeId(8), 0, false)).is_err());
+		assert!(link_ends(&desc, &passes, pin_id(NodeId(3), 0, true), meshes_in).is_err());
+		// Mesh data into the shadow map input: different things.
+		let shadow_in = pin_id(NodeId(3), 1, false);
+		let error = link_ends(&desc, &passes, meshes_out, shadow_in)
 			.err()
 			.ok_or("it went")?;
 		assert!(error.contains("different"), "{error}");
 		// A node that is not there.
-		assert!(link_ends(&desc, &passes, pin_id(NodeId(99), 0, true), camera_in).is_err());
+		assert!(link_ends(&desc, &passes, pin_id(NodeId(99), 0, true), meshes_in).is_err());
 		Ok(())
 	}
 
@@ -293,8 +293,8 @@ mod tests {
 		}
 		auto_layout(&mut desc);
 		let x = |id: u32| desc.node(NodeId(id)).and_then(|n| n.editor.as_ref()).map(|e| e.pos[0]);
-		assert_eq!(x(1), Some(0.0), "an input is in the first column");
-		assert!(x(3) > x(1), "opaque is right of the camera");
+		assert_eq!(x(2), Some(0.0), "an input is in the first column");
+		assert!(x(3) > x(2), "opaque is right of the meshes input");
 		assert!(x(5) > x(4), "the output is right of the tone mapping");
 		// What has a place keeps it.
 		let before = desc.clone();

@@ -202,14 +202,11 @@ fn add_mesh(
 				.map(|n| normal_matrix.transform_vector3(Vec3::from_array(n)).normalize_or_zero())
 				.collect()
 		});
-		let uvs: Vec<Vec2> = reader
-			.read_tex_coords(0)
-			.map(|uvs| {
-				uvs.into_f32()
-					.map(|[u, v]| Vec2::new(u, if settings.flip_v { 1.0 - v } else { v }))
-					.collect()
-			})
-			.unwrap_or_default();
+		let uvs: Vec<Vec2> = reader.read_tex_coords(0).map_or_default(|uvs| {
+			uvs.into_f32()
+				.map(|[u, v]| Vec2::new(u, if settings.flip_v { 1.0 - v } else { v }))
+				.collect()
+		});
 		let count = u32::try_from(positions.len()).map_err(|_| bad("a mesh of more than 4 billion vertices"))?;
 		let mut indices: Vec<u32> = reader
 			.read_indices()
@@ -355,7 +352,7 @@ pub(crate) mod tests {
 			.replace(r#""translation": [10, 0, 0]"#, r#""scale": [-1, 1, 1]"#);
 		let glb = to_glb(&read(text.as_bytes(), dir.path())?)?;
 		let data = parse(&glb, &ModelImport::for_format("glb"))?;
-		let indices = data.submeshes.first().map(|m| m.indices.clone()).unwrap_or_default();
+		let indices = data.submeshes.first().map_or_default(|m| m.indices.clone());
 		assert_eq!(indices, [0, 2, 1, 0, 3, 2]);
 		let normals: Vec<_> = data
 			.submeshes

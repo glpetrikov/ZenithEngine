@@ -20,7 +20,7 @@ pub async fn list_installed() -> Result<Vec<InstalledVersion>> {
 	versions::list_installed()
 }
 
-/// Progress goes out as PROGRESS_EVENT; the promise resolves when done.
+/// Progress goes out as `PROGRESS_EVENT`; the promise resolves when done.
 #[tauri::command]
 pub async fn install(app: AppHandle, state: State<'_, HubState>, version: String) -> Result<()> {
 	let started = state.installing().insert(version.clone());

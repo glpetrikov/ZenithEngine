@@ -1,4 +1,4 @@
-//! GPUI's events in the terms of zenith_input.
+//! GPUI's events in the terms of `zenith_input`.
 
 use gpui::{Keystroke, Modifiers, MouseButton, Pixels, Point, ScrollDelta, ScrollEvent};
 use zenith_input::{InputEvent, Vec2, ZKeyCode, ZMouseButton};
@@ -11,12 +11,12 @@ pub fn mouse_button(button: MouseButton) -> Option<ZMouseButton> {
 		MouseButton::Left => Some(ZMouseButton::Left),
 		MouseButton::Right => Some(ZMouseButton::Right),
 		MouseButton::Middle => Some(ZMouseButton::Middle),
-		_ => None,
+		MouseButton::Navigate(_) => None,
 	}
 }
 
-/// GPUI names keys like "w", "space", "up"; ZKeyCode parses the same names.
-/// Digits are "Digit1" there.
+/// GPUI names keys like "w", "space", "up"; `ZKeyCode` parses the same names.
+/// Digits are `Digit1` there.
 pub fn key(keystroke: &Keystroke) -> Option<ZKeyCode> {
 	let name = keystroke.key.as_str();
 	if name.len() == 1 && name.as_bytes()[0].is_ascii_digit() {

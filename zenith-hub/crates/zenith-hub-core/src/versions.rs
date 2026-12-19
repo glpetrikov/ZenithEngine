@@ -30,6 +30,9 @@ pub struct InstalledVersion {
 }
 
 /// Versions become folder names, so only plain characters are allowed.
+///
+/// # Errors
+/// The version has a character a folder name should not have.
 pub fn validate(version: &str) -> Result<()> {
 	let ok = !version.is_empty()
 		&& !version.starts_with('.')
@@ -56,12 +59,19 @@ pub fn compare(a: &str, b: &str) -> Ordering {
 	})
 }
 
+/// Tells if a version is installed.
+///
+/// # Errors
+/// The folder of the versions cannot be found.
 pub fn is_installed(version: &str) -> Result<bool> {
 	validate(version)?;
 	Ok(paths::version_dir(version)?.join(INSTALLED_MARKER).is_file())
 }
 
 /// Newest first.
+///
+/// # Errors
+/// The folder of the versions cannot be read.
 pub fn list_installed() -> Result<Vec<InstalledVersion>> {
 	let dir = paths::versions_dir()?;
 	if !dir.is_dir() {
@@ -84,6 +94,10 @@ pub fn list_installed() -> Result<Vec<InstalledVersion>> {
 	Ok(list)
 }
 
+/// Removes an installed version.
+///
+/// # Errors
+/// The folder cannot be removed.
 pub fn uninstall(version: &str) -> Result<()> {
 	if !is_installed(version)? {
 		return Err(HubError::VersionNotInstalled(version.to_string()));

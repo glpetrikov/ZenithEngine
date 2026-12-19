@@ -388,7 +388,7 @@ fn an_uncompressed_build_is_bigger_readable_and_opens_the_same() -> TestResult {
 		let files: Vec<PathBuf> = if stored.is_dir() {
 			tree_hashes(&stored).keys().map(|name| stored.join(name)).collect()
 		} else {
-			vec![stored.clone()]
+			vec![stored]
 		};
 		assert!(
 			files

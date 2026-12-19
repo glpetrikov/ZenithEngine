@@ -36,6 +36,10 @@ pub fn current_platform() -> String {
 	format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)
 }
 
+/// Downloads and reads the manifest.
+///
+/// # Errors
+/// The request fails or the answer is not a valid manifest.
 pub async fn fetch(url: &str) -> crate::Result<Manifest> {
 	let text = reqwest::get(url).await?.error_for_status()?.text().await?;
 	Ok(serde_json::from_str(&text)?)

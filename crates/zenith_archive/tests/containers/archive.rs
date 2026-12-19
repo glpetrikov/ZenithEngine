@@ -172,7 +172,7 @@ fn every_truncation_is_detected() -> TestResult {
 				"prefix of {len} bytes must not open"
 			);
 		}
-		let mut extended = bytes.clone();
+		let mut extended = bytes;
 		extended.push(0);
 		assert!(open(&extended, k.as_ref()).is_err(), "appended byte must not open");
 	}
@@ -575,7 +575,7 @@ fn output_is_reproducible_and_golden() -> TestResult {
 	let files = sample_files();
 	for k in [None, Some(key(7))] {
 		let a = build_archive(&files, k.clone())?;
-		let b = build_archive(&files, k.clone())?;
+		let b = build_archive(&files, k)?;
 		assert_eq!(a, b, "two builds of the same input are byte-identical");
 	}
 

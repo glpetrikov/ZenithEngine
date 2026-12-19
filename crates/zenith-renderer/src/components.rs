@@ -84,6 +84,25 @@ impl Projection {
 		}
 	}
 
+	/// The same for the renderer: reversed-Z ([`crate::depth`]), near is 1 and
+	/// far is 0. A perspective camera has an infinite far plane (`far` is not
+	/// used); an orthographic one maps `near` to 1 and `far` to 0.
+	///
+	/// [`matrix`](Self::matrix) is the usual one, for what expects it (a gizmo).
+	pub fn reversed_matrix(&self, size: (u32, u32)) -> glam::Mat4 {
+		use glam::camera::rh::proj::directx;
+
+		let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
+		match *self {
+			Self::Perspective { fov_y, near, .. } => directx::perspective_infinite_reverse(fov_y, aspect, near),
+			Self::Orthographic { height, near, far } => {
+				let half_height = height * 0.5;
+				let half_width = half_height * aspect;
+				directx::orthographic(-half_width, half_width, -half_height, half_height, far, near)
+			}
+		}
+	}
+
 	pub const fn near(&self) -> f32 {
 		match *self {
 			Self::Perspective { near, .. } | Self::Orthographic { near, .. } => near,

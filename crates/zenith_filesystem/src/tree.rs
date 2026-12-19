@@ -77,13 +77,13 @@ mod tests {
 		);
 		assert_eq!(t.metadata("").map(|m| m.kind), Some(EntryKind::Dir), "root");
 		assert!(t.metadata("Assets/zzz").is_none(), "missing");
-		let root: Vec<_> = t.children("").map(Iterator::collect).unwrap_or_default();
+		let root: Vec<_> = t.children("").map_or_default(Iterator::collect);
 		assert_eq!(
 			root,
 			vec![("Assets", EntryKind::Dir), ("T.zenithproject", EntryKind::File)],
 			"root children"
 		);
-		let assets: Vec<_> = t.children("Assets").map(Iterator::collect).unwrap_or_default();
+		let assets: Vec<_> = t.children("Assets").map_or_default(Iterator::collect);
 		assert_eq!(
 			assets,
 			vec![("a", EntryKind::Dir), ("c.txt", EntryKind::File)],

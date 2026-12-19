@@ -79,7 +79,7 @@ pub fn target_size(target: ViewTarget, renderer: &Renderer, targets: Option<&Ren
 /// The uniform of `view` for a viewport of `size` pixels.
 pub fn camera_uniform(view: &ExtractedView, size: (u32, u32)) -> CameraUniform {
 	let view_matrix = Mat4::from_quat(view.rotation.inverse());
-	let proj = view.projection.matrix(size);
+	let proj = view.projection.reversed_matrix(size);
 	let view_proj = proj * view_matrix;
 	CameraUniform {
 		view: view_matrix.to_cols_array_2d(),

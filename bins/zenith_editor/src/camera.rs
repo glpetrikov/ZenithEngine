@@ -7,7 +7,7 @@ use zenith_renderer::components::Projection;
 /// Radians of turning for each pixel the mouse moves.
 const LOOK_SPEED: f32 = 0.0035;
 /// The steepest the camera looks up or down.
-const MAX_PITCH: f32 = 89.0 * std::f32::consts::PI / 180.0;
+const MAX_PITCH: f32 = 89.0_f32.to_radians();
 const MIN_SPEED: f32 = 0.1;
 const MAX_SPEED: f32 = 500.0;
 /// What a step of the mouse wheel does to the speed.

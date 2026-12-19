@@ -158,7 +158,7 @@ pub struct ScreenshotParams {
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct BatchOperation {
-	/// Tool name, for example create_entity.
+	/// Tool name, for example `create_entity`.
 	pub command: String,
 	/// Tool arguments.
 	pub payload: Map<String, Value>,

@@ -1,5 +1,19 @@
+// The GUI code takes `&mut` and `self` the way GPUI asks for, and the draw
+// code reads better with plain arithmetic.
+#![allow(
+	clippy::needless_pass_by_ref_mut,
+	clippy::needless_pass_by_value,
+	clippy::unused_self,
+	clippy::suboptimal_flops,
+	clippy::missing_const_for_fn,
+	clippy::derive_partial_eq_without_eq,
+	clippy::option_if_let_else,
+	clippy::assigning_clones
+)]
+
 mod assets;
 mod files;
+#[allow(dead_code)] // for the undo stack, not wired yet
 mod history;
 mod mcp;
 mod menu;

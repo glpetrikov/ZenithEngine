@@ -73,8 +73,7 @@ fn save_list(list: &RecentList) -> Result<()> {
 
 fn folder_name(dir: &Path) -> String {
 	dir.file_name()
-		.map(|n| n.to_string_lossy().into_owned())
-		.unwrap_or_else(|| dir.display().to_string())
+		.map_or_else(|| dir.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
 
 fn describe(entry: &RecentEntry) -> ProjectDescription {
@@ -106,6 +105,9 @@ fn remember(dir: &Path) -> Result<RecentEntry> {
 }
 
 /// The name becomes a folder name, so it must be valid on every OS.
+///
+/// # Errors
+/// The name is empty, too long or has a character a folder name cannot have.
 pub fn validate_name(name: &str) -> Result<()> {
 	let bad_char = |c: char| c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*');
 	let ok = !name.is_empty()
@@ -122,6 +124,9 @@ pub fn validate_name(name: &str) -> Result<()> {
 }
 
 /// Most recently opened first.
+///
+/// # Errors
+/// The list cannot be read.
 pub fn list() -> Result<Vec<ProjectDescription>> {
 	let list = load_list()?;
 	let mut out: Vec<_> = list.projects.iter().map(describe).collect();
@@ -131,6 +136,9 @@ pub fn list() -> Result<Vec<ProjectDescription>> {
 
 /// Creates `<location>/<name>/Zenith.toml`. The editor of that version
 /// creates the rest of the project when it opens the folder.
+///
+/// # Errors
+/// The name or the version is not valid, or the folder cannot be made.
 pub fn create(name: &str, location: &str, engine: &str) -> Result<ProjectDescription> {
 	let name = name.trim();
 	validate_name(name)?;
@@ -152,6 +160,9 @@ pub fn create(name: &str, location: &str, engine: &str) -> Result<ProjectDescrip
 
 /// Adds an existing folder. A folder without Zenith.toml gets one, pinned to
 /// the newest installed version.
+///
+/// # Errors
+/// The folder cannot be read or no version is installed to pin it to.
 pub fn add(path: &str) -> Result<ProjectDescription> {
 	let dir = PathBuf::from(path);
 	if !dir.is_dir() {
@@ -168,6 +179,9 @@ pub fn add(path: &str) -> Result<ProjectDescription> {
 }
 
 /// Pins the project to another engine version.
+///
+/// # Errors
+/// The version is not valid or the project file cannot be written.
 pub fn set_engine(path: &str, engine: &str) -> Result<ProjectDescription> {
 	if !versions::is_installed(engine)? {
 		return Err(HubError::VersionNotInstalled(engine.to_string()));
@@ -188,16 +202,25 @@ pub fn set_engine(path: &str, engine: &str) -> Result<ProjectDescription> {
 }
 
 /// Engine version pinned in the project's Zenith.toml.
+///
+/// # Errors
+/// The project file cannot be read or has no version.
 pub fn engine_of(path: &Path) -> Result<String> {
 	Ok(read_project_file(path)?.engine)
 }
 
 /// Marks the project as just opened.
+///
+/// # Errors
+/// The list cannot be written.
 pub fn touch(path: &Path) -> Result<()> {
 	remember(path).map(|_| ())
 }
 
 /// Removes from the list, leaves files untouched.
+///
+/// # Errors
+/// The list cannot be written.
 pub fn remove(path: &str) -> Result<()> {
 	let mut list = load_list()?;
 	list.projects.retain(|e| e.path != Path::new(path));

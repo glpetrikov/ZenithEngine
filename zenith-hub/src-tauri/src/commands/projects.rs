@@ -21,7 +21,7 @@ pub async fn add_project(path: String) -> Result<ProjectDescription> {
 	projects::add(&path)
 }
 
-/// Launch the editor and update last_opened
+/// Launch the editor and update `last_opened`
 #[tauri::command]
 pub async fn open_project(path: String) -> Result<()> {
 	launch::open_project(&path)

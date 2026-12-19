@@ -1,3 +1,4 @@
+use bevy_ecs::entity::Entity;
 use wasmtime_wasi::{ResourceTable, WasiCtx, WasiCtxView, WasiView};
 
 pub struct State {

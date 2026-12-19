@@ -478,7 +478,7 @@ fn a_build_can_be_pinned_to_its_id_and_an_older_release_is_refused() -> TestResu
 		assert_ne!(old_id, new_id, "two releases, two ids");
 
 		assert!(
-			Project::open_archive_bytes(new_archive.clone(), &options(Some(new_id))).is_ok(),
+			Project::open_archive_bytes(new_archive, &options(Some(new_id))).is_ok(),
 			"the build that was expected"
 		);
 		let err = Project::open_archive_bytes(old_archive, &options(Some(new_id)))

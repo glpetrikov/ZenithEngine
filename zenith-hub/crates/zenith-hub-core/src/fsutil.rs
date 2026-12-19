@@ -29,8 +29,5 @@ pub fn read_optional(path: &Path) -> Result<Option<String>> {
 
 /// Unix seconds.
 pub fn now() -> u64 {
-	SystemTime::now()
-		.duration_since(UNIX_EPOCH)
-		.map(|d| d.as_secs())
-		.unwrap_or(0)
+	SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }

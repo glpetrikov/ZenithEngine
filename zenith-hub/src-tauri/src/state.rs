@@ -26,10 +26,12 @@ impl HubState {
 	pub fn config(&self) -> MutexGuard<'_, Config> {
 		// A panic while holding the lock leaves valid data here, so ignore
 		// poisoning.
-		self.config.lock().unwrap_or_else(|e| e.into_inner())
+		self.config.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 	}
 
 	pub fn installing(&self) -> MutexGuard<'_, HashSet<String>> {
-		self.installing.lock().unwrap_or_else(|e| e.into_inner())
+		self.installing
+			.lock()
+			.unwrap_or_else(std::sync::PoisonError::into_inner)
 	}
 }

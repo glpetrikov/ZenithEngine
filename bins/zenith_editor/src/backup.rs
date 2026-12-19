@@ -127,11 +127,7 @@ pub fn write(open: &mut OpenProject) -> ZResult<Vec<String>> {
 	if written.is_empty() {
 		return Ok(written);
 	}
-	let mut listed = find(&open.path)
-		.ok()
-		.flatten()
-		.map(|info| info.worlds)
-		.unwrap_or_default();
+	let mut listed = find(&open.path).ok().flatten().map_or_default(|info| info.worlds);
 	for name in &written {
 		if !listed.contains(name) {
 			listed.push(name.clone());

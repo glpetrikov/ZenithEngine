@@ -8,7 +8,7 @@ use bevy_ecs::{
 use zenith_components::Time;
 
 use crate::{
-	components::{Scripts, ScriptsCreated},
+	components::{PendingDestroy, Scripts, ScriptsCreated},
 	module::Hook,
 	scripting::{ScriptRuntime, Scripting},
 };
@@ -53,8 +53,7 @@ fn create_new(world: &mut World, runtime: &mut ScriptRuntime) {
 fn destroy_pending(world: &mut World, runtime: &mut ScriptRuntime) {
 	let pending = world
 		.get_resource_mut::<PendingDestroy>()
-		.map(|mut p| std::mem::take(&mut p.0))
-		.unwrap_or_default();
+		.map_or_default(|mut p| std::mem::take(&mut p.0));
 
 	for entity in pending {
 		runtime.despawn(entity);

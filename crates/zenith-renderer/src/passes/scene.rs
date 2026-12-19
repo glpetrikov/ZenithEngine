@@ -151,7 +151,7 @@ impl SceneBindings {
 			depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
 				view: &shadow_view,
 				depth_ops: Some(wgpu::Operations {
-					load: wgpu::LoadOp::Clear(1.0),
+					load: wgpu::LoadOp::Clear(crate::depth::CLEAR),
 					store: wgpu::StoreOp::Store,
 				}),
 				stencil_ops: None,
@@ -232,7 +232,7 @@ impl SceneBindings {
 		});
 		let shadow_sampler = ctx.cache.sampler(&SamplerKey {
 			mipmap_filter: wgpu::MipmapFilterMode::Nearest,
-			compare: Some(wgpu::CompareFunction::LessEqual),
+			compare: Some(crate::depth::COMPARE),
 			..SamplerKey::LINEAR_CLAMP
 		});
 		let lights = lights.as_ref().unwrap_or(&defaults.lights);
@@ -361,7 +361,7 @@ impl MeshDraw {
 				depth_stencil: Some(wgpu::DepthStencilState {
 					format: DEPTH_FORMAT,
 					depth_write_enabled: Some(!self.blended),
-					depth_compare: Some(wgpu::CompareFunction::Less),
+					depth_compare: Some(crate::depth::COMPARE_STRICT),
 					stencil: wgpu::StencilState::default(),
 					bias: wgpu::DepthBiasState::default(),
 				}),

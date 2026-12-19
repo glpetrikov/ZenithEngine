@@ -16,6 +16,7 @@
 pub mod assets;
 pub mod cache;
 pub mod components;
+pub mod depth;
 pub mod extract;
 pub mod graph;
 pub mod passes;

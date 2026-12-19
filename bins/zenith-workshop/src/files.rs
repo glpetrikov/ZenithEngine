@@ -46,8 +46,7 @@ pub fn default_root() -> PathBuf {
 
 fn name_of(path: &Path) -> String {
 	path.file_name()
-		.map(|name| name.to_string_lossy().into_owned())
-		.unwrap_or_default()
+		.map_or_default(|name| name.to_string_lossy().into_owned())
 }
 
 /// Folders first, then by name.

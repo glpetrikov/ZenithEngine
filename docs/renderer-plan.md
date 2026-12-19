@@ -21,7 +21,7 @@ against the documentation before it is built.
 - The shaders are files of the project, the engine's own and the game's
   (section 19); later, render passes written in scripts (section 20).
 
-Not in the first version: MSAA, frustum culling, asynchronous loading, shadow
+Not in the first version: MSAA, frustum culling (stage 13), asynchronous loading, shadow
 cascades, clustered lighting, cooked assets in a build.
 
 ## 2. Who writes what
@@ -692,85 +692,7 @@ are text for the sake of diffs and merges.
 
 ## 13. The editor
 
-### The viewport
-
-1. `Gfx` makes the device and the renderer gets it through
-   `Renderer::from_device`. The surface stays with the editor.
-2. The editor makes a target in `RenderTargets` (`RENDER_ATTACHMENT |
-   TEXTURE_BINDING`) and registers its view with `dear-imgui-wgpu`.
-   **[verify]** the API for an external texture in 0.18.
-3. Every frame: the size of the panel in pixels; if it changed,
-   `targets.resize(..)` and a new registration. The size is at least 1 and at
-   most `max_texture_dimension_2d`.
-4. The editor puts the view of its camera into `ExtraViews` with
-   `graph: Some(EDITOR_GRAPH)` (the main graph plus grid, gizmos and outline)
-   and runs the render schedule.
-5. The commands of the world are submitted before those of ImGui, so the
-   panel shows the frame of now.
-
-The Game panel: cameras with `CameraTarget::Window` are redirected into its
-texture.
-
-### The panels (UE-like layout)
-
-The four panels that matter most, in this order of importance: **Details**,
-**Hierarchy**, **File Explorer**, **Viewport**. The default layout is the one
-of Unreal Engine, not of Unity: the Viewport in the middle and big, the
-Hierarchy (what UE calls the Outliner) on the right at the top, the Details
-(the same name as in UE) on the right below it, and the file panel along the whole
-bottom edge. The docking layout is saved with the editor settings as it is
-now (`EditorLayout.ini`).
-
-- **Hierarchy.** The entities of the shown world as a tree with the name and
-  an icon by what the entity has (model, light, camera, sprite). A search
-  box, selecting with a click, Ctrl/Shift for several, rename, delete,
-  duplicate, drag to make a child. Needs a parent/child component in
-  `zenith_components` (**[verify]** it does not exist yet: today the world is
-  flat). The selection is the same everywhere: the Viewport, the Hierarchy
-  and the Details share it.
-- **Details.** For the selected entity: the name and the active flag, then
-  one collapsible block per component, with a widget per field, made from
-  the registry of components (`zenith_registry`: the names and the types of
-  the fields), so a component of a game shows up without code in the
-  editor. `Add Component` with a search, remove a component, reset to
-  default, a lock, multi-edit when several entities are selected. Every
-  change marks the world as changed. Asset fields (a model, a material, a
-  texture) take a drag from the File Explorer. Transform is the first block.
-- **Viewport.** Besides what stage 11 did: **selection by a click in the
-  picture** (a ray against the bounds of the models, then the nearest hit;
-  an ID pass can replace it later), box selection by dragging, Ctrl/Shift to
-  add, the outline (`editor.outline`) of everything selected, the gizmo on
-  the selection, and a hover highlight.
-- **File Explorer** (the name is a proposal, see below). Like the Content
-  Browser of UE: a tree of folders on the left, the files of the chosen
-  folder as tiles or a list on the right, a path bar with breadcrumbs, a
-  search and a filter by the kind of asset, a size slider for the tiles.
-  **Favorites** at the top of the tree: a folder or an asset is added with
-  a right click and stays. **Opened folders are remembered**: which folders
-  of the tree are expanded, which folder is open, the scroll, the view mode
-  and the favorites are saved per project (in `Settings/`, not in the
-  world) and come back when the editor or the project is opened again;
-  closing a panel does not forget the open folder. Drag and drop to move
-  (through `ops::move_asset`, so ids stay), rename, delete (to the trash of
-  the project), import by dropping files in, a thumbnail for pictures and
-  models, a context menu with Show on Disk, Replace Source, Export.
-
-Names for the file panel: **Content Browser** (the UE name, the easiest to
-recognise), **Asset Browser**, **Project Files**, **File Manager**, **Assets**.
-The proposal is **Content Browser**, because the layout and the behaviour
-copy UE; **Assets** is the short, neutral alternative.
-
-### The graph editor (imnodes)
-
-- A list to choose which graph is shown (from the `GraphRegistry`).
-- Nodes and pins from `PassDesc`, the color of a pin by the kind of the slot,
-  the color of a header by the category.
-- Parameters: ImGui widgets from `ParamDesc`.
-- Adding a node from the `PassRegistry`, making and removing links, compiling
-  after every edit, errors on the nodes, saving to JSON.
-- Nothing more.
-
-**[verify]** that `dear-imnodes` works with `dear-imgui-rs` 0.18.
+The editor (the viewport, the panels, the graph editor) has its own file now: [Editor.md](Editor.md). The renderer only gives it `ExtraViews`, `RenderTargets`, `GraphId::EDITOR` and the editor passes.
 
 ## 14. Web (WebGPU)
 
@@ -959,75 +881,38 @@ Every stage ends with something that can be checked.
     project once and when `ReloadShaders` is set. `wesl` builds for wasm32.
     Left out: (`mipmap` is WESL too now, `Zenith/mipmap`, compiled once inside the cache; it is not written into a project because a project would not change it); the runtime does not write shaders into a project
     (the editor does, stage 11); no compiled-WGSL builds yet.
-11. **The editor: viewport.** The texture in ImGui, the editor camera, hot
-    reload (of shaders too), replacing a source, the editor passes
-    (`editor.grid`, `editor.gizmos`, `editor.outline`). Also ImGuizmo
-    (the transform gizmo: move, rotate, scale of the selected entity, drawn
-    by ImGui over the viewport texture, not a render pass; it needs the view
-    and projection matrices of the editor camera, which the editor already
-    has).
-
-    *Done:* the renderer has `GraphId::EDITOR` (`editor_graph.json`: the
-    built-in graph plus `editor.grid`, `editor.gizmos`, `editor.outline`, all
-    drawing lines with `Zenith/lines` over the scene with a depth test). The
-    grid is lines on `y = 0` that fade out; the gizmos are the lines of the
-    `GizmoLines` resource (the editor puts the marks of lights and cameras
-    there); the outline is the box of each model in `EditorSelection` (the
-    bounds are kept in `GpuMesh`), not a silhouette. `uninstall` /
-    `install_again` move the renderer with its cache from one world to
-    another. In `zenith_editor`: `scene_view` draws the shown world into a
-    texture through the shared device and registers it with `dear-imgui-wgpu`
-    (resized to the panel); `camera` is the editor camera (right mouse button
-    and WASD/QE to fly, wheel, `F` to focus); `viewport_panel` has the
-    Viewport, the Hierarchy and the list of worlds, and the ImGuizmo gizmo
-    (`dear-imguizmo` 0.18, `W`/`E`/`R`, local or world axes) whose result is
-    written back into `Transform` and marks the world as changed. The editor
-    writes the engine's shaders into a project once, and watches
-    `Assets/` with `Project::watch`: a changed shader sets `ReloadShaders`, a
-    changed asset is invalidated in the cache, a new or removed one makes the
-    registry read again. File → Replace Source uses `ops::replace_source`;
-    the watcher does the rest. Left out: picking by a click in the picture,
-    the Game panel, a silhouette outline; the window was not run by hand
-    (only the parts without a window are tested), and a project with no
-    world shows nothing in the Viewport.
-12. **The graph editor** with imnodes. *Done:* the panel Render Graph (Window menu): a list of the graphs of the renderer and of the project (`.zenithgraph` assets, loaded on a click), nodes and pins made from `PassDesc` (a pin is colored by what its slot carries, a title by the category of its pass), parameters as ImGui widgets made from `ParamDesc` right in the node, links by dragging (checked: output to input, the same kind of slot, not to itself; Ctrl-drag detaches), delete with the Delete key, adding a node from a menu on right click (by category), every edit goes into `Renderer::set_graph`, which compiles it, so the errors and warnings of the compiler are listed under the nodes and the nodes with errors are red; the last version that compiled keeps running. Save writes a project graph back, Save As puts a copy with a new id into `Assets/Graphs`; "Show in Viewport" draws the Viewport with the graph being edited; "Main graph" makes it the main one. Node positions come from the file, nodes without one are laid out in columns by depth, and the positions imnodes holds are written back. The pieces without a window (pins, links, layout, parameters, a UI run with no window) are tested; the panel was not run by hand. Left out: undo, copy and paste of nodes, a view of the textures of a graph (stage 15), renaming a graph.
-13. **PBR: the surface model, as soon as possible.** Cook-Torrance (GGX, Smith visibility, Schlick Fresnel) with energy-conserving diffuse, so plastic is plastic (a dielectric: a dull base color and a small white highlight) and metal is metal (the highlight takes the color of the metal, no diffuse); roughness and metallic as numbers and as textures (the packed metallic-roughness texture of glTF), occlusion and emissive maps, a normal scale; image based lighting by the split-sum method (a GGX-prefiltered environment with roughness in the mips, irradiance as spherical harmonics, a BRDF lookup), specular occlusion and horizon fade. See section 24. Check: a row of spheres, roughness from 0 to 1 across and metallic 0 and 1 in two rows, under the sky and a sun, that looks like the reference pictures of the same test in other engines.
-14. **PBR: detail from textures.** Texture slots and import settings per kind (sRGB for color, linear for data, channel packing into one texture), UV scale and offset per material, tiling detail maps, parallax occlusion mapping from a height map, triplanar mapping, vertex colors, and the extra layers: clear coat, anisotropy, sheen, transmission (with stage 20). Check: a brick wall with a height map that has depth when looked at from the side, and a floor that does not look tiled from afar.
-14a. **Depth of field, as soon as possible** (section 25). A setting of the
+11. **The editor: viewport.** *Done.* The editor camera, `GraphId::EDITOR` with `editor.grid`, `editor.gizmos` and `editor.outline`, hot reload. The editor itself is described in [Editor.md](Editor.md).
+12. **The graph editor** with imnodes. *Done.* See [Editor.md](Editor.md).
+12a. **Reversed-Z (inverted depth), before everything that follows.** *Done* (`crates/zenith-renderer/src/depth.rs`; `Projection::reversed_matrix`; the shaders `sky` and `standard` are version 2; `Projection::matrix` stays the usual one for gizmos; the flicker check is covered by the depth math in unit tests, not by a picture). Depth is stored the other way round: near is 1 and far is 0, with an infinite far plane. A float depth buffer has most of its precision near zero, and the usual projection spends it near the camera, where it is not needed; reversed-Z puts the precision where the far surfaces are, so z-fighting goes away in almost every scene, also with a far plane at thousands of meters and with the large worlds the camera-relative positions already allow. How: the projection is `perspective_infinite_reverse_rh` (the far plane is dropped; an orthographic camera uses a reversed range), the depth is cleared to 0 instead of 1 (`depth_attachment` and `clear_created`), every depth test compares `Greater` or `GreaterEqual` instead of `Less`, the shaders that read depth (the sky, the lines, the grid, soft effects later) treat 0 as the far plane, the shadow maps and the depth of the editor passes follow the same rule, and `Depth32Float` stays (it is what makes this work; a 24-bit integer depth gains nothing). A single `DEPTH_CLEAR` and a single `DEPTH_COMPARE` constant in the crate, so nothing else knows the convention. It goes first because every later stage (PBR, clustered lights, the depth pre-pass, DoF, SSAO, decals, culling) reads depth, and the cost of changing the convention only grows. Check: two big planes a few millimeters apart at 2 km from the camera do not flicker; the existing tests for the sky, the sprites and the editor passes pass unchanged; a far plane of 100 000 shows no loss near the camera.
+13. **Clustered forward and the buffers.** Compute passes and buffer slots in the graph, frame buffers with history, the depth pre-pass with the thin G-buffer (`depth`, `normal`, `velocity`, `entity_id`), `light_cull`, lights in storage buffers, `SpotLight`, MSAA and **culling** (see "Culling"): frustum culling first (on the CPU, in `prepare`, per view and per shadow cascade, with the bounds of `GpuMesh`), distance culling, then the depth pyramid and occlusion culling from the depth pre-pass. Check: 500 point lights in a scene give the same picture as the loop over all of them, and the frame is faster; a scene of 10 000 models with most of them behind the camera draws only the ones in view (the number drawn is shown in the stats), and the picture is the same as with no culling.
+14. **Post-processing**, in steps. Each step is its own nodes of the graph, off when left out, and leaves the engine working; they are not one big piece. The order is the order of the picture: first what the colors mean, then what is added to them, then what cleans the edges, and last the effects that need history.
+    - **14.1 Exposure and tone mapping.** Automatic exposure (a histogram of the scene luminance, eye adaptation over time, the compensation in EV), more tone mappers (Khronos PBR Neutral, AgX), the vignette. Check: a dark room and a bright street in one scene both look right, and the eyes adapt in a second or two.
+    - **14.2 Bloom and lens effects.** Bloom (a downsample and upsample chain from true HDR, a threshold and an intensity), glare and starburst, anamorphic streaks, ghost and halo lens flare (section 23). Check: the sun and a lamp glow, a flare follows a bright light across the screen.
+    - **14.3 Anti-aliasing.** FXAA first (cheap, also for the web), then SMAA and CMAA2, then TAA (the jitter, the `velocity` and the history of stage 13, a clamp and a sharpen). Check: the edges of a rotating cube and thin wires do not crawl, and TAA shows no ghosts behind a moving object.
+    - **14.4 Ambient occlusion and fog.** SSAO as GTAO (depth and normal; it gives an AO buffer that stage 16 later turns into specular occlusion), exponential height fog with a color or the sky. Check: a corner is darker than a flat wall, and the fog thickens with the distance.
+    - **14.5 Color grading.** A 3D lookup table, contrast, saturation, gain, white balance (the temperature and tint of section 25). Check: a graded picture and the same with the node off.
+    - **14.6 Motion blur and physical bokeh.** Motion blur from the `velocity` buffer; the bright points out of focus become discs in the shape of the aperture (stage 15 does the blur itself). Check: a fast pan smears along the motion, and lights out of focus are discs.
+    - **14.7 Outline and picking buffer.** The outline of the selection by `entity_id` (a silhouette, not a box), and picking in the Viewport by the same buffer (the editor uses it). Check: the silhouette of the selection in the editor graph.
+15. **Depth of field, as soon as possible** (section 25). A setting of the
     camera (focus distance, aperture, and the like), blurring what is in front
     of the focus and what is behind it, as a node of the graph. Check: a row of
     spheres with the focus on the middle one: the near ones and the far ones
     blur, the middle one is sharp, and the focus distance changes in the
     Details of the camera.
-15. **Line rendering and debug views.** A line renderer in the engine (not only for the editor): world-space lines with a thickness, a color and an optional depth test, batched, as an API for games and tools (`DebugDraw`: line, polyline, box, sphere, circle, arrow, frustum, grid) and as the `zenith.lines` pass; the editor passes (grid, gizmos, outline) move onto it. Debug views: a node `zenith.debug_view` that shows a buffer of the graph instead of the picture, with a mode and a palette: depth (a color ramp from near to far, linear or logarithmic, with the range as parameters), normals, roughness, velocity, entity id (a color per id), overdraw, lights per cluster (a heat map), shadow cascades (a color per cascade), mip level, wireframe. A Debug view menu in the Viewport chooses the mode; every texture slot of any graph can be viewed from the graph editor with a click on its pin. Check: the depth of the sample scene as colors that change with distance, and the lights-per-cluster heat map once stage 18 is there.
-16. **The editor: panels.** Details, Hierarchy, the file panel and the
-    selection in the Viewport, in the UE-like layout (see "The panels" in
-    section 13). Order: the shared selection and the parent/child component,
-    then the Hierarchy, the Details made from the component registry,
-    selection by a click, and last the file panel with favorites and the
-    remembered folders. Check: a model is dragged from the file panel into the
-    world, picked in the Viewport, its material changed in the Details, the
-    world saved, and after a restart the same folders are open.
-16a. **The editor camera copies the main camera**, once the editor is full
-    (after stage 16): the camera of the Viewport takes the sky, the color
-    temperature, the exposure and the depth of field from the main camera of
-    the world, so the Viewport shows what the game shows (section 25). Check:
-    the sky and the temperature are changed on the camera in the Details and
-    the Viewport follows at once; a switch makes the editor camera its own.
-17. **Scriptable render passes** (section 20), after the scripting, made by Gleb, can call
+16. **PBR: the surface model.** Cook-Torrance (GGX, Smith visibility, Schlick Fresnel) with energy-conserving diffuse, so plastic is plastic (a dielectric: a dull base color and a small white highlight) and metal is metal (the highlight takes the color of the metal, no diffuse); roughness and metallic as numbers and as textures (the packed metallic-roughness texture of glTF), occlusion and emissive maps, a normal scale; image based lighting by the split-sum method (a GGX-prefiltered environment with roughness in the mips, irradiance as spherical harmonics, a BRDF lookup), specular occlusion (from the occlusion map and from the SSAO buffer of stage 14.4) and horizon fade. See section 24. Check: a row of spheres, roughness from 0 to 1 across and metallic 0 and 1 in two rows, under the sky and a sun, that looks like the reference pictures of the same test in other engines.
+17. **PBR: detail from textures.** Texture slots and import settings per kind (sRGB for color, linear for data, channel packing into one texture), UV scale and offset per material, tiling detail maps, parallax occlusion mapping from a height map, triplanar mapping, vertex colors, and the extra layers: clear coat, anisotropy, sheen, transmission (with the frame buffers of stage 13). Check: a brick wall with a height map that has depth when looked at from the side, and a floor that does not look tiled from afar.
+18. **Shadows and ambient light.** Cascaded maps, spot and point shadows in an atlas, soft edges, contact shadows, a better bias; prefiltered environment, spherical harmonics, BRDF lookup. Check: a shadow of a cube from each kind of light, no shimmering when the camera moves.
+19. **Atmosphere, volumetric fog and decals.** Atmospheric scattering (lookup tables), height fog, froxel volumetric fog with temporal reprojection, the decal pass. Check: a light shaft through a window, the cost shown in the frame time stays under a set budget.
+20. **Line rendering and debug views.** A line renderer in the engine (not only for the editor): world-space lines with a thickness, a color and an optional depth test, batched, as an API for games and tools (`DebugDraw`: line, polyline, box, sphere, circle, arrow, frustum, grid) and as the `zenith.lines` pass; the editor passes (grid, gizmos, outline) move onto it. Debug views: a node `zenith.debug_view` that shows a buffer of the graph instead of the picture, with a mode and a palette: depth (a color ramp from near to far, linear or logarithmic, with the range as parameters), normals, roughness, velocity, entity id (a color per id), overdraw, lights per cluster (a heat map), shadow cascades (a color per cascade), mip level, wireframe. A Debug view menu in the Viewport chooses the mode; every texture slot of any graph can be viewed from the graph editor with a click on its pin. Check: the depth of the sample scene as colors that change with distance, and the lights-per-cluster heat map once stage 13 is there.
+21. **Software and Hardware graphs.** The `profile` and `platforms` of a graph, `requires` of a pass, the graph set of a project, `builtin_hardware`, ray traced shadows and reflections, the path tracer (Hardware, and the compute one as Software). Check: the same scene in both profiles, and a machine without ray tracing falls back with a log line.
+22. **Scriptable render passes** (section 20), after the scripting, made by Gleb, can call
     into the engine. Check: a fullscreen effect written as a script and a
     WESL file in the project, put into the graph in the graph editor.
-18. **Clustered forward and the buffers.** Compute passes and buffer slots in the graph, frame buffers with history, the depth pre-pass with the thin G-buffer (`depth`, `normal`, `velocity`, `entity_id`), `light_cull`, lights in storage buffers, `SpotLight`, MSAA. Check: 500 point lights in a scene give the same picture as the loop over all of them, and the frame is faster.
-19. **Shadows and ambient light.** Cascaded maps, spot and point shadows in an atlas, soft edges, contact shadows, a better bias; prefiltered environment, spherical harmonics, BRDF lookup. Check: a shadow of a cube from each kind of light, no shimmering when the camera moves.
-20. **Post-processing.** SSAO, fog, bloom, glare, lens flare, anamorphic streaks, ghost-type lens flare (section 23), vignette, automatic exposure, FXAA and TAA, more tone mappers, color grading, outline by `entity_id`, picking in the Viewport by the same buffer. Check: each as a node of the graph, off when left out, and the editor graph shows the silhouette of the selection.
-21. **Atmosphere, volumetric fog and decals.** Atmospheric scattering (lookup tables), height fog, froxel volumetric fog with temporal reprojection, the decal pass. Check: a light shaft through a window, the cost shown in the frame time stays under a set budget.
-22. **Software and Hardware graphs.** The `profile` and `platforms` of a graph, `requires` of a pass, the graph set of a project, `builtin_hardware`, ray traced shadows and reflections, the path tracer (Hardware, and the compute one as Software). Check: the same scene in both profiles, and a machine without ray tracing falls back with a log line.
-23. **Later.** A sample scene to show the engine: a floor, a wall and a sun, a character that can walk around (like the Hazel one), with shadows and the sky, as the project the editor opens first and the check for the lighting stages.  The asset index in a build, asynchronous loading, culling
-    (frustum first, then occlusion; see "Culling"), the parameters of custom shaders read by reflection
+23. **Later.** A sample scene to show the engine: a floor, a wall and a sun, a character that can walk around (like the Hazel one), with shadows and the sky, as the project the editor opens first and the check for the lighting stages.  The asset index in a build, asynchronous loading, the parameters of custom shaders read by reflection
     (section 19), removing the old `zenith_renderer`.
 24. **The big ones, in pieces** (each piece useful alone): virtual geometry
     (Nanite-like), global illumination (Lumen-like), ReSTIR for the path
-    tracer, the bokeh discs of the depth of field (the depth of field itself is stage 14a), motion blur, Gaussian splatting.
+    tracer, Gaussian splatting. (The bokeh discs of the depth of field and motion blur moved to stage 14.)
     See their sections at the end of section 23.
 
 ## 17. Open questions
@@ -1181,7 +1066,7 @@ can change how the engine draws, and can add shaders of its own.
 
 ## 20. Later: scriptable render passes (SRP)
 
-**[decided]** Later, after the scripting is done (stage 17 of section 16; Gleb writes the scripting and this part, not the renderer work): render passes written
+**[decided]** Later, after the scripting is done (stage 22 of section 16; Gleb writes the scripting and this part, not the renderer work): render passes written
 in the scripting language of the engine (Gleb's part), not in Rust, that the
 graph uses like any other pass.
 
@@ -1319,12 +1204,12 @@ State: **done**, **planned** (with the stage) or **later**.
 | Kind | What | State |
 | --- | --- | --- |
 | Directional, one map | orthographic, PCF | done |
-| Cascaded shadow maps | 3 to 4 cascades fitted to the camera frustum, a blend between cascades, a texel-snapped matrix against shimmering; SDSM fitting as an option | planned, stage 19 |
-| Spot light | one perspective map | planned, stage 19 |
-| Point light | six faces, in an atlas (no cube arrays on the web) | planned, stage 19 |
-| Soft edge | PCF with a rotated Poisson disk, and PCSS (the radius follows the distance to the blocker); the filter is a setting of the light: hardware PCF, Poisson PCF, PCSS | **decided**, stage 19 |
-| Contact shadows | a short screen-space ray march toward the light, over small details | planned, stage 19 |
-| Shadow bias | constant, slope-scaled and normal offset together, and receiver plane bias for the wide kernels; all are settings of the light | **decided**, stage 19 |
+| Cascaded shadow maps | 3 to 4 cascades fitted to the camera frustum, a blend between cascades, a texel-snapped matrix against shimmering; SDSM fitting as an option | planned, stage 18 |
+| Spot light | one perspective map | planned, stage 18 |
+| Point light | six faces, in an atlas (no cube arrays on the web) | planned, stage 18 |
+| Soft edge | PCF with a rotated Poisson disk, and PCSS (the radius follows the distance to the blocker); the filter is a setting of the light: hardware PCF, Poisson PCF, PCSS | **decided**, stage 18 |
+| Contact shadows | a short screen-space ray march toward the light, over small details | planned, stage 18 |
+| Shadow bias | constant, slope-scaled and normal offset together, and receiver plane bias for the wide kernels; all are settings of the light | **decided**, stage 18 |
 | Static shadow cache | maps of lights that did not move are kept | later |
 
 The shadow maps are packed into one atlas with a list per light, so the
@@ -1335,47 +1220,47 @@ number of shadowed lights is a budget, not a limit of the shader.
 | Effect | State |
 | --- | --- |
 | Image based lighting from the environment picture | done (diffuse and specular from the same picture) |
-| Prefiltered specular (roughness in the mips), irradiance as spherical harmonics, BRDF lookup | planned, stage 19 |
+| Prefiltered specular (roughness in the mips), irradiance as spherical harmonics, BRDF lookup | planned, stage 18 |
 | Reflection probes (box-projected) | later |
-| SSAO, as GTAO (depth and normal) | planned, stage 20 |
+| SSAO, as GTAO (depth and normal) | planned, stage 14.4 |
 | Screen-space reflections (hierarchical depth march) | later |
-| Specular occlusion from AO | planned, stage 20 |
+| Specular occlusion from AO | planned, stage 16 (it needs the specular term of the PBR model; the AO buffer comes from stage 14.4) |
 
 **Anti-aliasing**
 
 | Effect | State |
 | --- | --- |
-| MSAA (2x, 4x, 8x on the forward passes) | **decided**, stage 18 (a setting, the depth and the buffers resolve) |
-| SSAA (a render scale above 1) | **decided**, stage 18 (with the resolution scale of the frame buffers) |
-| FXAA | **decided**, stage 20 (the cheap one for the web) |
-| SMAA (1x and T2x) | **decided**, stage 20 |
-| CMAA2 | **decided**, stage 20 |
-| TAA (jitter, velocity, history, clamp and sharpen) | **decided**, stage 20 |
+| MSAA (2x, 4x, 8x on the forward passes) | **decided**, stage 13 (a setting, the depth and the buffers resolve) |
+| SSAA (a render scale above 1) | **decided**, stage 13 (with the resolution scale of the frame buffers) |
+| FXAA | **decided**, stage 14.3 (the cheap one for the web) |
+| SMAA (1x and T2x) | **decided**, stage 14.3 |
+| CMAA2 | **decided**, stage 14.3 |
+| TAA (jitter, velocity, history, clamp and sharpen) | **decided**, stage 14.3 |
 
 **Post-processing** (all as nodes of the graph, in this order in the default
 graph):
 
 | Effect | Notes | State |
 | --- | --- | --- |
-| Fog | exponential height fog, a color or the sky | planned, stage 20 |
-| Bloom | downsample and upsample chain (no big blur), a threshold and an intensity | planned, stage 20 |
-| Automatic exposure | a histogram of the scene luminance, eye adaptation over time | planned, stage 20 |
-| Depth of field | circle of confusion from depth, near and far blur, a bokeh gather | planned early, stage 14a, section 25 |
-| Motion blur | from the velocity buffer | later |
-| Tone mapping | ACES, Reinhard, none; AgX and Khronos PBR Neutral to add | done / planned, stage 20 |
-| Color grading | a 3D lookup table and the usual sliders (contrast, saturation, white balance) | planned, stage 20 |
+| Fog | exponential height fog, a color or the sky | planned, stage 14.4 |
+| Bloom | downsample and upsample chain (no big blur), a threshold and an intensity | planned, stage 14.2 |
+| Automatic exposure | a histogram of the scene luminance, eye adaptation over time | planned, stage 14.1 |
+| Depth of field | circle of confusion from depth, near and far blur, a bokeh gather | planned early, stage 15, section 25 |
+| Motion blur | from the velocity buffer | planned, stage 14.6 |
+| Tone mapping | ACES, Reinhard, none; AgX and Khronos PBR Neutral to add | done / planned, stage 14.1 |
+| Color grading | a 3D lookup table and the usual sliders (contrast, saturation, white balance) | planned, stage 14.5 |
 | Decals | boxes projected onto the depth and the normal | later |
-| Outline | silhouette from `entity_id`, editor selection first | planned, stage 20 |
+| Outline | silhouette from `entity_id`, editor selection first | planned, stage 14.7 |
 
 **Other**
 
 | Effect | State |
 | --- | --- |
-| Atmospheric scattering (the sky, the haze with distance, the color of the sun), section 22 | planned, stage 21 |
-| Volumetric fog and light shafts | froxels, section 22 | planned, stage 21 |
+| Atmospheric scattering (the sky, the haze with distance, the color of the sun), section 22 | planned, stage 19 |
+| Volumetric fog and light shafts | froxels, section 22 | planned, stage 19 |
 | Order independent transparency (weighted blended) | later, if sorting is not enough |
 | Particles (compute, billboards) | later |
-| Path tracing, ray traced shadows, reflections, GI | the Hardware profile and a slow Software path tracer, section 22 | planned, stage 22 |
+| Path tracing, ray traced shadows, reflections, GI | the Hardware profile and a slow Software path tracer, section 22 | planned, stage 21 |
 | Global illumination | not planned; baked lightmaps or probes are a later question |
 
 Every effect is a node with parameters in the graph, so it is off by being
@@ -1407,7 +1292,7 @@ clustered (one more dimension) without touching the passes that read it.
   ones sharp. Cascade splits are a mix of linear and logarithmic.
 - SDSM: the splits fitted to the depth that is really on the screen (a
   depth reduction in compute finds the nearest and the farthest pixel, the
-  cascades are made to fit that). Planned for stage 19 as an option over the
+  cascades are made to fit that). Planned for stage 18 as an option over the
   plain CSM.
 - Point lights: six faces (cube) or an atlas of six squares; the web has no
   cube arrays, so an atlas. Dual paraboloid is cheaper but has artefacts.
@@ -1416,7 +1301,7 @@ clustered (one more dimension) without touching the passes that read it.
 **Filtering the edge**
 - Hardware PCF: the comparison sampler does 2 x 2 for free. Done.
 - PCF with a kernel (Poisson disk, rotated by a noise): the edge gets soft
-  and noisy-but-smooth. Stage 19.
+  and noisy-but-smooth. Stage 18.
 - PCSS: first finds the blockers, then sets the radius by the distance, so a
   shadow is sharp at the foot and soft far away. Costs a lot of taps.
 - VSM, ESM, EVSM, MSM: store moments, so the map can be blurred and sampled
@@ -1429,7 +1314,7 @@ clustered (one more dimension) without touching the passes that read it.
 
 **Without a map**
 - Contact shadows: a few steps of a ray in the depth buffer toward the light.
-  Catches what the map is too coarse for. Stage 19.
+  Catches what the map is too coarse for. Stage 18.
 - Screen-space shadows are the same thing for the whole light.
 - Distance field shadows and capsule shadows (UE): need a distance field of
   the meshes. Later, maybe.
@@ -1499,7 +1384,7 @@ It is not hard if it is made in the cheap way. What is cheap:
 
 The web can do it: 3D storage textures with `rgba16float` are allowed for
 writing in WebGPU. It needs the compute pass, the frame buffers with history
-and the shadow atlas, so it comes after stages 16 and 17 (stage 21).
+and the shadow atlas, so it comes after stages 13 and 18 (stage 19).
 Parameters: density, height falloff, scattering color, anisotropy, the
 distance, the cell counts, and per light a "volumetric" intensity.
 
@@ -1530,7 +1415,7 @@ How it fits the graphs:
   one. The camera may name a graph (it wins); then the main graph of the
   profile; then the built-in graph of the profile.
 - The built-in graphs are `builtin_software` (what we have, growing with the
-  stages) and `builtin_hardware` (stage 22). The editor graph is the same
+  stages) and `builtin_hardware` (stage 21). The editor graph is the same
   idea: `editor_software`, `editor_hardware`.
 - The graph editor shows the profile and marks nodes that the other profile
   cannot run.
@@ -1596,7 +1481,7 @@ What a transparent material can do, from cheap to costly:
    moved along the refracted direction by the normal and the index of
    refraction. Roughness picks a blurrier mip (frosted glass). Cheap, looks
    right for bottles and windows; it cannot show what is not on the screen or
-   what is in front of the glass. Stage 20 (it needs the frame buffers and the
+   what is in front of the glass. Stage 13 (it needs the frame buffers and the
    copy of the color).
 4. **Dispersion**: the index of refraction depends on the color, so the
    colors bend by different amounts. In screen space it is done by sampling
@@ -1608,7 +1493,7 @@ What a transparent material can do, from cheap to costly:
    screen space or a thickness-based glow; real in the path tracer.
 6. **Real refraction**: light follows the glass, bends at each surface and may
    bounce inside. Needs ray tracing: the Hardware profile and the software
-   path tracer, stage 22.
+   path tracer, stage 21.
 
 **A prism that turns white light into a rainbow.** Dispersion is the same
 effect: the index of refraction of glass is a bit larger for blue than for
@@ -1633,7 +1518,7 @@ what is wanted:
   (bidirectional tracing, photon mapping or light tracing). That is a
   separate piece of work after the path tracer works, and the result is a
   slow picture that converges over seconds, not a real-time effect. It is
-  noted as **later**, after stage 22.
+  noted as **later**, after stage 21.
 
 So: rainbows in the glass, soon and cheap; a rainbow on the wall, as a fake
 at once or physically much later.
@@ -1647,14 +1532,14 @@ them, each as its own node (or one node with switches).
 
 | Effect | What it looks like | Cause | How it is made | State |
 | --- | --- | --- | --- | --- |
-| **Bloom** | a soft glow around bright areas | light scattering in the eye or the lens | a chain of downsamples and upsamples of the bright part, added back | planned, stage 20 |
-| **Glare / starburst** | rays or a star from a bright point | diffraction at the aperture blades and the lashes | a streak filter: the bright part is smeared along a few directions (4, 6, 8 rays, a rotation) | planned, stage 20 |
-| **Anamorphic streak** | one long horizontal (often blue) line | the cylindrical lens of a cinema camera | a streak filter along X only, tinted | planned, stage 20 |
-| **Lens flare: ghosts** | a row of colored discs on the line through the screen center | reflections between the lens elements | the bright part is mirrored through the center and repeated with a tint (screen space), or sprites placed along the line | planned, stage 20 |
-| **Lens flare: halo** | a ring around the center | the same, the ring is the shape of the aperture | a ring sampled from the mirrored bright part | planned, stage 20 |
+| **Bloom** | a soft glow around bright areas | light scattering in the eye or the lens | a chain of downsamples and upsamples of the bright part, added back | planned, stage 14.2 |
+| **Glare / starburst** | rays or a star from a bright point | diffraction at the aperture blades and the lashes | a streak filter: the bright part is smeared along a few directions (4, 6, 8 rays, a rotation) | planned, stage 14.2 |
+| **Anamorphic streak** | one long horizontal (often blue) line | the cylindrical lens of a cinema camera | a streak filter along X only, tinted | planned, stage 14.2 |
+| **Lens flare: ghosts** | a row of colored discs on the line through the screen center | reflections between the lens elements | the bright part is mirrored through the center and repeated with a tint (screen space), or sprites placed along the line | planned, stage 14.2 |
+| **Lens flare: halo** | a ring around the center | the same, the ring is the shape of the aperture | a ring sampled from the mirrored bright part | planned, stage 14.2 |
 | **Bokeh** | bright discs (or polygons) in the blur of what is out of focus | the aperture shape in the depth of field | a gather or scatter blur by the circle of confusion; the shape is a texture or a polygon of N blades | with the depth of field, later |
-| **Light shafts / god rays** | beams in dust or mist | scattering along the ray | section 22 (screen space or froxel fog) | planned, stage 21 |
-| **Sun disc and corona** | a bright disc with a halo | the sun itself | in the atmosphere node (section 22) | planned, stage 21 |
+| **Light shafts / god rays** | beams in dust or mist | scattering along the ray | section 22 (screen space or froxel fog) | planned, stage 19 |
+| **Sun disc and corona** | a bright disc with a halo | the sun itself | in the atmosphere node (section 22) | planned, stage 19 |
 | **Flare sprites** | the same as lens flare but from a game object, hidden by what stands in front | an artist's choice | a sprite at the light's screen position, scaled by an occlusion test (a few depth samples) | later |
 
 Anything that adds light needs the scene in **HDR** (we have that), and the
@@ -1667,19 +1552,19 @@ What the lists of modern techniques name, with what we do about each.
 
 | Technique | What it is | Plan |
 | --- | --- | --- |
-| Motion blur | smear along the velocity | later, after TAA (needs the same buffer) |
-| Depth of field and bokeh | blur by the distance from the focus plane (in front of it and behind it), with bright discs | the blur: stage 14a, section 25; the bokeh discs: later, after stage 20 |
+| Motion blur | smear along the velocity | planned, stage 14.6, with TAA (needs the same buffer) |
+| Depth of field and bokeh | blur by the distance from the focus plane (in front of it and behind it), with bright discs | the blur: stage 15, section 25; the bokeh discs: stage 14.6 |
 | Subsurface scattering | light that enters a material and leaves nearby (skin, wax, leaves) | screen-space blur of the diffuse light for raster, later; true in the path tracer |
 | Iridescence / thin film | rainbow on soap, oil, beetles, heated metal | a material parameter (thickness and index of the film), the shader computes the interference per color; cheap, planned with the material work |
 | Dispersion | the rainbow in glass | section 22 |
 | Caustics | patterns of light from glass and water | section 22: a fake for water (animated texture projected by the light), the real one later in the Hardware profile |
 | Displacement | the surface really moved by a height map | needs tessellation or a dense mesh; later |
 | Parallax occlusion mapping | the look of relief on a flat surface by a ray in the height map | a material option, later; cheaper than displacement |
-| Decals | section 22 | stage 21 |
+| Decals | section 22 | stage 19 |
 | Global illumination (Lumen-like radiance cache) | many bounces of light with no ray tracing | later; the cheap steps are probes with irradiance (DDGI style) and screen-space GI; a big job, not before the Hardware profile |
 | ReSTIR | picks the important lights among millions by resampling over space and time | later, only for the Hardware path tracer; the clustered grid covers the raster side |
-| Spectral rendering | light as wavelengths, not as RGB | an option of the path tracer in stage 22 (it is what makes a real prism and the colors of gems right) |
-| Nanite (virtual geometry) | clusters of triangles with their own LOD, drawn by compute | not planned; the first step is meshlets, LODs by hand, then frustum culling (stage 23) |
+| Spectral rendering | light as wavelengths, not as RGB | an option of the path tracer in stage 21 (it is what makes a real prism and the colors of gems right) |
+| Nanite (virtual geometry) | clusters of triangles with their own LOD, drawn by compute | not planned; the first step is meshlets, LODs by hand, then frustum culling (stage 13) |
 | Mesh shaders | the GPU decides which triangles to draw before the rasterizer | not in WebGPU; not planned |
 | 3D Gaussian splatting | a scene made of millions of translucent colored ellipsoids from photos | feasible (we would only draw ready files; making them needs training, which is not ours): a compute sort plus a splat pass, an asset type `.zenithsplat`; later, as an addition |
 
@@ -1694,9 +1579,9 @@ What the lists of modern techniques name, with what we do about each.
 
 ### Added back, and the big ones for later
 
-- **Vignette**: a node of stage 20 (a darkening toward the corners, with a
+- **Vignette**: a node of stage 14.1 (a darkening toward the corners, with a
   radius, a softness and a color).
-- **Denoiser**: classic and not neural, in stage 22 with the path tracer (an
+- **Denoiser**: classic and not neural, in stage 21 with the path tracer (an
   a-trous filter guided by the normal, the depth and the albedo, plus a
   temporal part like SVGF). The ray traced shadows and reflections use the
   same node.
@@ -1710,14 +1595,14 @@ pixel in the last frame (time), and casts a shadow ray only to the survivor.
 Many lights cost about as much as a few.
 
 Where it is useful here:
-- the Hardware path tracer and the ray traced shadows (stage 22) in a scene
+- the Hardware path tracer and the ray traced shadows (stage 21) in a scene
   with many small lights: lamps along a street, neon signs, a city at night,
   emissive meshes as lights (a screen, lava, a fire made of many sparks);
 - direct light from **emissive triangles**, which the raster path cannot
   treat as lights at all;
 - later the same idea for indirect light (ReSTIR GI), as the way to make
   the path tracer usable in real time.
-It needs per-pixel history (the frame buffers with history of stage 18), the
+It needs per-pixel history (the frame buffers with history of stage 13), the
 G-buffer (normal, depth, velocity) and a denoiser behind it. The raster path
 does not need it: the clustered light grid is the answer there.
 
@@ -1756,9 +1641,9 @@ in steps, each one useful alone and each a node of the graph:
 5. **Reflections** from the same cache, so metals and wet floors are lit by
    the room, not only by the sky.
 It is the biggest piece of the list and sits after the Hardware profile
-(stage 22) and the denoiser; stages 1 and 2 may come earlier.
+(stage 21) and the denoiser; stages 1 and 2 may come earlier.
 
-### Culling (later)
+### Culling (stage 13)
 
 Not drawing what cannot be seen. Today every model is drawn and only the GPU
 clips it. The kinds, in the order they pay off:
@@ -1774,7 +1659,7 @@ clips it. The kinds, in the order they pay off:
 | Portals / PVS | rooms that cannot be seen | for indoor levels only; not planned |
 | Cluster culling | parts of a model | with the virtual geometry above |
 
-It is stage 23 work: frustum culling first (simple and the biggest win),
+It is stage 13 work: frustum culling first (simple and the biggest win),
 then the depth pyramid and occlusion culling, which share their work with the
 virtual geometry.
 
@@ -1799,7 +1684,7 @@ So the engine has the *parameters* of PBR and none of its *model*: plastic and
 metal look different, but not right, and a rough surface does not look like
 a rough one.
 
-### Stage 13: the model (small to medium)
+### Stage 16: the model (small to medium)
 
 1. **The BRDF**: GGX distribution, height-correlated Smith visibility,
    Schlick Fresnel with `F0 = mix(0.04, base_color, metallic)`; the diffuse
@@ -1815,7 +1700,7 @@ a rough one.
 3. **Image based lighting (split sum)**:
    - **Prefiltered specular**: the environment picture is filtered by GGX
      into the mips of a texture, a level per roughness. It is made by a render
-     pass (the compute passes come with stage 18, and this must not wait), once
+     pass (the compute passes come with stage 13, earlier, so a compute pass may do it), once
      when the sky is loaded.
    - **Diffuse irradiance** as 9 spherical harmonics coefficients, computed on
      the CPU when the sky is loaded (the picture is small enough) and put into
@@ -1823,7 +1708,7 @@ a rough one.
    - **BRDF lookup** (a 2D table of the scale and the bias of the Fresnel by
      roughness and view angle): made once by a render pass at the start (or the
      analytic approximation of Karis first).
-   - **Specular occlusion** from the occlusion map and a horizon fade, so a
+   - **Specular occlusion** from the occlusion map and the SSAO buffer (stage 14.4) and a horizon fade, so a
      reflection does not show through a crevice.
 4. **Tangents from the vertices** (the frame of the mesh) in place of the
    derivatives, so a normal map does not change with the size of the triangle.
@@ -1837,7 +1722,7 @@ too dark or too bright), so the check is a **row of spheres**, the usual test:
 roughness from 0 to 1 along a row, a dielectric row and a metal row, under a
 sky and a sun, compared with the same test in other renderers.
 
-### Stage 14: detail from textures (medium)
+### Stage 17: detail from textures (medium)
 
 - **Slots and import**: every texture slot of a material says how its picture
   is read (sRGB for a color, linear for data), and the importer can **pack**
@@ -1864,14 +1749,14 @@ sky and a sun, compared with the same test in other renderers.
 
 The scene that gave the Hazel demo its look is made of a few things, and we
 will have them in this order:
-1. PBR with image based lighting (stage 13): the floor and the wall stop
+1. PBR with image based lighting (stage 16): the floor and the wall stop
    looking like painted plastic, the sky lights them and reflects in them.
 2. A tiling floor and a brick wall with a normal map, a roughness map and a
-   height map (stage 14).
-3. A sun with **shadows** (stage 19, cascades and soft edges): without them
+   height map (stage 17).
+3. A sun with **shadows** (stage 18, cascades and soft edges): without them
    the scene is flat.
-4. HDR sky and the tone mapping (the first we have) and **bloom** (stage 20).
-5. The atmosphere for the sunset (stage 21), optional.
+4. HDR sky and the tone mapping (the first we have) and **bloom** (stage 14.2).
+5. The atmosphere for the sunset (stage 19), optional.
 
 What it will look like with 1 and 2 only: a convincing lit floor and wall with
 a sky reflecting in the glossy parts and a sun with a hard single-map shadow
@@ -1915,28 +1800,12 @@ Camera settings that change the picture, all optional with a neutral default:
 - **Temperature and tint** (white balance): the color temperature in kelvin
   (6500 K is neutral) and a green-magenta tint. Done in the tone mapping
   step, before the curve, so one setting works with every tone mapper.
-- **Exposure:** manual in EV (today `exposure`) or automatic (stage 20), with
+- **Exposure:** manual in EV (today `exposure`) or automatic (stage 14.1), with
   the compensation.
 - **Contrast, saturation, gain** (a small grading; the full grading with a
-  lookup table is stage 20).
+  lookup table is stage 14.5).
 
-### The editor camera copies the main camera (stage 16a)
-
-When the editor is full (after stage 16) the camera of the Viewport takes
-these settings from the main camera of the open world: the sky (kind, color,
-skymap), the temperature and tint, the exposure and the depth of field. So the
-Viewport shows what the game shows, and a change on the camera is seen at
-once. Rules:
-
-- The position, the rotation, the speed and the field of view stay the
-  editor's own (the editor camera flies; the game camera does not follow it).
-- A switch in the Viewport menu, "Use the settings of the main camera" (on by
-  default); off, the editor camera has its own, saved with the layout.
-- There may be several cameras in a world: the main one is the one that is
-  marked so, or the first by `order`. A world with no camera gives the editor
-  the defaults.
-
-### Depth of field (stage 14a, as soon as possible) **[decided]**
+### Depth of field (stage 15, as soon as possible) **[decided]**
 
 Depth of field blurs **both**: what is in front of the focus plane (the near
 field, the foreground) and what is behind it (the far field, the background).
@@ -1955,7 +1824,7 @@ by default):
   do not know the optics.
 - **Max blur radius** in pixels and a **quality** (samples) to bound the cost.
 - Later: **bokeh shape** (blades, round) and the bright discs, which are in
-  section 23 (after stage 20).
+  section 23 (stage 14.6).
 
 How: a circle of confusion per pixel from the depth and these settings
 (the formula of a thin lens), then a gather blur in half resolution, the near
@@ -1965,5 +1834,5 @@ thing behind it; then a composite. It is a node (`zenith.depth_of_field`) with
 the camera settings as its input, after the opaque and transparent passes and
 before bloom and the tone mapping. It needs the depth and the color (it works
 with the buffers that exist today, so it does not wait for the thin G-buffer of
-stage 18). The editor draws a "focus plane" in the Viewport when the camera
-is selected. Check: see stage 14a.
+stage 13). The editor draws a "focus plane" in the Viewport when the camera
+is selected. Check: see stage 15.

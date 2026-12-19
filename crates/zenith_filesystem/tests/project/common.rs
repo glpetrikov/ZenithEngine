@@ -39,8 +39,8 @@ pub fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
 /// Sorted names of the entries of a folder on disk.
 pub fn names(dir: &Path) -> Vec<String> {
 	let mut names: Vec<String> = std::fs::read_dir(dir)
-		.map(|rd| rd.flatten().filter_map(|e| e.file_name().into_string().ok()).collect())
-		.unwrap_or_default();
+		.ok()
+		.map_or_default(|rd| rd.flatten().filter_map(|e| e.file_name().into_string().ok()).collect());
 	names.sort();
 	names
 }

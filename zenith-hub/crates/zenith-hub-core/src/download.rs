@@ -1,4 +1,5 @@
 use std::{
+	fmt::Write as _,
 	path::{Path, PathBuf},
 	time::{Duration, Instant},
 };
@@ -36,6 +37,10 @@ pub enum InstallStage {
 }
 
 /// Downloads, verifies and extracts `version` into versions/<version>/.
+///
+/// # Errors
+/// The manifest or the archive cannot be fetched, the checksum does not match,
+/// or the files cannot be written.
 pub async fn install<F>(manifest_url: &str, version: &str, mut on_progress: F) -> Result<()>
 where
 	F: FnMut(InstallProgress) + Send,
@@ -116,7 +121,10 @@ where
 		file.flush().await?;
 		report(InstallStage::Downloading, downloaded, total);
 
-		let digest: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+		let digest = hasher.finalize().iter().fold(String::new(), |mut hex, byte| {
+			let _ = write!(hex, "{byte:02x}");
+			hex
+		});
 		Ok::<_, HubError>((digest, downloaded))
 	}
 	.await;

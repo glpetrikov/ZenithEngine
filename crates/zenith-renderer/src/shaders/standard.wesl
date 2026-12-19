@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/standard 1
+// zenith-shader: Zenith/standard 2
 // The standard material, as drawn by `zenith.opaque` and `zenith.transparent`.
 //
 // Group 0: what the pass was given (camera, lights, scene, environment,
@@ -101,7 +101,7 @@ fn shadow_factor(world: vec3<f32>, normal: vec3<f32>, to_light: vec3<f32>) -> f3
 	let light_clip = scene.shadow_matrix * vec4<f32>(world + offset, 1.0);
 	let ndc = light_clip.xyz / light_clip.w;
 	let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-	if (ndc.z > 1.0 || uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+	if (ndc.z < 0.0 || uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
 		return 1.0;
 	}
 	var lit = 0.0;
