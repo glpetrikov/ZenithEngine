@@ -13,6 +13,10 @@ impl<T> History<T> {
 		}
 	}
 
+	pub fn len(&self) -> usize {
+		self.items.len()
+	}
+
 	/// Push a new entry, dropping the oldest one when full.
 	pub fn push(&mut self, item: T) {
 		if self.items.len() == self.cap {

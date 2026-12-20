@@ -25,6 +25,7 @@ ws://127.0.0.1:5555
     "command": "play",
     "payload": {}
 }
+
 ## Tools
 
 All paths are relative to the project root. Paths outside the project are rejected.
@@ -91,6 +92,41 @@ Every tool returns the result of the operation, not just "sent".
 | `get_frame_stats` | - | Returns FPS and frame time. |
 | `get_memory_stats` | - | Returns memory usage. |
 
+### Scripting
+
+| Tool | Arguments | Description |
+| --- | --- | --- |
+| `eval_script` | `source: string`, `context: "editor" \| "play"` | Runs a script snippet in the editor or the running game. Returns its result and output. |
+| `call_function` | `path: string`, `function: string`, `args?: any[]` | Calls an exported script function and returns its result. |
+| `run_tests` | `filter?: string` | Runs project tests. Returns passed, failed and their messages. |
+
+### Play input
+
+| Tool | Arguments | Description |
+| --- | --- | --- |
+| `send_key` | `key: string`, `action: "press" \| "release" \| "tap"` | Sends a key event to the running game. |
+| `send_mouse` | `position?: [x, y]`, `button?: string`, `action?: "move" \| "press" \| "release" \| "click"` | Sends a mouse event in viewport coordinates. |
+| `trigger_action` | `action: string`, `value?: number \| [x, y]` | Fires an Input Action directly, without a device. |
+| `wait_frames` | `frames: number` | Advances the game by N frames and returns. |
+
+`list_components` also works in Play mode and returns live values.
+
+### Physics and space
+
+| Tool | Arguments | Description |
+| --- | --- | --- |
+| `raycast` | `origin`, `direction`, `max_distance?` | Returns the hit entity, point, normal and distance, or `null`. |
+| `get_bounds` | `entity: EntityId`, `space?: "local" \| "world"` | Returns the entity's bounding box, children included. |
+| `overlap_point` | `point`, `radius?` | Returns the entities at or near a point. |
+
+### Build
+
+| Tool | Arguments | Description |
+| --- | --- | --- |
+| `build_project` | `target?: string`, `profile?: "debug" \| "release"` | Builds the game and returns the output path or the errors. |
+| `start_instance` | `role: "host" \| "client"`, `address?: string` | Starts another game instance for network tests. Returns its id. |
+| `stop_instance` | `instance: string` | Stops that instance. |
+
 ### Editor
 
 | Tool | Arguments | Description |
@@ -100,7 +136,6 @@ Every tool returns the result of the operation, not just "sent".
 | `get_selection` | - | Returns the selected entities. |
 | `set_selection` | `entities: EntityId[]` | Selects the given entities. |
 | `focus_entity` | `entity_id: EntityId` | Moves the viewport camera to the entity. |
-| `take_screenshot` | `target: "editor" \| "viewport"` | Returns a screenshot of the editor or the viewport. |
 | `execute_batch` | `operations: object[]` | Runs several tool calls in order as one undo step. |
 
 ### Assets and scripts
@@ -108,9 +143,31 @@ Every tool returns the result of the operation, not just "sent".
 | Tool | Arguments | Description |
 | --- | --- | --- |
 | `list_assets` | `name?: string`, `type?: string` | Lists project assets, with optional search. |
+| `get_asset` | `path: string` | Returns an asset's type, import settings and data. |
+| `import_asset` | `source: string`, `path: string`, `settings?: object` | Imports glTF, FBX or a texture with settings (scale, colliders, sRGB). |
+| `create_asset` | `path: string`, `type: string`, `values?: object` | Creates a data asset, such as a recipe, item or wave. |
+| `modify_asset` | `path: string`, `values: object` | Changes only the listed fields of an asset. |
+| `create_material` | `path: string`, `values?: object` | Creates a PBR material. |
+| `create_prefab` | `entity: EntityId`, `path: string` | Saves an entity with its children as a prefab. |
+| `instantiate_prefab` | `path: string`, `parent?: EntityId` | Places a prefab in the world and returns its id. |
 | `delete_asset` | `path: string` | Deletes an asset inside the project. |
 | `create_script` | `path: string` | Creates a script from the template. |
 | `delete_script` | `path: string` | Deletes a script inside the project. |
+
+### Asset references
+
+Any field that points to another asset takes `{ "$asset": "<uuid or path>" }`.
+Tools return references in the same form.
+Render graphs are assets: edit post-processing with `get_asset` and `modify_asset`.
+
+### Additions
+
+| Tool | Arguments | Description |
+| --- | --- | --- |
+| `create_shader` | `path: string`, `source: string` | Creates a WESL shader and returns compile errors. |
+| `take_screenshot` | `target: "editor" \| "viewport" \| "camera"`, `camera?: EntityId`, `region?: [x, y, w, h]` | Returns a screenshot, optionally from a given camera or region. |
+| `get_project_settings` | `section?: string` | Returns project settings: layers, physics, input, build worlds. |
+| `modify_project_settings` | `section: string`, `values: object` | Changes only the listed settings. |
 
 ### Docs
 
