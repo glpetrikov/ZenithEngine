@@ -22,7 +22,8 @@
     { "id": 13, "pass": "zenith.sprites", "params": { "depth_test": true }, "editor": { "pos": [1100, 120] } },
     { "id": 14, "pass": "editor.grid", "params": { "extent": 60 }, "editor": { "pos": [1400, 120] } },
     { "id": 15, "pass": "editor.gizmos", "editor": { "pos": [1700, 120] } },
-    { "id": 16, "pass": "editor.outline", "editor": { "pos": [2000, 120] } }
+    { "id": 16, "pass": "editor.outline", "editor": { "pos": [2000, 120] } },
+    { "id": 23, "pass": "zenith.pick", "editor": { "pos": [2300, 300] } }
   ],
   "links": [
     { "from": [2, "meshes"], "to": [21, "meshes"] },
@@ -53,7 +54,10 @@
     { "from": [15, "depth"], "to": [16, "depth"] },
     { "from": [16, "color"], "to": [20, "color"] },
     { "from": [16, "depth"], "to": [20, "depth"] },
-    { "from": [20, "resolved_color"], "to": [4, "hdr"] },
+    { "from": [19, "entity_id"], "to": [20, "entity_id"] },
+    { "from": [20, "resolved_entity_id"], "to": [23, "entity_id"] },
+    { "from": [20, "resolved_color"], "to": [23, "color"] },
+    { "from": [23, "color"], "to": [4, "hdr"] },
     { "from": [4, "color"], "to": [5, "color"] }
   ]
 }

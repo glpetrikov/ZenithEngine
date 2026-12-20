@@ -37,6 +37,9 @@ final grade) is part of the plan.
   `entity_id` (the first sample of each, not a mean; `entity_id` is `Rg16Uint`).
   `RenderStats` says how many models a view has, how many are in view, how many
   the GPU drew, and how many casters the shadow map has.
+- **Picking.** `pick::PickRequest` and `pick::PickResult` resources and the node
+  `zenith.pick` (in the editor graph, after `resolve`): the entity under a pixel of
+  a view, read from `entity_id` without waiting for the GPU.
 - **Frame context.** The camera, the lights and the environment are not wired
   between passes. Their input nodes are frame providers: every pass reads them
   by the name of the slot, a graph without them gets them with the default

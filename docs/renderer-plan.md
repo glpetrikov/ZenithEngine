@@ -1165,6 +1165,8 @@ What it needs from the graph:
 
 *Done in stage 13: `zenith.depth_prepass` writes `depth` and the lazy `normal`, `velocity` and `entity_id`; with MSAA they stay multisampled. `zenith.resolve` resolves them to one sample when they are linked, taking the first sample (never a mean); `entity_id` is `Rg16Uint`, as a 32-bit format does not multisample.*
 
+*Picking (done): `zenith_renderer::pick` has `PickRequest(Option<PickQuery { host, pixel }>)` and `PickResult(Option<Option<Entity>>)`, and the node `zenith.pick` of the editor graph reads `resolved_entity_id`: it copies the one texel under the pixel into a small buffer and maps it without waiting for the GPU (the answer comes a few frames later; `None` until then, `Some(None)` for nothing). With no request it copies nothing. The pixel is in the pixels of the target of the view; a view that is a part of the target, or drawn at another scale, is accounted for.*
+
 Forward+ has no fat G-buffer for lighting. What the effects need (ambient
 occlusion, reflections, decals, motion blur, picking, outlines) comes from a
 **thin G-buffer** that the depth pre-pass writes as extra color targets, so

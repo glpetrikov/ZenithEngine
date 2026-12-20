@@ -20,6 +20,7 @@ pub mod depth;
 pub mod extract;
 pub mod graph;
 pub mod passes;
+pub mod pick;
 pub mod prepare;
 pub mod render;
 pub mod renderer;
@@ -97,6 +98,8 @@ pub fn add_systems(schedule: &mut Schedule) {
 			extract::extract_lights,
 		)
 			.in_set(RenderSet::Extract),
+		pick::collect.in_set(RenderSet::Extract),
+		pick::finish.in_set(RenderSet::Cleanup),
 		apply_settings.in_set(RenderSet::Prepare),
 		(
 			prepare::assets::load_shaders.run_if(resource_exists::<GpuCache>),
@@ -143,6 +146,9 @@ fn init_frame_resources(world: &mut World) {
 	world.init_resource::<prepare::PreparedViews>();
 	world.init_resource::<prepare::DrawLists>();
 	world.init_resource::<stats::RenderStats>();
+	world.init_resource::<pick::PickRequest>();
+	world.init_resource::<pick::PickResult>();
+	world.init_resource::<pick::PickInbox>();
 	world.init_resource::<prepare::SpriteLists>();
 	world.init_resource::<prepare::ReloadShaders>();
 	world.init_resource::<passes::editor::GizmoLines>();
