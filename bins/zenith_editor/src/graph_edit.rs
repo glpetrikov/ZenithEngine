@@ -74,6 +74,7 @@ pub fn kind_name(kind: &SlotKind) -> String {
 	match kind {
 		SlotKind::Color => "Color".to_string(),
 		SlotKind::Depth => "Depth".to_string(),
+		SlotKind::Buffer => "Buffer".to_string(),
 		SlotKind::Data(name) => format!("Data ({name})"),
 	}
 }
@@ -83,6 +84,7 @@ pub const fn kind_color(kind: &SlotKind) -> [f32; 4] {
 	match kind {
 		SlotKind::Color => [0.35, 0.65, 0.95, 1.0],
 		SlotKind::Depth => [0.75, 0.75, 0.75, 1.0],
+		SlotKind::Buffer => [0.55, 0.85, 0.5, 1.0],
 		SlotKind::Data(_) => [0.95, 0.75, 0.3, 1.0],
 	}
 }
@@ -93,6 +95,7 @@ pub const fn category_color(category: PassCategory) -> [f32; 4] {
 		PassCategory::Input => [0.25, 0.5, 0.3, 1.0],
 		PassCategory::Geometry => [0.3, 0.4, 0.7, 1.0],
 		PassCategory::Lighting => [0.75, 0.6, 0.25, 1.0],
+		PassCategory::Compute => [0.6, 0.5, 0.3, 1.0],
 		PassCategory::Post => [0.25, 0.6, 0.65, 1.0],
 		PassCategory::Output => [0.65, 0.3, 0.3, 1.0],
 		PassCategory::Debug => [0.5, 0.35, 0.65, 1.0],

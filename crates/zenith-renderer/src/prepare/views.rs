@@ -35,12 +35,18 @@ pub struct CameraUniform {
 	pub inv_view_proj: [[f32; 4]; 4],
 	/// The size of the viewport in pixels, then near and far.
 	pub viewport: [f32; 4],
+	/// The matrix of the last frame of this view: world (relative to the camera
+	/// of the last frame) to clip space. The same as `view_proj` for a view
+	/// that is new.
+	pub prev_view_proj: [[f32; 4]; 4],
 }
 
 /// A view of the frame, ready.
 pub struct PreparedView {
 	pub key: ViewKey,
 	pub position: DVec3,
+	/// Where the camera was the frame before.
+	pub prev_position: DVec3,
 	pub rotation: Quat,
 	/// The size of the viewport in pixels.
 	pub size: (u32, u32),
@@ -77,7 +83,7 @@ pub fn target_size(target: ViewTarget, renderer: &Renderer, targets: Option<&Ren
 }
 
 /// The uniform of `view` for a viewport of `size` pixels.
-pub fn camera_uniform(view: &ExtractedView, size: (u32, u32)) -> CameraUniform {
+pub fn camera_uniform(view: &ExtractedView, size: (u32, u32), prev_view_proj: Option<Mat4>) -> CameraUniform {
 	let view_matrix = Mat4::from_quat(view.rotation.inverse());
 	let proj = view.projection.reversed_matrix(size);
 	let view_proj = proj * view_matrix;
@@ -86,6 +92,7 @@ pub fn camera_uniform(view: &ExtractedView, size: (u32, u32)) -> CameraUniform {
 		proj: proj.to_cols_array_2d(),
 		view_proj: view_proj.to_cols_array_2d(),
 		inv_view_proj: view_proj.inverse().to_cols_array_2d(),
+		prev_view_proj: prev_view_proj.unwrap_or(view_proj).to_cols_array_2d(),
 		viewport: [
 			size.0 as f32,
 			size.1 as f32,
@@ -110,9 +117,13 @@ pub fn prepare_views(
 			continue;
 		};
 		let [_, _, width, height] = viewport_pixels(target_size, view.viewport);
-		let uniform = camera_uniform(view, (width, height));
 		let key = view.key();
-		let buffer = old.remove(&key).map_or_else(
+		let last = old.remove(&key);
+		let (prev_position, prev_view_proj) = last.as_ref().map_or((view.position, None), |last| {
+			(last.position, Some(Mat4::from_cols_array_2d(&last.uniform.view_proj)))
+		});
+		let uniform = camera_uniform(view, (width, height), prev_view_proj);
+		let buffer = last.map_or_else(
 			|| {
 				renderer.device().create_buffer(&wgpu::BufferDescriptor {
 					label: Some("Zenith Camera"),
@@ -129,6 +140,7 @@ pub fn prepare_views(
 			PreparedView {
 				key,
 				position: view.position,
+				prev_position,
 				rotation: view.rotation,
 				size: (width, height),
 				uniform,

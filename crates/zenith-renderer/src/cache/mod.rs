@@ -26,7 +26,9 @@ use bevy_ecs::resource::Resource;
 pub use fallback::Fallbacks;
 pub use materials::{GpuMaterial, MATERIAL_GROUP, MaterialUniform};
 pub use meshes::{GpuMesh, GpuSubMesh};
-pub use pipelines::{LayoutId, PipelineId, PipelineKey, Pipelines, SamplerKey, ShaderId};
+pub use pipelines::{
+	ComputeKey, ComputePipelineId, LayoutId, PipelineId, PipelineKey, Pipelines, SamplerKey, ShaderId,
+};
 pub use textures::GpuTexture;
 use web_time::{Duration, Instant};
 use zenith_error::ZResult;
@@ -543,6 +545,15 @@ impl GpuCache {
 	/// See [`Pipelines::pipeline`].
 	pub fn pipeline(&mut self, key: &PipelineKey) -> PipelineId {
 		self.pipelines.pipeline(key)
+	}
+
+	/// See [`Pipelines::compute_pipeline`].
+	pub fn compute_pipeline(&mut self, key: &ComputeKey) -> ComputePipelineId {
+		self.pipelines.compute_pipeline(key)
+	}
+
+	pub fn get_compute_pipeline(&self, id: ComputePipelineId) -> Option<&wgpu::ComputePipeline> {
+		self.pipelines.get_compute_pipeline(id)
 	}
 
 	pub fn get_pipeline(&self, id: PipelineId) -> Option<&wgpu::RenderPipeline> {

@@ -200,6 +200,33 @@ impl Default for PointLight {
 	}
 }
 
+/// A light that shines in a cone along the -Z of its entity, from its place.
+#[derive(Component, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct SpotLight {
+	pub color: [f32; 3],
+	pub intensity: f32,
+	/// Nothing farther than this is lit.
+	pub range: f32,
+	/// Half the angle of the cone inside which the light is full, in radians.
+	pub inner_angle: f32,
+	/// Half the angle of the cone, in radians: outside it there is no light,
+	/// and between the two it fades.
+	pub outer_angle: f32,
+}
+
+impl Default for SpotLight {
+	fn default() -> Self {
+		Self {
+			color: [1.0; 3],
+			intensity: 30.0,
+			range: 20.0,
+			inner_angle: 20.0_f32.to_radians(),
+			outer_angle: 30.0_f32.to_radians(),
+		}
+	}
+}
+
 /// The sky of a camera: seen behind the scene and mirrored in it. Goes on the
 /// entity of the camera.
 #[derive(Component, Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -218,6 +245,7 @@ pub fn register_components(registry: &mut ComponentRegistry) {
 	registry.register::<Camera>("zenith_engine.camera", version.clone());
 	registry.register::<DirectionalLight>("zenith_engine.directional_light", version.clone());
 	registry.register::<PointLight>("zenith_engine.point_light", version.clone());
+	registry.register::<SpotLight>("zenith_engine.spot_light", version.clone());
 	registry.register::<Environment>("zenith_engine.environment", version);
 }
 

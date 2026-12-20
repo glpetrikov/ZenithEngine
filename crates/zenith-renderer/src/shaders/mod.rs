@@ -24,6 +24,18 @@ pub const SKY: &str = "Zenith/sky";
 pub const SPRITE: &str = "Zenith/sprite";
 /// Lines (the grid, the gizmos and the outline of the editor).
 pub const LINES: &str = "Zenith/lines";
+/// The sorting of the lights into a grid (a compute shader).
+pub const LIGHT_CULL: &str = "Zenith/light_cull";
+/// The depth pre-pass and the thin G-buffer.
+pub const DEPTH_PREPASS: &str = "Zenith/depth_prepass";
+/// One depth per pixel from a multisampled depth texture.
+pub const DEPTH_RESOLVE: &str = "Zenith/depth_resolve";
+/// Occlusion culling of instances against the depth of the last frame.
+pub const OCCLUSION_CULL: &str = "Zenith/occlusion_cull";
+/// A level of the pyramid of the depth.
+pub const HIZ_BUILD: &str = "Zenith/hiz_build";
+/// One sample a pixel from the multisampled normal, velocity and entity id.
+pub const GBUFFER_RESOLVE: &str = "Zenith/gbuffer_resolve";
 /// The structs the shaders of the passes share.
 pub const COMMON: &str = "Zenith/common";
 /// One mip level of a texture from the one above it. Inside the cache: it is
@@ -35,7 +47,7 @@ pub const MIPMAP_SOURCE: &str = include_str!("mipmap.wesl");
 pub const MAGENTA: &str = "Zenith/magenta";
 
 /// The engine's copies, by name.
-pub const ENGINE: [(&str, &str); 8] = [
+pub const ENGINE: [(&str, &str); 14] = [
 	(COMMON, include_str!("common.wesl")),
 	(STANDARD, include_str!("standard.wesl")),
 	(TONEMAP, include_str!("tonemap.wesl")),
@@ -43,6 +55,12 @@ pub const ENGINE: [(&str, &str); 8] = [
 	(SKY, include_str!("sky.wesl")),
 	(SPRITE, include_str!("sprite.wesl")),
 	(LINES, include_str!("lines.wesl")),
+	(LIGHT_CULL, include_str!("light_cull.wesl")),
+	(DEPTH_PREPASS, include_str!("depth_prepass.wesl")),
+	(DEPTH_RESOLVE, include_str!("depth_resolve.wesl")),
+	(OCCLUSION_CULL, include_str!("occlusion_cull.wesl")),
+	(HIZ_BUILD, include_str!("hiz_build.wesl")),
+	(GBUFFER_RESOLVE, include_str!("gbuffer_resolve.wesl")),
 	(MAGENTA, include_str!("magenta.wesl")),
 ];
 

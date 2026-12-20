@@ -570,6 +570,7 @@ fn add_menu(ui: &Ui, graph: &GraphEditor, passes: &PassRegistry, edits: &mut Vec
 		(PassCategory::Input, "Input"),
 		(PassCategory::Geometry, "Geometry"),
 		(PassCategory::Lighting, "Lighting"),
+		(PassCategory::Compute, "Compute"),
 		(PassCategory::Post, "Post"),
 		(PassCategory::Output, "Output"),
 		(PassCategory::Debug, "Debug"),

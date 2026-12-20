@@ -27,6 +27,9 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const PLAIN: TextureDesc = TextureDesc {
 	format: FormatRule::Fixed(FORMAT),
 	size: SizeRule::View { scale: 1.0 },
+	history: false,
+	msaa: false,
+	lazy: false,
 };
 
 fn failed(what: &str) -> ZenithError {

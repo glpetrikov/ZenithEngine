@@ -11,7 +11,7 @@ use bevy_ecs::resource::Resource;
 use serde::{Deserialize, Serialize};
 
 /// How the renderer opens the GPU and shows its frames.
-#[derive(Resource, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Resource, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct RenderSettings {
 	/// The fast GPU or the one that spends less. At the next start.
@@ -34,6 +34,24 @@ pub struct RenderSettings {
 	/// How many frames may wait to be shown: more is smoother, fewer answers
 	/// the player sooner. At once.
 	pub max_frame_latency: u32,
+	/// Samples per pixel of the scene textures (the color and the depth the
+	/// forward passes draw into): 1 is off, 4 is the one every GPU has. Any
+	/// other value is moved to one of these. At once.
+	pub msaa: u32,
+	/// The size of the scene textures as a percent of the view: 100 is the
+	/// view itself, more is supersampling, less is cheaper and softer (50 to
+	/// 200). The last pass scales it to the target. At once.
+	pub render_scale: u32,
+	/// Models farther than this many meters from the camera are not drawn to
+	/// it (they still cast shadows). 0: no limit. At once.
+	pub cull_distance: f32,
+	/// Models that cover less than this share of the height of the view are not
+	/// drawn to the camera (a pixel is 1 / height). 0: draw everything. At
+	/// once.
+	pub cull_min_size: f32,
+	/// Test the models against the depth of the last frame and leave out the
+	/// ones hidden behind others (see `zenith.occlusion_cull`). At once.
+	pub occlusion_culling: bool,
 }
 
 impl Default for RenderSettings {
@@ -47,11 +65,36 @@ impl Default for RenderSettings {
 			present_mode: PresentMode::AutoVsync,
 			alpha_mode: AlphaMode::Opaque,
 			max_frame_latency: 2,
+			msaa: 1,
+			render_scale: 100,
+			cull_distance: 0.0,
+			cull_min_size: 0.0,
+			occlusion_culling: true,
 		}
 	}
 }
 
 impl RenderSettings {
+	/// The sample count the scene textures are made with: 1 or 4.
+	pub const fn samples(&self) -> u32 {
+		if self.msaa > 1 { 4 } else { 1 }
+	}
+
+	/// The size of a scene texture for a view of `size`, scaled by
+	/// [`render_scale`](Self::render_scale); at least 1 a side.
+	#[allow(
+		clippy::cast_possible_truncation,
+		clippy::cast_sign_loss,
+		clippy::cast_precision_loss
+	)] // sizes are small
+	pub fn scene_size(&self, (width, height): (u32, u32)) -> (u32, u32) {
+		let scale = self.render_scale.clamp(50, 200) as f32 / 100.0;
+		(
+			((width as f32 * scale).round() as u32).max(1),
+			((height as f32 * scale).round() as u32).max(1),
+		)
+	}
+
 	/// Do `self` and `other` open the GPU the same way? If not, a change from
 	/// one to the other waits for the next start.
 	pub fn same_device(&self, other: &Self) -> bool {

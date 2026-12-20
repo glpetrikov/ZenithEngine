@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/common 1
+// zenith-shader: Zenith/common 3
 // The structs the passes that draw meshes agree on with the shaders: the
 // camera, the lights and the scene (group 0) and the material (group 1). Their
 // Rust twins are `CameraUniform`, `LightsUniform`, `SceneUniform` and
@@ -11,6 +11,8 @@ struct Camera {
 	inv_view_proj: mat4x4<f32>,
 	// The size of the viewport in pixels, then near and far.
 	viewport: vec4<f32>,
+	// The matrix of the last frame (relative to where the camera was).
+	prev_view_proj: mat4x4<f32>,
 }
 
 struct DirectionalLight {
@@ -20,20 +22,32 @@ struct DirectionalLight {
 	color: vec4<f32>,
 }
 
-struct PointLight {
-	// w is the range.
+// A point or a spot light, in the storage buffer.
+struct GpuLight {
+	// Relative to the camera; w is the range.
 	position: vec4<f32>,
+	// Color times intensity; w is 0 for a point light, 1 for a spot light.
 	color: vec4<f32>,
+	// The way a spot light shines; w is the cosine of its outer angle.
+	direction: vec4<f32>,
+	// x: the cosine of the inner angle of a spot light.
+	params: vec4<f32>,
 }
 
 struct Lights {
 	// rgb: the ambient light that does not come from the environment.
 	ambient: vec4<f32>,
-	// x: directional lights, y: point lights.
+	// x: directional lights, y: point and spot lights (the storage buffer).
 	counts: vec4<u32>,
 	directional: array<DirectionalLight, 4>,
-	point: array<PointLight, 16>,
 }
+
+// The grid the lights are sorted into (twins of `prepare/cluster.rs`).
+const GRID_X: u32 = 16u;
+const GRID_Y: u32 = 9u;
+const GRID_Z: u32 = 24u;
+const MAX_PER_CLUSTER: u32 = 128u;
+const CELL_SIZE: u32 = 129u;
 
 struct Scene {
 	shadow_matrix: mat4x4<f32>,
@@ -42,6 +56,11 @@ struct Scene {
 	params: vec4<f32>,
 	// x: the bias, y: the size of a texel of the shadow map in 0..1.
 	shadow: vec4<f32>,
+	// x: near, y: slices per unit of ln(distance), z: 1 if the grid of lights
+	// is there (else every light is looked at).
+	cluster: vec4<f32>,
+	// x, y: the size of the texture drawn into, in pixels.
+	render: vec4<f32>,
 }
 
 struct Material {

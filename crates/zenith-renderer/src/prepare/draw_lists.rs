@@ -6,9 +6,10 @@
 //! names its range in it: a buffer written once is no trap, as it is for the
 //! uniform buffers of the views.
 
-use std::{collections::HashMap, ops::Range};
+use std::{collections::HashMap, ops::Range, sync::Arc};
 
 use bevy_ecs::{
+	entity::Entity,
 	resource::Resource,
 	system::{Res, ResMut},
 };
@@ -20,8 +21,13 @@ use crate::{
 	cache::GpuCache,
 	extract::{ExtractedMesh, ExtractedMeshes, ExtractedViews},
 	graph::ViewKey,
-	prepare::views::{PreparedView, PreparedViews},
+	prepare::{
+		culling::{Frustum, transformed_box},
+		views::{PreparedView, PreparedViews},
+	},
 	renderer::Renderer,
+	settings::RenderSettings,
+	stats::RenderStats,
 };
 
 /// What differs between the instances of a mesh: where it stands, relative to
@@ -32,13 +38,19 @@ pub struct InstanceData {
 	/// Model space to world space, relative to the camera.
 	pub model: [[f32; 4]; 4],
 	/// Normals to world space: the three columns of a 3x3 matrix, each padded
-	/// to a `vec4`.
+	/// to a `vec4`. The padding of the first column carries the number of the
+	/// entity plus 1 (0: none) as a float, for the picking buffer: exact up to
+	/// 16 million entities.
 	pub normal: [[f32; 4]; 3],
+	/// The model matrix of the last frame, relative to where the camera was
+	/// then (the same as `model` for a model that is new).
+	pub prev_model: [[f32; 4]; 4],
 }
 
 impl InstanceData {
 	/// How the vertex shader reads an instance (slot 1, after the mesh):
-	/// `@location(5..=8)` the model matrix, `9..=11` the normal matrix.
+	/// `@location(5..=8)` the model matrix, `9..=11` the normal matrix,
+	/// `12..=15` the matrix of the last frame (the locations stop at 15).
 	pub const LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
 		array_stride: size_of::<Self>() as wgpu::BufferAddress,
 		step_mode: wgpu::VertexStepMode::Instance,
@@ -50,12 +62,21 @@ impl InstanceData {
 			9 => Float32x4,
 			10 => Float32x4,
 			11 => Float32x4,
+			12 => Float32x4,
+			13 => Float32x4,
+			14 => Float32x4,
+			15 => Float32x4,
 		],
 	};
 
-	pub fn of(mesh: &ExtractedMesh, camera: DVec3) -> Self {
-		let model =
-			Mat4::from_scale_rotation_translation(mesh.scale, mesh.rotation, (mesh.position - camera).as_vec3());
+	/// Model space to world space, relative to the camera.
+	pub fn model_matrix(mesh: &ExtractedMesh, camera: DVec3) -> Mat4 {
+		Mat4::from_scale_rotation_translation(mesh.scale, mesh.rotation, (mesh.position - camera).as_vec3())
+	}
+
+	/// `prev`: the model matrix the frame before (relative to the camera then).
+	pub fn of(mesh: &ExtractedMesh, camera: DVec3, prev: Option<Mat4>) -> Self {
+		let model = Self::model_matrix(mesh, camera);
 		let linear = Mat3::from_mat4(model);
 		// A scale of zero has no inverse: the mesh is a flat thing anyway.
 		let normal = if linear.determinant().abs() > f32::EPSILON {
@@ -64,9 +85,17 @@ impl InstanceData {
 			Mat3::IDENTITY
 		};
 		let column = |column: Vec3| Vec4::from((column, 0.0)).to_array();
+		// Exact for the first 2^24 numbers.
+		#[allow(clippy::cast_precision_loss)]
+		let id = (mesh.entity.index_u32() + 1) as f32;
 		Self {
 			model: model.to_cols_array_2d(),
-			normal: [column(normal.x_axis), column(normal.y_axis), column(normal.z_axis)],
+			normal: [
+				Vec4::from((normal.x_axis, id)).to_array(),
+				column(normal.y_axis),
+				column(normal.z_axis),
+			],
+			prev_model: prev.unwrap_or(model).to_cols_array_2d(),
 		}
 	}
 }
@@ -94,18 +123,32 @@ impl MeshList {
 }
 
 /// What one view draws.
+///
+/// `opaque` and `transparent` hold every model; the
+/// `seen_` lists only the ones the camera of the view can see. The shadow
+/// pass needs the whole list (a caster out of sight still shades what is in
+/// sight), the passes that draw to the camera can take the `seen_` one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ViewDrawLists {
 	pub opaque: MeshList,
 	pub transparent: MeshList,
+	pub seen_opaque: MeshList,
+	pub seen_transparent: MeshList,
 }
 
 /// The draw lists of the frame, by view, and the buffer of the instances.
 #[derive(Resource, Default)]
 pub struct DrawLists {
 	views: HashMap<ViewKey, ViewDrawLists>,
+	/// The model matrix of every model drawn the frame before, by view (each
+	/// relative to the camera of that frame).
+	models: HashMap<ViewKey, HashMap<Entity, Mat4>>,
 	instances: Option<wgpu::Buffer>,
 	capacity: u64,
+	spheres: Option<wgpu::Buffer>,
+	sphere_capacity: u64,
+	/// The same spheres on the processor (the shadow pass culls with them).
+	sphere_data: Arc<Vec<[f32; 4]>>,
 }
 
 impl DrawLists {
@@ -117,6 +160,46 @@ impl DrawLists {
 	pub const fn instance_buffer(&self) -> Option<&wgpu::Buffer> {
 		self.instances.as_ref()
 	}
+
+	/// For each instance of [`instance_buffer`](Self::instance_buffer), in the
+	/// same order: the sphere around it (a `vec4`: the center relative to the
+	/// camera, the radius; a radius below 0 means no bounds).
+	pub const fn sphere_buffer(&self) -> Option<&wgpu::Buffer> {
+		self.spheres.as_ref()
+	}
+
+	/// The spheres of [`sphere_buffer`](Self::sphere_buffer), on the processor.
+	pub fn sphere_data(&self) -> Arc<Vec<[f32; 4]>> {
+		Arc::clone(&self.sphere_data)
+	}
+}
+
+/// How far and how small a model may be to be given to the camera.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Limits {
+	/// Meters from the camera; 0: no limit.
+	pub distance: f32,
+	/// The share of the height of the view; 0: no limit.
+	pub min_size: f32,
+}
+
+impl Limits {
+	pub const fn of(settings: &RenderSettings) -> Self {
+		Self {
+			distance: settings.cull_distance,
+			min_size: settings.cull_min_size,
+		}
+	}
+}
+
+/// What `build` fills in for all the views of a frame.
+struct Gathered<'a> {
+	instances: &'a mut Vec<InstanceData>,
+	/// For each instance: the sphere around it (the center relative to the
+	/// camera, the radius; a radius below 0: no bounds yet, never culled).
+	spheres: &'a mut Vec<[f32; 4]>,
+	before: Option<&'a HashMap<Entity, Mat4>>,
+	now: &'a mut HashMap<Entity, Mat4>,
 }
 
 /// Sorts and batches the meshes of every prepared view.
@@ -127,42 +210,101 @@ pub fn prepare_draw_lists(
 	prepared: Res<PreparedViews>,
 	cache: Res<GpuCache>,
 	renderer: Res<Renderer>,
+	settings: Option<Res<RenderSettings>>,
+	stats: Option<Res<RenderStats>>,
 	mut lists: ResMut<DrawLists>,
 ) {
 	lists.views.clear();
+	lists.sphere_data = Arc::default();
+	let limits = settings.as_deref().map_or_else(Limits::default, Limits::of);
+	let mut last = std::mem::take(&mut lists.models);
 	let mut instances = Vec::new();
+	let mut spheres = Vec::new();
 	for view in &views.0 {
 		let Some(prepared) = prepared.get(view.key()) else {
 			continue;
 		};
-		let view_lists = build(&meshes.0, prepared, &cache, &mut instances);
+		let before = last.remove(&prepared.key);
+		let mut now = HashMap::new();
+		let view_lists = build(
+			&meshes.0,
+			prepared,
+			&cache,
+			limits,
+			&mut Gathered {
+				instances: &mut instances,
+				spheres: &mut spheres,
+				before: before.as_ref(),
+				now: &mut now,
+			},
+		);
+		if let Some(stats) = &stats {
+			stats.update(prepared.key, |counts| {
+				counts.models = u32::try_from(meshes.0.len()).unwrap_or(u32::MAX);
+				counts.in_view = view_lists.seen_opaque.instance_count() + view_lists.seen_transparent.instance_count();
+			});
+		}
 		lists.views.insert(prepared.key, view_lists);
+		lists.models.insert(prepared.key, now);
 	}
+	if let Some(stats) = &stats {
+		let keys: Vec<ViewKey> = lists.views.keys().copied().collect();
+		stats.retain(|key| keys.contains(key));
+	}
+	let spheres = Arc::new(spheres);
+	lists.sphere_data = Arc::clone(&spheres);
 	if instances.is_empty() {
 		return;
 	}
+	let device = renderer.device();
+	let queue = renderer.queue();
 	let bytes: &[u8] = bytemuck::cast_slice(&instances);
 	let needed = bytes.len() as u64;
 	if lists.instances.is_none() || lists.capacity < needed {
 		lists.capacity = needed.next_power_of_two().max(4096);
-		lists.instances = Some(renderer.device().create_buffer(&wgpu::BufferDescriptor {
+		// A storage buffer too: the occlusion pass reads the instances and
+		// copies the ones that stay.
+		lists.instances = Some(device.create_buffer(&wgpu::BufferDescriptor {
 			label: Some("Zenith Instances"),
 			size: lists.capacity,
-			usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+			usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+			mapped_at_creation: false,
+		}));
+		lists.sphere_capacity = lists.capacity / size_of::<InstanceData>() as u64 * 16;
+		lists.spheres = Some(device.create_buffer(&wgpu::BufferDescriptor {
+			label: Some("Zenith Instance Spheres"),
+			size: lists.sphere_capacity.max(16),
+			usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
 			mapped_at_creation: false,
 		}));
 	}
 	if let Some(buffer) = &lists.instances {
-		renderer.queue().write_buffer(buffer, 0, bytes);
+		queue.write_buffer(buffer, 0, bytes);
+	}
+	if let Some(buffer) = &lists.spheres {
+		queue.write_buffer(buffer, 0, bytemuck::cast_slice(spheres.as_slice()));
 	}
 }
 
-/// The draw lists of one view; its instances are added to `instances`.
+/// What the camera is given: the model touches the frustum and is not too far
+/// or too small.
+struct Seen<'a> {
+	frustum: Frustum,
+	camera: DVec3,
+	cache: &'a GpuCache,
+	limits: Limits,
+	/// The slope of the field of view (the projection's y scale); 0 for an
+	/// orthographic view.
+	proj_y: f32,
+}
+
+/// The draw lists of one view; its instances are added to `gathered`.
 fn build(
 	meshes: &[ExtractedMesh],
 	view: &PreparedView,
 	cache: &GpuCache,
-	instances: &mut Vec<InstanceData>,
+	limits: Limits,
+	gathered: &mut Gathered<'_>,
 ) -> ViewDrawLists {
 	let forward = (view.rotation * Vec3::NEG_Z).as_dvec3();
 	let mut opaque: Vec<&ExtractedMesh> = Vec::new();
@@ -184,19 +326,99 @@ fn build(
 	// Far to near.
 	transparent.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.entity.cmp(&b.1.entity)));
 	let transparent: Vec<&ExtractedMesh> = transparent.into_iter().map(|(_, mesh)| mesh).collect();
-	ViewDrawLists {
-		opaque: batch(&opaque, view.position, instances),
-		transparent: batch(&transparent, view.position, instances),
+	let seen = Seen {
+		frustum: Frustum::from_view_proj(Mat4::from_cols_array_2d(&view.uniform.view_proj)),
+		camera: view.position,
+		cache,
+		limits,
+		// An orthographic matrix has 1 in the corner, a perspective one 0.
+		proj_y: if view.uniform.proj[3][3] == 0.0 {
+			view.uniform.proj[1][1]
+		} else {
+			0.0
+		},
+	};
+	let seen_opaque = seen_of(&opaque, &seen);
+	let seen_transparent = seen_of(&transparent, &seen);
+	let mut lists = ViewDrawLists {
+		opaque: batch(&opaque, &seen, gathered),
+		transparent: batch(&transparent, &seen, gathered),
+		..ViewDrawLists::default()
+	};
+	// Nothing cut: the same instances serve both.
+	lists.seen_opaque = if seen_opaque.len() == opaque.len() {
+		lists.opaque.clone()
+	} else {
+		batch(&seen_opaque, &seen, gathered)
+	};
+	lists.seen_transparent = if seen_transparent.len() == transparent.len() {
+		lists.transparent.clone()
+	} else {
+		batch(&seen_transparent, &seen, gathered)
+	};
+	lists
+}
+
+/// The models of `list` the camera is given.
+fn seen_of<'a>(list: &[&'a ExtractedMesh], seen: &Seen<'_>) -> Vec<&'a ExtractedMesh> {
+	list.iter().copied().filter(|mesh| is_seen(mesh, seen)).collect()
+}
+
+/// Whether a model is given to the camera: it touches the frustum, and is not
+/// beyond the distance or under the size of the settings. A model whose mesh
+/// is not loaded yet has no bounds, and is kept.
+fn is_seen(mesh: &ExtractedMesh, seen: &Seen<'_>) -> bool {
+	let Some(gpu) = seen.cache.mesh(mesh.mesh) else {
+		return true;
+	};
+	let model = InstanceData::model_matrix(mesh, seen.camera);
+	let (center, half) = transformed_box(model, gpu.bounds);
+	// A box that is not a number (a scale of NaN) is drawn: the GPU decides.
+	if !(center.is_finite() && half.is_finite()) {
+		return true;
 	}
+	if !seen.frustum.intersects_box(center, half) {
+		return false;
+	}
+	let radius = half.length();
+	let distance = center.length();
+	if seen.limits.distance > 0.0 && distance - radius > seen.limits.distance {
+		return false;
+	}
+	// The share of the height of the view the sphere covers.
+	if seen.limits.min_size > 0.0 && seen.proj_y > 0.0 && distance > radius {
+		let size = radius * seen.proj_y / distance;
+		if size < seen.limits.min_size {
+			return false;
+		}
+	}
+	true
 }
 
 /// Neighbours with the same material and mesh become one batch.
 #[allow(clippy::cast_possible_truncation)] // a frame has far fewer than 2^32 instances
-fn batch(sorted: &[&ExtractedMesh], camera: DVec3, instances: &mut Vec<InstanceData>) -> MeshList {
+fn batch(sorted: &[&ExtractedMesh], seen: &Seen<'_>, gathered: &mut Gathered<'_>) -> MeshList {
 	let mut list = MeshList::default();
 	for mesh in sorted {
-		let at = instances.len() as u32;
-		instances.push(InstanceData::of(mesh, camera));
+		let at = gathered.instances.len() as u32;
+		let instance = InstanceData::of(
+			mesh,
+			seen.camera,
+			gathered.before.and_then(|before| before.get(&mesh.entity).copied()),
+		);
+		let model = Mat4::from_cols_array_2d(&instance.model);
+		gathered.now.insert(mesh.entity, model);
+		gathered.instances.push(instance);
+		gathered
+			.spheres
+			.push(seen.cache.mesh(mesh.mesh).map_or([0.0, 0.0, 0.0, -1.0], |gpu| {
+				let (center, half) = transformed_box(model, gpu.bounds);
+				if center.is_finite() && half.is_finite() {
+					[center.x, center.y, center.z, half.length()]
+				} else {
+					[0.0, 0.0, 0.0, -1.0]
+				}
+			}));
 		match list.batches.last_mut() {
 			Some(last) if last.material == mesh.material && last.mesh == mesh.mesh => last.instances.end = at + 1,
 			_ => list.batches.push(MeshBatch {
@@ -234,20 +456,21 @@ mod tests {
 		let instance = InstanceData::of(
 			&mesh_at(DVec3::new(far + 2.0, 0.0, 0.0), Vec3::ONE),
 			DVec3::new(far, 0.0, 0.0),
+			None,
 		);
 		assert_eq!(instance.model[3][..3], [2.0, 0.0, 0.0]);
 	}
 
 	#[test]
 	fn a_scaled_instance_has_the_inverse_transpose_for_its_normals() {
-		let instance = InstanceData::of(&mesh_at(DVec3::ZERO, Vec3::new(2.0, 1.0, 1.0)), DVec3::ZERO);
+		let instance = InstanceData::of(&mesh_at(DVec3::ZERO, Vec3::new(2.0, 1.0, 1.0)), DVec3::ZERO, None);
 		assert_eq!(instance.normal[0][0], 0.5);
 		assert_eq!(instance.normal[1][1], 1.0);
 	}
 
 	#[test]
 	fn a_flat_scale_does_not_make_nan() {
-		let instance = InstanceData::of(&mesh_at(DVec3::ZERO, Vec3::new(0.0, 1.0, 1.0)), DVec3::ZERO);
+		let instance = InstanceData::of(&mesh_at(DVec3::ZERO, Vec3::new(0.0, 1.0, 1.0)), DVec3::ZERO, None);
 		assert!(instance.normal.iter().flatten().all(|value| value.is_finite()));
 	}
 }

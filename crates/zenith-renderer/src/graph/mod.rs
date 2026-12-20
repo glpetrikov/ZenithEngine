@@ -8,6 +8,7 @@
 pub mod compile;
 pub mod desc;
 pub mod exec;
+mod history;
 pub mod pass;
 pub mod pool;
 pub mod registry;
@@ -16,8 +17,8 @@ pub use compile::{CompiledGraph, Diagnostic, Severity, compile};
 pub use desc::{GraphDesc, LinkDesc, NodeDesc, NodeId, SlotRef};
 pub use exec::{ExecContext, Frame, InitContext, PrepareContext, ViewInfo, ViewKey, viewport_pixels};
 pub use pass::{
-	Access, FormatRule, InputDesc, OutputDesc, OutputSource, ParamDesc, ParamMap, ParamType, ParamValue, PassAction,
-	PassCategory, PassDesc, PassRegistry, RenderPass, SizeRule, SlotKind, TextureDesc,
+	Access, BufferDesc, BufferSize, FormatRule, InputDesc, OutputDesc, OutputSource, ParamDesc, ParamMap, ParamType,
+	ParamValue, PassAction, PassCategory, PassDesc, PassRegistry, RenderPass, SizeRule, SlotKind, TextureDesc,
 };
-pub use pool::{TextureKey, TexturePool};
+pub use pool::{BufferKey, TextureKey, TexturePool};
 pub use registry::{GraphEntry, GraphId, GraphRegistry};

@@ -24,6 +24,19 @@ final grade) is part of the plan.
   `transparent`, `sprites`, `tonemap` (ACES or Reinhard, with `exposure`),
   `output`, and the editor passes `editor.grid`, `editor.gizmos`,
   `editor.outline`. HDR scene color is `Rgba16Float`.
+- **Clustered forward and culling (stage 13).** Compute passes and buffer
+  slots in the graph; lights in storage buffers (point, spot and directional);
+  `depth_prepass` (with the thin G-buffer `normal`, `velocity`, `entity_id`),
+  `light_cull` (a 16 x 9 x 24 grid), `resolve` (MSAA 4x and the depth); the
+  settings `msaa`, `render_scale`, `cull_distance`, `cull_min_size` and
+  `occlusion_culling`; frustum and distance culling on the CPU, occlusion
+  culling on the GPU from the depth of the last frame (`occlusion_cull`, with
+  indirect draws, also for the models that blend, which keep their order and are
+  never written to the depth); shadow casters are culled against the box of the
+  light, not the camera; `resolve` also resolves `normal`, `velocity` and
+  `entity_id` (the first sample of each, not a mean; `entity_id` is `Rg16Uint`).
+  `RenderStats` says how many models a view has, how many are in view, how many
+  the GPU drew, and how many casters the shadow map has.
 - **Frame context.** The camera, the lights and the environment are not wired
   between passes. Their input nodes are frame providers: every pass reads them
   by the name of the slot, a graph without them gets them with the default
@@ -45,7 +58,7 @@ the surface and the light, then the extras. Post-processing is early on purpose
 (the picture gets better for every later stage), PBR is not urgent.
 
 12a reversed-Z (inverted depth, against z-fighting; done), 13 clustered forward, the
-buffers (also the thin G-buffer the effects read) and culling, 14
+buffers (also the thin G-buffer the effects read) and culling (done), 14
 post-processing, in steps: 14.1 exposure and tone mapping, 14.2 bloom and lens
 effects, 14.3 anti-aliasing, 14.4 SSAO and fog, 14.5 color grading, 14.6 motion
 blur and physical bokeh, 14.7 outline and picking, 15 depth of field, 16 PBR

@@ -12,21 +12,21 @@ use bytemuck::{Pod, Zeroable};
 use zenith_error::{ZResult, ZenithError};
 
 use super::{
-	inputs::{CameraData, EnvironmentData, LightsData, MeshesData},
+	inputs::{CameraData, EnvironmentData, IndirectDraws, LightsData, MeshesData},
 	shadow::ShadowInfo,
 };
 use crate::{
 	assets::{AssetId, json::BlendMode},
 	cache::{GpuMesh, LayoutId, PipelineId, PipelineKey, SamplerKey},
 	graph::{ExecContext, InitContext, PassAction, PrepareContext},
-	prepare::{CameraUniform, InstanceData, LightsUniform},
+	prepare::{CameraUniform, GpuLight, InstanceData, LightsUniform},
 	shaders,
 };
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 /// The layout of group 0 of the passes that draw meshes.
-pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 7] {
+pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 9] {
 	let uniform = |binding, size: usize| wgpu::BindGroupLayoutEntry {
 		binding,
 		visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -34,6 +34,16 @@ pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 7] {
 			ty: wgpu::BufferBindingType::Uniform,
 			has_dynamic_offset: false,
 			min_binding_size: wgpu::BufferSize::new(size as u64),
+		},
+		count: None,
+	};
+	let storage = |binding, element: u64| wgpu::BindGroupLayoutEntry {
+		binding,
+		visibility: wgpu::ShaderStages::FRAGMENT,
+		ty: wgpu::BindingType::Buffer {
+			ty: wgpu::BufferBindingType::Storage { read_only: true },
+			has_dynamic_offset: false,
+			min_binding_size: wgpu::BufferSize::new(element),
 		},
 		count: None,
 	};
@@ -73,6 +83,8 @@ pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 7] {
 			ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
 			count: None,
 		},
+		storage(7, size_of::<GpuLight>() as u64),
+		storage(8, 4),
 	]
 }
 
@@ -86,6 +98,11 @@ pub struct SceneUniform {
 	pub params: [f32; 4],
 	/// The bias, the size of a texel of the shadow map in 0..1.
 	pub shadow: [f32; 4],
+	/// The near plane, the slices per unit of ln(distance), 1 if there is a
+	/// grid of lights.
+	pub cluster: [f32; 4],
+	/// The size of the texture drawn into.
+	pub render: [f32; 4],
 }
 
 /// The stand-ins for what a graph does not give.
@@ -93,6 +110,9 @@ struct Defaults {
 	environment: wgpu::TextureView,
 	shadow: wgpu::TextureView,
 	lights: wgpu::Buffer,
+	/// A storage buffer with no light, and a grid with no list.
+	no_point_lights: wgpu::Buffer,
+	no_grid: wgpu::Buffer,
 }
 
 /// What a view keeps between frames: its own scene buffer.
@@ -169,10 +189,20 @@ impl SceneBindings {
 		});
 		ctx.queue
 			.write_buffer(&lights, 0, bytemuck::bytes_of(&LightsUniform::default()));
+		let storage = |label| {
+			ctx.device.create_buffer(&wgpu::BufferDescriptor {
+				label: Some(label),
+				size: size_of::<GpuLight>() as u64,
+				usage: wgpu::BufferUsages::STORAGE,
+				mapped_at_creation: false,
+			})
+		};
 		self.defaults = Some(Defaults {
 			environment: environment.create_view(&wgpu::TextureViewDescriptor::default()),
 			shadow: shadow_view,
 			lights,
+			no_point_lights: storage("Zenith No Point Lights"),
+			no_grid: storage("Zenith No Light Grid"),
 		});
 	}
 
@@ -190,7 +220,14 @@ impl SceneBindings {
 		let Some(layout) = ctx.cache.get_layout(layout_id).cloned() else {
 			return false;
 		};
-		let lights = ctx.data::<LightsData>("lights").map(|lights| lights.buffer.clone());
+		let lights_data = ctx.data::<LightsData>("lights").cloned();
+		let lights = lights_data.as_ref().map(|lights| lights.buffer.clone());
+		let point_lights = lights_data.as_ref().map(|lights| lights.lights.clone());
+		let grid = ctx.buffer("light_grid").cloned();
+		let render = ctx
+			.texture_size("color")
+			.or_else(|| ctx.texture_size("depth"))
+			.unwrap_or((1, 1));
 		let environment = ctx.data::<EnvironmentData>("environment").cloned();
 		let shadow = ctx.texture("shadow_map").cloned();
 		let shadow_info = ctx.note::<ShadowInfo>("shadow_map").copied();
@@ -202,6 +239,17 @@ impl SceneBindings {
 			scene.params[1] = 1.0;
 			scene.params[3] = environment.mip_levels.saturating_sub(1) as f32;
 		}
+		if grid.is_some() && point_lights.is_some() {
+			let camera = camera.uniform;
+			let (near, far) = crate::prepare::cluster::depth_range(camera.viewport[2], camera.viewport[3]);
+			scene.cluster = [
+				near,
+				crate::prepare::cluster::GRID_Z as f32 / (far / near).ln(),
+				1.0,
+				0.0,
+			];
+		}
+		scene.render = [render.0 as f32, render.1 as f32, 0.0, 0.0];
 		let shadow_view = match (&shadow, shadow_info) {
 			(Some(view), Some(info)) => {
 				scene.shadow_matrix = info.view_proj;
@@ -236,6 +284,13 @@ impl SceneBindings {
 			..SamplerKey::LINEAR_CLAMP
 		});
 		let lights = lights.as_ref().unwrap_or(&defaults.lights);
+		let (point_lights, grid) = match (point_lights, grid) {
+			(Some(point_lights), Some(grid)) => (point_lights, grid),
+			(point_lights, _) => (
+				point_lights.unwrap_or_else(|| defaults.no_point_lights.clone()),
+				defaults.no_grid.clone(),
+			),
+		};
 		let env_view = env_view.as_ref().unwrap_or(&defaults.environment);
 		self.group = Some(ctx.bind_group(
 			&layout,
@@ -268,6 +323,14 @@ impl SceneBindings {
 					binding: 6,
 					resource: wgpu::BindingResource::Sampler(&shadow_sampler),
 				},
+				wgpu::BindGroupEntry {
+					binding: 7,
+					resource: point_lights.as_entire_binding(),
+				},
+				wgpu::BindGroupEntry {
+					binding: 8,
+					resource: grid.as_entire_binding(),
+				},
 			],
 		));
 		true
@@ -277,6 +340,8 @@ impl SceneBindings {
 /// What `prepare` decided to draw, for `exec`.
 struct DrawItem {
 	pipeline: PipelineId,
+	/// The place of the batch in the list.
+	batch: usize,
 	mesh: AssetId,
 	material: AssetId,
 	instances: Range<u32>,
@@ -333,8 +398,12 @@ impl MeshDraw {
 		let Some(color_format) = ctx.texture_format("color") else {
 			return PassAction::Skip;
 		};
+		let samples = ctx.texture_samples("color").unwrap_or(1);
+		// The depth was drawn by the pre-pass: draw what is as near, and leave
+		// it.
+		let prepassed = !self.blended && ctx.is_loaded("depth");
 		let material_layout = ctx.cache.material_layout();
-		for batch in &meshes.list.batches {
+		for (index, batch) in meshes.list.batches.iter().enumerate() {
 			let Some(material) = ctx.cache.material(batch.material) else {
 				continue;
 			};
@@ -360,8 +429,12 @@ impl MeshDraw {
 				})],
 				depth_stencil: Some(wgpu::DepthStencilState {
 					format: DEPTH_FORMAT,
-					depth_write_enabled: Some(!self.blended),
-					depth_compare: Some(crate::depth::COMPARE_STRICT),
+					depth_write_enabled: Some(!self.blended && !prepassed),
+					depth_compare: Some(if prepassed {
+						crate::depth::COMPARE
+					} else {
+						crate::depth::COMPARE_STRICT
+					}),
 					stencil: wgpu::StencilState::default(),
 					bias: wgpu::DepthBiasState::default(),
 				}),
@@ -369,11 +442,16 @@ impl MeshDraw {
 					cull_mode: (!double_sided).then_some(wgpu::Face::Back),
 					..wgpu::PrimitiveState::default()
 				},
+				multisample: wgpu::MultisampleState {
+					count: samples,
+					..wgpu::MultisampleState::default()
+				},
 				..PipelineKey::new(shader, color_format)
 			};
 			let pipeline = ctx.cache.pipeline(&key);
 			self.items.push(DrawItem {
 				pipeline,
+				batch: index,
 				mesh: batch.mesh,
 				material: batch.material,
 				instances: batch.instances.clone(),
@@ -388,9 +466,9 @@ impl MeshDraw {
 	/// A slot is not bound.
 	pub fn exec(&self, ctx: &mut ExecContext<'_>, label: &str, clear: [f32; 4]) -> ZResult<()> {
 		let cache = ctx.cache;
-		let instances = ctx
-			.data::<MeshesData>("meshes")
-			.and_then(|meshes| meshes.instances.as_ref());
+		let meshes = ctx.data::<MeshesData>("meshes");
+		let instances = meshes.and_then(|meshes| meshes.instances.as_ref());
+		let indirect = meshes.and_then(|meshes| meshes.indirect.as_ref());
 		let [r, g, b, a] = clear.map(f64::from);
 		let mut pass = ctx
 			.begin_render_pass(label, &[("color", wgpu::Color { r, g, b, a })], Some("depth"))
@@ -399,7 +477,6 @@ impl MeshDraw {
 			return Ok(());
 		};
 		pass.set_bind_group(0, group, &[]);
-		pass.set_vertex_buffer(1, instances.slice(..));
 		for item in &self.items {
 			let (Some(pipeline), Some(mesh), Some(material)) = (
 				cache.get_pipeline(item.pipeline),
@@ -411,10 +488,40 @@ impl MeshDraw {
 			pass.set_pipeline(pipeline);
 			pass.set_bind_group(1, &material.bind_group, &[]);
 			mesh.bind(&mut pass, 0);
-			for submesh in &mesh.submeshes {
-				pass.draw_indexed(submesh.indices.clone(), submesh.base_vertex, item.instances.clone());
-			}
+			draw_batch(&mut pass, mesh, instances, item.batch, &item.instances, indirect);
 		}
 		Ok(())
+	}
+}
+
+/// Draws the submeshes of one batch: with the commands the occlusion pass
+/// filled in if there are, with the plain list if not.
+///
+/// `instances` is the buffer of the plain list, and `range` the place of the
+/// batch in it; the packed buffer of the occlusion pass has the batch at the
+/// same place.
+pub fn draw_batch(
+	pass: &mut wgpu::RenderPass<'_>,
+	mesh: &GpuMesh,
+	instances: &wgpu::Buffer,
+	batch: usize,
+	range: &Range<u32>,
+	indirect: Option<&IndirectDraws>,
+) {
+	let first = indirect
+		.and_then(|indirect| indirect.first_command.get(batch).map(|first| (indirect, *first)))
+		.filter(|(_, first)| *first != u32::MAX);
+	if let Some((indirect, first)) = first {
+		let from = u64::from(range.start) * size_of::<InstanceData>() as u64;
+		pass.set_vertex_buffer(1, indirect.instances.slice(from..));
+		for index in 0..mesh.submeshes.len() {
+			let at = (u64::from(first) + index as u64) * super::occlusion::COMMAND_SIZE;
+			pass.draw_indexed_indirect(&indirect.commands, at);
+		}
+	} else {
+		pass.set_vertex_buffer(1, instances.slice(..));
+		for submesh in &mesh.submeshes {
+			pass.draw_indexed(submesh.indices.clone(), submesh.base_vertex, range.clone());
+		}
 	}
 }

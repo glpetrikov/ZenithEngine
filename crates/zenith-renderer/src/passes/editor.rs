@@ -216,6 +216,10 @@ impl Lines {
 				topology: wgpu::PrimitiveTopology::LineList,
 				..wgpu::PrimitiveState::default()
 			},
+			multisample: wgpu::MultisampleState {
+				count: ctx.texture_samples("color").unwrap_or(1),
+				..wgpu::MultisampleState::default()
+			},
 			..PipelineKey::new(shader, format)
 		};
 		self.pipeline = Some(ctx.cache.pipeline(&key));

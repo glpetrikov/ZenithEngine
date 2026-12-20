@@ -27,8 +27,8 @@ use super::{
 	desc::{GraphDesc, NodeDesc, NodeId, SlotRef},
 	exec::{BindGroupCache, ViewKey},
 	pass::{
-		Access, FormatRule, OutputSource, ParamMap, ParamValue, PassCategory, PassDesc, PassRegistry, RenderPass,
-		SizeRule,
+		Access, BufferSize, FormatRule, OutputSource, ParamMap, ParamValue, PassCategory, PassDesc, PassRegistry,
+		RenderPass, SizeRule, TextureDesc,
 	},
 };
 
@@ -95,14 +95,24 @@ pub(crate) enum ResourceKind {
 	Texture {
 		format: FormatRule,
 		size: ResolvedSize,
-		/// The texture it is drawn into; `None`: the target of the view.
+		/// The texture it is drawn into; `None`: the target of the view (or,
+		/// with `history`, one of the pair the graph keeps).
 		physical: Option<usize>,
+		/// The texture of the last frame is kept, see `TextureDesc::history`.
+		history: bool,
+		/// Multisampled by the setting.
+		msaa: bool,
+	},
+	Buffer {
+		bytes: u64,
 	},
 	Data,
 }
 
 pub(crate) struct Resource {
 	pub kind: ResourceKind,
+	/// Nobody reads it and it is lazy: it is not made.
+	pub skipped: bool,
 	/// Where it is made, for messages: `#3.color`.
 	pub name: String,
 }
@@ -157,10 +167,12 @@ pub struct CompiledGraph {
 	pub(crate) nodes: Vec<CompiledNode>,
 	pub(crate) resources: Vec<Resource>,
 	/// The format and size of each physical texture.
-	pub(crate) physical: Vec<(FormatRule, ResolvedSize)>,
+	pub(crate) physical: Vec<(FormatRule, ResolvedSize, bool)>,
 	/// The frame context: the outputs of the frame providers, by slot name,
 	/// which every pass reads without a link.
 	pub(crate) frame: HashMap<String, Binding>,
+	/// The textures that stay from frame to frame, per view.
+	pub(crate) history: super::history::HistoryStore,
 	diagnostics: Vec<Diagnostic>,
 }
 
@@ -235,6 +247,7 @@ pub fn compile(desc: &GraphDesc, passes: &PassRegistry) -> Result<CompiledGraph,
 		return Err(c.diagnostics);
 	};
 	c.check_outputs();
+	c.skip_unread();
 	if c.failed() {
 		return Err(c.diagnostics);
 	}
@@ -257,6 +270,7 @@ pub fn compile(desc: &GraphDesc, passes: &PassRegistry) -> Result<CompiledGraph,
 		physical,
 		frame,
 		diagnostics: c.diagnostics,
+		history: HashMap::new(),
 	})
 }
 
@@ -308,6 +322,8 @@ struct Compiler<'a> {
 	/// The node that draws over each version.
 	writers: BTreeMap<Version, NodeId>,
 	readers: BTreeMap<Version, Vec<NodeId>>,
+	/// The textures that are made only if somebody reads them.
+	lazy: BTreeSet<ResourceId>,
 }
 
 impl<'a> Compiler<'a> {
@@ -324,6 +340,7 @@ impl<'a> Compiler<'a> {
 			inputs: HashMap::new(),
 			writers: BTreeMap::new(),
 			readers: BTreeMap::new(),
+			lazy: BTreeSet::new(),
 		}
 	}
 
@@ -544,17 +561,17 @@ impl<'a> Compiler<'a> {
 		for output in &pass.outputs {
 			let slot = (id, output.name.to_string());
 			match &output.source {
-				OutputSource::Create(texture) => {
-					let size = self.size(id, &output.name, &texture.size);
-					let resource = self.add(
-						ResourceKind::Texture {
-							format: texture.format,
-							size,
-							physical: None,
-						},
-						&slot,
-					);
-					self.created.insert(resource, id);
+				OutputSource::Create(texture) => self.create_texture(id, &output.name, texture, slot),
+				OutputSource::PassThroughOr(input, texture) => {
+					if let Some(&bound) = after.get(input.as_ref()) {
+						self.outputs.insert(slot, bound);
+					} else {
+						self.create_texture(id, &output.name, texture, slot);
+					}
+				}
+				OutputSource::CreateBuffer(buffer) => {
+					let bytes = self.buffer_bytes(id, &output.name, &buffer.size);
+					let resource = self.add(ResourceKind::Buffer { bytes }, &slot);
 					self.outputs.insert(slot, (resource, 0));
 				}
 				OutputSource::PassThrough(input) => {
@@ -578,15 +595,64 @@ impl<'a> Compiler<'a> {
 		}
 	}
 
+	/// Makes the texture the output `name` of `id` creates.
+	fn create_texture(&mut self, id: NodeId, name: &str, texture: &TextureDesc, slot: Slot) {
+		let size = self.size(id, name, &texture.size);
+		let resource = self.add(
+			ResourceKind::Texture {
+				format: texture.format,
+				size,
+				physical: None,
+				history: texture.history,
+				msaa: texture.msaa,
+			},
+			&slot,
+		);
+		self.created.insert(resource, id);
+		if texture.lazy {
+			self.lazy.insert(resource);
+		}
+		self.outputs.insert(slot, (resource, 0));
+	}
+
 	fn add(&mut self, kind: ResourceKind, (node, slot): &Slot) -> ResourceId {
 		self.resources.push(Resource {
 			kind,
+			skipped: false,
 			name: format!("{node}.{slot}"),
 		});
 		ResourceId(self.resources.len() - 1)
 	}
 
 	/// The size of a texture the output `output` of `id` creates.
+	/// The size in bytes of a buffer the output `output` of `id` creates.
+	fn buffer_bytes(&mut self, id: NodeId, output: &str, size: &BufferSize) -> u64 {
+		match size {
+			BufferSize::Bytes(bytes) => *bytes,
+			BufferSize::FromParam { name, stride } => {
+				if let Some(ParamValue::Int(count)) = self.params.get(&id).and_then(|p| p.get(name)) {
+					u64::try_from(*count).unwrap_or(1).max(1).saturating_mul(*stride)
+				} else {
+					self.error(
+						Some(id),
+						format!("the size of {output:?} is the parameter {name:?}, which is not an Int"),
+					);
+					*stride
+				}
+			}
+		}
+	}
+
+	/// What nobody reads and is lazy is not made.
+	fn skip_unread(&mut self) {
+		let read: BTreeSet<ResourceId> = self.readers.keys().map(|&(resource, _)| resource).collect();
+		for resource in &self.lazy {
+			if !read.contains(resource) {
+				self.resources[resource.0].skipped = true;
+			}
+		}
+	}
+
 	fn size(&mut self, id: NodeId, output: &str, rule: &SizeRule) -> ResolvedSize {
 		match rule {
 			SizeRule::View { scale } => ResolvedSize::View(scale.to_bits()),
@@ -667,7 +733,7 @@ impl<'a> Compiler<'a> {
 
 	/// Step 6: a physical texture for every texture of the graph. Two share
 	/// one when they are alike and one is done before the other begins.
-	fn place_textures(&mut self, order: &[NodeId]) -> Vec<(FormatRule, ResolvedSize)> {
+	fn place_textures(&mut self, order: &[NodeId]) -> Vec<(FormatRule, ResolvedSize, bool)> {
 		let position: HashMap<NodeId, usize> = order.iter().enumerate().map(|(at, &id)| (id, at)).collect();
 		let mut last_use: HashMap<ResourceId, usize> = HashMap::new();
 		for ((id, _), (resource, _)) in self.inputs.iter().chain(self.outputs.iter()) {
@@ -682,20 +748,27 @@ impl<'a> Compiler<'a> {
 			.collect();
 		by_start.sort_unstable();
 		// Each physical texture, with the last position it is used at.
-		let mut physical: Vec<((FormatRule, ResolvedSize), usize)> = Vec::new();
+		let mut physical: Vec<((FormatRule, ResolvedSize, bool), usize)> = Vec::new();
 		for (start, resource) in by_start {
+			if self.resources[resource.0].skipped {
+				continue;
+			}
 			let ResourceKind::Texture {
 				format,
 				size,
 				physical: slot,
+				history,
+				msaa,
 			} = &mut self.resources[resource.0].kind
 			else {
 				continue;
 			};
-			if *format == FormatRule::ViewTarget {
+			// The target of the view is made once, and a history texture is a
+			// pair of its own.
+			if *format == FormatRule::ViewTarget || *history {
 				continue;
 			}
-			let key = (*format, *size);
+			let key = (*format, *size, *msaa);
 			let end = last_use.get(&resource).copied().unwrap_or(start);
 			let index = physical
 				.iter()
@@ -727,15 +800,18 @@ impl<'a> Compiler<'a> {
 				self.error(Some(id), format!("the parameters: {e}"));
 				continue;
 			}
+			let created = self.created.clone();
 			let bind = |slots: &HashMap<Slot, Version>, outputs: bool| -> HashMap<String, Binding> {
 				slots
 					.iter()
 					.filter(|((node, _), _)| *node == id)
 					.map(|((_, name), &(resource, _))| {
+						// A texture the node made (not one it was given).
 						let clear = outputs
-							&& pass
-								.output_named(name)
-								.is_some_and(|o| matches!(o.source, OutputSource::Create(_)));
+							&& created.get(&resource) == Some(&id)
+							&& pass.output_named(name).is_some_and(|o| {
+								matches!(o.source, OutputSource::Create(_) | OutputSource::PassThroughOr(..))
+							});
 						(name.clone(), Binding { resource, clear })
 					})
 					.collect()

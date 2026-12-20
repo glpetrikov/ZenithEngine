@@ -12,10 +12,11 @@ use bevy_ecs::world::World;
 
 use super::{
 	compile::{Binding, CompiledGraph, NodeState, Resource, ResourceKind},
+	history,
 	pass::PassAction,
-	pool::{TextureKey, TexturePool},
+	pool::{BufferKey, TextureKey, TexturePool},
 };
-use crate::cache::GpuCache;
+use crate::{cache::GpuCache, settings::RenderSettings};
 
 /// A view, for the state a pass keeps per view: the same number every frame
 /// for the same camera.
@@ -119,6 +120,7 @@ impl Slots<'_> {
 struct TextureInfo {
 	format: wgpu::TextureFormat,
 	size: (u32, u32),
+	samples: u32,
 }
 
 /// What a pass is given in
@@ -135,6 +137,8 @@ pub struct PrepareContext<'a> {
 	slots: Slots<'a>,
 	textures: &'a [Option<TextureInfo>],
 	views: &'a [Option<wgpu::TextureView>],
+	previous: &'a [Option<wgpu::TextureView>],
+	buffers: &'a [Option<wgpu::Buffer>],
 	data: &'a mut Values,
 	notes: &'a mut Values,
 	bind_groups: &'a mut BindGroupCache,
@@ -155,6 +159,30 @@ impl PrepareContext<'_> {
 	/// The texture of `slot`, to put in a bind group made in `prepare`.
 	pub fn texture(&self, slot: &str) -> Option<&wgpu::TextureView> {
 		self.views.get(self.slots.get(slot)?.resource.0)?.as_ref()
+	}
+
+	/// Was the texture of `slot` drawn into before this pass: it was given by
+	/// a node that comes first, and is not made (and cleared) for this pass.
+	pub fn is_loaded(&self, slot: &str) -> bool {
+		self.slots.get(slot).is_some_and(|binding| !binding.clear)
+	}
+
+	/// The samples per pixel of the texture of `slot` (1: not multisampled).
+	pub fn texture_samples(&self, slot: &str) -> Option<u32> {
+		self.texture_info(slot).map(|info| info.samples)
+	}
+
+	/// The texture of `slot` as it was at the end of the last frame (an output
+	/// made with `TextureDesc::history`). `None` on the first frame, and after
+	/// the size or the format changed.
+	pub fn history_texture(&self, slot: &str) -> Option<&wgpu::TextureView> {
+		self.previous.get(self.slots.get(slot)?.resource.0)?.as_ref()
+	}
+
+	/// The buffer of `slot`, to put in a bind group made in `prepare` (or to
+	/// write to).
+	pub fn buffer(&self, slot: &str) -> Option<&wgpu::Buffer> {
+		self.buffers.get(self.slots.get(slot)?.resource.0)?.as_ref()
 	}
 
 	fn texture_info(&self, slot: &str) -> Option<TextureInfo> {
@@ -233,6 +261,8 @@ pub struct ExecContext<'a> {
 	slots: Slots<'a>,
 	resources: &'a [Resource],
 	views: &'a [Option<wgpu::TextureView>],
+	previous: &'a [Option<wgpu::TextureView>],
+	buffers: &'a [Option<wgpu::Buffer>],
 	data: &'a Values,
 	notes: &'a Values,
 }
@@ -241,6 +271,26 @@ impl<'a> ExecContext<'a> {
 	/// The texture of `slot`.
 	pub fn texture(&self, slot: &str) -> Option<&'a wgpu::TextureView> {
 		self.views.get(self.slots.get(slot)?.resource.0)?.as_ref()
+	}
+
+	/// The texture of `slot` as it was at the end of the last frame (see
+	/// [`PrepareContext::history_texture`]).
+	pub fn history_texture(&self, slot: &str) -> Option<&'a wgpu::TextureView> {
+		self.previous.get(self.slots.get(slot)?.resource.0)?.as_ref()
+	}
+
+	/// The buffer of `slot`.
+	pub fn buffer(&self, slot: &str) -> Option<&'a wgpu::Buffer> {
+		self.buffers.get(self.slots.get(slot)?.resource.0)?.as_ref()
+	}
+
+	/// A compute pass. What it reads and writes is bound by the pass, from
+	/// [`buffer`](Self::buffer) and [`texture`](Self::texture).
+	pub fn begin_compute_pass(&mut self, label: &str) -> wgpu::ComputePass<'_> {
+		self.encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+			label: Some(label),
+			timestamp_writes: None,
+		})
 	}
 
 	/// The data of `slot`.
@@ -448,43 +498,98 @@ impl CompiledGraph {
 		}
 
 		// The textures.
-		let size = view.size();
+		let settings = frame
+			.world
+			.get_resource::<RenderSettings>()
+			.cloned()
+			.unwrap_or_default();
+		let samples = settings.samples();
+		let view_size = view.size();
+		// What the passes draw the scene into can be a share of the view (a
+		// setting); the target of the view is the size it is.
+		let scene_size = settings.scene_size(view_size);
 		let physical: Vec<(wgpu::TextureView, TextureInfo)> = self
 			.physical
 			.iter()
-			.map(|&(format, rule)| {
+			.map(|&(format, rule, msaa)| {
 				let format = format.resolve(view.target_format);
-				let (width, height) = rule.pixels(size);
-				let (_, texture) =
-					frame
-						.pool
-						.acquire(frame.device, TextureKey::new(format, width, height), frame.number);
+				let (width, height) = rule.pixels(scene_size);
+				let count = if msaa { samples } else { 1 };
+				let key = TextureKey {
+					samples: count,
+					usage: if count > 1 {
+						TextureKey::MSAA_USAGE
+					} else {
+						TextureKey::USAGE
+					},
+					..TextureKey::new(format, width, height)
+				};
+				let (_, texture) = frame.pool.acquire(frame.device, key, frame.number);
 				(
 					texture,
 					TextureInfo {
 						format,
 						size: (width, height),
+						samples: count,
 					},
 				)
 			})
 			.collect();
 		let target = TextureInfo {
 			format: view.target_format,
-			size,
+			size: view_size,
+			samples: 1,
 		};
-		let (views, textures): (Vec<Option<wgpu::TextureView>>, Vec<Option<TextureInfo>>) = self
-			.resources
-			.iter()
-			.map(|resource| match resource.kind {
+		history::prune(&mut self.history, frame.number);
+		let count = self.resources.len();
+		let mut views: Vec<Option<wgpu::TextureView>> = Vec::with_capacity(count);
+		let mut textures: Vec<Option<TextureInfo>> = Vec::with_capacity(count);
+		let mut previous: Vec<Option<wgpu::TextureView>> = vec![None; count];
+		let mut buffers: Vec<Option<wgpu::Buffer>> = vec![None; count];
+		for (index, resource) in self.resources.iter().enumerate() {
+			let (texture_view, info) = match resource.kind {
+				_ if resource.skipped => (None, None),
 				ResourceKind::Texture {
-					physical: Some(index), ..
-				} => physical
-					.get(index)
+					history: true,
+					format,
+					size,
+					..
+				} => {
+					let format = format.resolve(view.target_format);
+					let (width, height) = size.pixels(scene_size);
+					let (current, last) = self.history.entry((view.key, index)).or_default().next(
+						frame.device,
+						format,
+						(width, height),
+						frame.number,
+					);
+					previous[index] = last;
+					(
+						Some(current),
+						Some(TextureInfo {
+							format,
+							size: (width, height),
+							samples: 1,
+						}),
+					)
+				}
+				ResourceKind::Texture { physical: Some(at), .. } => physical
+					.get(at)
 					.map_or((None, None), |(view, info)| (Some(view.clone()), Some(*info))),
 				ResourceKind::Texture { physical: None, .. } => (Some(view.target.clone()), Some(target)),
+				ResourceKind::Buffer { bytes } => {
+					buffers[index] = Some(frame.pool.acquire_buffer(
+						frame.device,
+						BufferKey { size: bytes },
+						frame.number,
+					));
+					(None, None)
+				}
 				ResourceKind::Data => (None, None),
-			})
-			.unzip();
+			};
+			views.push(texture_view);
+			textures.push(info);
+		}
 		let mut data: Vec<Option<Box<dyn Any + Send + Sync>>> = self.resources.iter().map(|_| None).collect();
 		let mut notes: Vec<Option<Box<dyn Any + Send + Sync>>> = self.resources.iter().map(|_| None).collect();
 
@@ -509,6 +614,8 @@ impl CompiledGraph {
 				},
 				textures: &textures,
 				views: &views,
+				previous: &previous,
+				buffers: &buffers,
 				data: &mut data,
 				notes: &mut notes,
 				bind_groups: &mut node.bind_groups,
@@ -540,6 +647,8 @@ impl CompiledGraph {
 				slots,
 				resources: &self.resources,
 				views: &views,
+				previous: &previous,
+				buffers: &buffers,
 				data: &data,
 				notes: &notes,
 			};

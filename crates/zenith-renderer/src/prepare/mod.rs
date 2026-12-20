@@ -4,6 +4,7 @@
 //! ([`draw_lists`]).
 
 pub mod assets;
+pub mod cluster;
 pub mod culling;
 pub mod draw_lists;
 pub mod lights;
@@ -12,6 +13,6 @@ pub mod views;
 
 pub use assets::{ProjectRes, ReloadShaders};
 pub use draw_lists::{DrawLists, InstanceData, MeshBatch, MeshList, ViewDrawLists};
-pub use lights::LightsUniform;
+pub use lights::{GpuLight, LightsUniform};
 pub use sprite_lists::{SpriteBatch, SpriteInstance, SpriteList, SpriteLists};
 pub use views::{CameraUniform, PreparedView, PreparedViews};

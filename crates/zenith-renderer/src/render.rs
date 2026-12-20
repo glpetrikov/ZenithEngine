@@ -121,6 +121,8 @@ fn draw(world: &World, renderer: &mut Renderer, cache: &mut GpuCache) {
 		clear_target(&mut encoder, &frame.view, window_clear);
 	}
 	parts.queue.submit([encoder.finish()]);
+	// Lets the readbacks of the frame before (the stats) call back.
+	drop(renderer.device().poll(wgpu::PollType::Poll));
 	if let Some(frame) = window {
 		renderer.present(frame);
 	}

@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/standard 2
+// zenith-shader: Zenith/standard 4
 // The standard material, as drawn by `zenith.opaque` and `zenith.transparent`.
 //
 // Group 0: what the pass was given (camera, lights, scene, environment,
@@ -11,7 +11,9 @@
 // the ambient light, a look along the reflection (a level that grows with the
 // roughness) is the reflection.
 
-import package::Zenith::common::{Camera, Lights, Scene, Material};
+import package::Zenith::common::{
+	Camera, Lights, GpuLight, Scene, Material, GRID_X, GRID_Y, GRID_Z, CELL_SIZE,
+};
 
 @group(0) @binding(0) var<uniform> camera: Camera;
 @group(0) @binding(1) var<uniform> lights: Lights;
@@ -20,6 +22,8 @@ import package::Zenith::common::{Camera, Lights, Scene, Material};
 @group(0) @binding(4) var env_sampler: sampler;
 @group(0) @binding(5) var shadow_map: texture_depth_2d;
 @group(0) @binding(6) var shadow_sampler: sampler_comparison;
+@group(0) @binding(7) var<storage, read> point_lights: array<GpuLight>;
+@group(0) @binding(8) var<storage, read> light_grid: array<u32>;
 
 @group(1) @binding(0) var<uniform> material: Material;
 @group(1) @binding(1) var base_texture: texture_2d<f32>;
@@ -90,6 +94,46 @@ fn perturbed_normal(normal: vec3<f32>, world: vec3<f32>, uv: vec2<f32>) -> vec3<
 	return normalize(frame * tangent_space);
 }
 
+// The light of a point or a spot light on the surface: the diffuse and the
+// specular part, times the color and the way the light fades.
+fn point_light_color(
+	light: GpuLight,
+	world: vec3<f32>,
+	normal: vec3<f32>,
+	view_dir: vec3<f32>,
+	diffuse_color: vec3<f32>,
+	specular_color: vec3<f32>,
+	shininess: f32,
+	normalization: f32,
+) -> vec3<f32> {
+	let offset = light.position.xyz - world;
+	let distance = length(offset);
+	let to_light = offset / max(distance, 1e-4);
+	let range = max(light.position.w, 1e-3);
+	let window = clamp(1.0 - pow(distance / range, 4.0), 0.0, 1.0);
+	var attenuation = window * window / (distance * distance + 1.0);
+	if (light.color.w > 0.5) {
+		// A spot light: full inside the inner cone, nothing outside the outer.
+		let cos_angle = dot(-to_light, light.direction.xyz);
+		let cone = clamp((cos_angle - light.direction.w) / max(light.params.x - light.direction.w, 1e-4), 0.0, 1.0);
+		attenuation *= cone * cone;
+	}
+	let n_dot_l = max(dot(normal, to_light), 0.0);
+	let half_vector = normalize(to_light + view_dir);
+	let specular = specular_color * normalization * pow(max(dot(normal, half_vector), 0.0), shininess);
+	return (diffuse_color / PI + specular) * light.color.rgb * n_dot_l * attenuation;
+}
+
+// The place of the first light of the cell of a pixel in `light_grid`.
+fn cell_start(frag: vec4<f32>, world: vec3<f32>) -> u32 {
+	let view_z = -(camera.view * vec4<f32>(world, 1.0)).z;
+	let slice_f = floor(log(max(view_z, scene.cluster.x) / scene.cluster.x) * scene.cluster.y);
+	let slice = u32(clamp(slice_f, 0.0, f32(GRID_Z - 1u)));
+	let tile_x = u32(clamp(frag.x / scene.render.x * f32(GRID_X), 0.0, f32(GRID_X - 1u)));
+	let tile_y = u32(clamp(frag.y / scene.render.y * f32(GRID_Y), 0.0, f32(GRID_Y - 1u)));
+	return ((slice * GRID_Y + tile_y) * GRID_X + tile_x) * CELL_SIZE;
+}
+
 // How much of the light reaches the point: 1 in the light, 0 in the shadow.
 fn shadow_factor(world: vec3<f32>, normal: vec3<f32>, to_light: vec3<f32>) -> f32 {
 	if (scene.params.z < 0.5) {
@@ -116,10 +160,13 @@ fn shadow_factor(world: vec3<f32>, normal: vec3<f32>, to_light: vec3<f32>) -> f3
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
+	// The alpha test is at level 0 of the texture, like the pre-pass: they keep the
+	// same pixels.
 	let texel = textureSample(base_texture, base_sampler, in.uv);
 	let albedo = material.base_color * texel;
+	let cut_alpha = material.base_color.a * textureSampleLevel(base_texture, base_sampler, in.uv, 0.0).a;
 	let normal = perturbed_normal(normalize(in.normal), in.world, in.uv);
-	if ((material.flags & MASKED) != 0u && albedo.a < material.alpha_cutoff) {
+	if ((material.flags & MASKED) != 0u && cut_alpha < material.alpha_cutoff) {
 		discard;
 	}
 
@@ -146,18 +193,24 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 		color += (diffuse_color / PI + specular) * light.color.rgb * n_dot_l * visibility;
 	}
 
-	for (var i = 0u; i < lights.counts.y; i++) {
-		let light = lights.point[i];
-		let offset = light.position.xyz - in.world;
-		let distance = length(offset);
-		let to_light = offset / max(distance, 1e-4);
-		let range = max(light.position.w, 1e-3);
-		let window = clamp(1.0 - pow(distance / range, 4.0), 0.0, 1.0);
-		let attenuation = window * window / (distance * distance + 1.0);
-		let n_dot_l = max(dot(normal, to_light), 0.0);
-		let half_vector = normalize(to_light + view_dir);
-		let specular = specular_color * normalization * pow(max(dot(normal, half_vector), 0.0), shininess);
-		color += (diffuse_color / PI + specular) * light.color.rgb * n_dot_l * attenuation;
+	// The point and spot lights: those of the cell of the pixel, or all of them
+	// if the graph has no grid.
+	var light_count = lights.counts.y;
+	var first = 0u;
+	let clustered = scene.cluster.z > 0.5;
+	if (clustered) {
+		first = cell_start(in.clip, in.world);
+		light_count = light_grid[first];
+		first += 1u;
+	}
+	for (var i = 0u; i < light_count; i++) {
+		var index = i;
+		if (clustered) {
+			index = light_grid[first + i];
+		}
+		color += point_light_color(
+			point_lights[index], in.world, normal, view_dir, diffuse_color, specular_color, shininess, normalization,
+		);
 	}
 
 	var ambient = lights.ambient.rgb * diffuse_color;

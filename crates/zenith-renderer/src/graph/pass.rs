@@ -24,6 +24,10 @@ pub enum SlotKind {
 	/// Data that prepare made for the view (see [`data`]), by the name of its
 	/// kind. The graph only hands it on.
 	Data(Name),
+	/// A buffer on the GPU (a storage buffer a compute pass fills and the
+	/// passes after it read): a resource of the graph, so its place in the
+	/// order is known and it comes from the pool.
+	Buffer,
 }
 
 impl SlotKind {
@@ -43,6 +47,8 @@ pub mod data {
 	pub const ENVIRONMENT: &str = "environment";
 	pub const MESHES: &str = "meshes";
 	pub const SPRITES: &str = "sprites";
+	/// The pyramid of the depth of the last frame, for occlusion culling.
+	pub const HIZ: &str = "hiz";
 }
 
 /// What a pass does with an input.
@@ -129,6 +135,16 @@ pub enum SizeRule {
 pub struct TextureDesc {
 	pub format: FormatRule,
 	pub size: SizeRule,
+	/// The texture of the last frame stays: the pass reads it with
+	/// `history_texture` and writes the new one, and the two swap every frame,
+	/// per view. It is not shared with other textures.
+	pub history: bool,
+	/// Made with the sample count of the MSAA setting, so every pass that draws
+	/// into it knows how to set its pipeline up.
+	pub msaa: bool,
+	/// Made only if a node reads it: what a pass offers on the side (a part of
+	/// the thin G-buffer) costs nothing in a graph that does not use it.
+	pub lazy: bool,
 }
 
 impl TextureDesc {
@@ -136,17 +152,91 @@ impl TextureDesc {
 	pub const VIEW_TARGET: Self = Self {
 		format: FormatRule::ViewTarget,
 		size: SizeRule::View { scale: 1.0 },
+		history: false,
+		msaa: false,
+		lazy: false,
 	};
 	/// HDR color the size of the view.
 	pub const HDR: Self = Self {
 		format: FormatRule::Hdr,
 		size: SizeRule::View { scale: 1.0 },
+		history: false,
+		msaa: false,
+		lazy: false,
 	};
 	/// Depth the size of the view.
 	pub const DEPTH: Self = Self {
 		format: FormatRule::Depth,
 		size: SizeRule::View { scale: 1.0 },
+		history: false,
+		msaa: false,
+		lazy: false,
 	};
+
+	/// A texture of `format` the size of the view.
+	pub const fn view(format: wgpu::TextureFormat) -> Self {
+		Self {
+			format: FormatRule::Fixed(format),
+			size: SizeRule::View { scale: 1.0 },
+			history: false,
+			msaa: false,
+			lazy: false,
+		}
+	}
+
+	/// Kept for the next frame (see [`history`](Self::history)).
+	#[must_use]
+	pub const fn with_history(mut self) -> Self {
+		self.history = true;
+		self
+	}
+
+	/// Made with the sample count of the MSAA setting.
+	#[must_use]
+	pub const fn with_msaa(mut self) -> Self {
+		self.msaa = true;
+		self
+	}
+
+	/// Made only if a node reads it.
+	#[must_use]
+	pub const fn with_lazy(mut self) -> Self {
+		self.lazy = true;
+		self
+	}
+}
+
+/// The size of a buffer a pass creates.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BufferSize {
+	Bytes(u64),
+	/// An `Int` parameter of the pass times `stride` bytes (a count of lights
+	/// times the size of a light).
+	FromParam {
+		name: Name,
+		stride: u64,
+	},
+}
+
+/// A buffer a pass creates: a storage buffer that can also be copied and used
+/// for indirect draws and dispatches.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BufferDesc {
+	pub size: BufferSize,
+}
+
+impl BufferDesc {
+	/// What every buffer of a graph can be used for.
+	pub const USAGE: wgpu::BufferUsages = wgpu::BufferUsages::STORAGE
+		.union(wgpu::BufferUsages::COPY_SRC)
+		.union(wgpu::BufferUsages::COPY_DST)
+		.union(wgpu::BufferUsages::INDIRECT);
+
+	pub const fn bytes(bytes: u64) -> Self {
+		Self {
+			size: BufferSize::Bytes(bytes),
+		}
+	}
 }
 
 /// Where an output comes from.
@@ -154,8 +244,15 @@ impl TextureDesc {
 pub enum OutputSource {
 	/// A texture the pass creates (and the graph clears for it).
 	Create(TextureDesc),
+	/// A buffer the pass creates. Its contents are not cleared: the pass that
+	/// creates it writes what the others read.
+	CreateBuffer(BufferDesc),
 	/// The texture of an input, as the pass left it.
 	PassThrough(Name),
+	/// The texture of an input if it is linked, as the pass left it; else a new
+	/// one (cleared by the graph). The pass can tell which by
+	/// [`PrepareContext::is_loaded`].
+	PassThroughOr(Name, TextureDesc),
 	/// Data the pass publishes in `prepare` ([`PrepareContext::set_data`]).
 	Data,
 }
@@ -176,11 +273,32 @@ impl OutputDesc {
 		}
 	}
 
+	pub fn create_buffer(name: impl Into<Name>, buffer: BufferDesc) -> Self {
+		Self {
+			name: name.into(),
+			kind: SlotKind::Buffer,
+			source: OutputSource::CreateBuffer(buffer),
+		}
+	}
+
 	pub fn pass_through(name: impl Into<Name>, kind: SlotKind, input: impl Into<Name>) -> Self {
 		Self {
 			name: name.into(),
 			kind,
 			source: OutputSource::PassThrough(input.into()),
+		}
+	}
+
+	pub fn pass_through_or_create(
+		name: impl Into<Name>,
+		kind: SlotKind,
+		input: impl Into<Name>,
+		texture: TextureDesc,
+	) -> Self {
+		Self {
+			name: name.into(),
+			kind,
+			source: OutputSource::PassThroughOr(input.into(), texture),
 		}
 	}
 
@@ -199,6 +317,9 @@ pub enum PassCategory {
 	Input,
 	Geometry,
 	Lighting,
+	/// A compute pass: it fills buffers (the light grid, the culling lists) for
+	/// the passes that draw.
+	Compute,
 	Post,
 	/// Ends the graph: what it reads is the target of the view. The passes it
 	/// does not depend on are dropped.

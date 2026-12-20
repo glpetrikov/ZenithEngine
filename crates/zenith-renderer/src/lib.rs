@@ -25,6 +25,7 @@ pub mod render;
 pub mod renderer;
 pub mod settings;
 pub mod shaders;
+pub mod stats;
 pub mod surface;
 pub mod targets;
 
@@ -141,6 +142,7 @@ fn init_frame_resources(world: &mut World) {
 	world.init_resource::<extract::ExtractedLights>();
 	world.init_resource::<prepare::PreparedViews>();
 	world.init_resource::<prepare::DrawLists>();
+	world.init_resource::<stats::RenderStats>();
 	world.init_resource::<prepare::SpriteLists>();
 	world.init_resource::<prepare::ReloadShaders>();
 	world.init_resource::<passes::editor::GizmoLines>();
@@ -171,6 +173,7 @@ fn keep_resources(world: &mut zenith_world::World) {
 	world.keep_resource::<extract::ExtraViews>();
 	world.keep_resource::<prepare::PreparedViews>();
 	world.keep_resource::<prepare::DrawLists>();
+	world.keep_resource::<stats::RenderStats>();
 	world.keep_resource::<prepare::SpriteLists>();
 	world.keep_resource::<prepare::ReloadShaders>();
 	world.keep_resource::<targets::RenderTargets>();

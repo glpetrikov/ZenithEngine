@@ -21,8 +21,8 @@ against the documentation before it is built.
 - The shaders are files of the project, the engine's own and the game's
   (section 19); later, render passes written in scripts (section 20).
 
-Not in the first version: MSAA, frustum culling (stage 13), asynchronous loading, shadow
-cascades, clustered lighting, cooked assets in a build.
+Not in the first version: asynchronous loading, shadow cascades, cooked assets in
+a build. (MSAA, culling and clustered lighting came with stage 13.)
 
 ## 2. Who writes what
 
@@ -884,7 +884,7 @@ Every stage ends with something that can be checked.
 11. **The editor: viewport.** *Done.* The editor camera, `GraphId::EDITOR` with `editor.grid`, `editor.gizmos` and `editor.outline`, hot reload. The editor itself is described in [Editor.md](Editor.md).
 12. **The graph editor** with imnodes. *Done.* See [Editor.md](Editor.md).
 12a. **Reversed-Z (inverted depth), before everything that follows.** *Done* (`crates/zenith-renderer/src/depth.rs`; `Projection::reversed_matrix`; the shaders `sky` and `standard` are version 2; `Projection::matrix` stays the usual one for gizmos; the flicker check is covered by the depth math in unit tests, not by a picture). Depth is stored the other way round: near is 1 and far is 0, with an infinite far plane. A float depth buffer has most of its precision near zero, and the usual projection spends it near the camera, where it is not needed; reversed-Z puts the precision where the far surfaces are, so z-fighting goes away in almost every scene, also with a far plane at thousands of meters and with the large worlds the camera-relative positions already allow. How: the projection is `perspective_infinite_reverse_rh` (the far plane is dropped; an orthographic camera uses a reversed range), the depth is cleared to 0 instead of 1 (`depth_attachment` and `clear_created`), every depth test compares `Greater` or `GreaterEqual` instead of `Less`, the shaders that read depth (the sky, the lines, the grid, soft effects later) treat 0 as the far plane, the shadow maps and the depth of the editor passes follow the same rule, and `Depth32Float` stays (it is what makes this work; a 24-bit integer depth gains nothing). A single `DEPTH_CLEAR` and a single `DEPTH_COMPARE` constant in the crate, so nothing else knows the convention. It goes first because every later stage (PBR, clustered lights, the depth pre-pass, DoF, SSAO, decals, culling) reads depth, and the cost of changing the convention only grows. Check: two big planes a few millimeters apart at 2 km from the camera do not flicker; the existing tests for the sky, the sprites and the editor passes pass unchanged; a far plane of 100 000 shows no loss near the camera.
-13. **Clustered forward and the buffers.** Compute passes and buffer slots in the graph, frame buffers with history, the depth pre-pass with the thin G-buffer (`depth`, `normal`, `velocity`, `entity_id`), `light_cull`, lights in storage buffers, `SpotLight`, MSAA and **culling** (see "Culling"): frustum culling first (on the CPU, in `prepare`, per view and per shadow cascade, with the bounds of `GpuMesh`), distance culling, then the depth pyramid and occlusion culling from the depth pre-pass. Check: 500 point lights in a scene give the same picture as the loop over all of them, and the frame is faster; a scene of 10 000 models with most of them behind the camera draws only the ones in view (the number drawn is shown in the stats), and the picture is the same as with no culling.
+13. **Clustered forward and the buffers.** *Done.* Compute passes and buffer slots in the graph, frame buffers with history, the depth pre-pass with the thin G-buffer (`depth`, `normal`, `velocity`, `entity_id`), `light_cull`, lights in storage buffers, `SpotLight`, MSAA and **culling** (see "Culling"): frustum culling first (on the CPU, in `prepare`, per view and per shadow cascade, with the bounds of `GpuMesh`), distance culling, then the depth pyramid and occlusion culling from the depth pre-pass. Check: 500 point lights in a scene give the same picture as the loop over all of them, and the frame is faster; a scene of 10 000 models with most of them behind the camera draws only the ones in view (the number drawn is shown in the stats), and the picture is the same as with no culling. What was built: `SlotKind::Buffer` slots (`BufferDesc`, sized by bytes or by a parameter) and `PassCategory::Compute` with `begin_compute_pass` and compute pipelines in the cache; textures with `history` (a pair per view, swapped every frame), `msaa` and `lazy` (not made if nobody reads it); lights in storage buffers (`GpuLight`, the `max_lights` parameter of `zenith.input_lights`) with `SpotLight`; `zenith.depth_prepass` (depth, and lazily `normal`, `velocity`, `entity_id`; `zenith.opaque` then draws with `GreaterEqual` and no depth write); `zenith.light_cull` (a 16 x 9 x 24 grid, 128 lights a cell, the `light_grid` buffer slot; a pass without the grid loops over all lights, which is the reference the test compares to); `zenith.resolve` (MSAA and the depth for the passes after it); the settings `msaa` (1 or 4) and `render_scale` (50 to 200 percent); culling: frustum, distance (`cull_distance`, `cull_min_size`) on the CPU, and occlusion on the GPU (`zenith.occlusion_cull`: the depth of the last frame as a pyramid, built by `zenith.resolve`, one thread per instance, the instances that stay are packed and drawn with `draw_indexed_indirect`; `occlusion_culling` turns it off); the `RenderStats` resource (models, models in view, and the count the GPU drew, which comes a few frames late). Measured on 1280 x 720 with 500 point lights: 4 ms a frame with the grid against 11 ms with the loop over all lights (the ignored test `the_grid_makes_the_frame_faster`). Three tails were closed after the first version: (1) `zenith.resolve` also resolves `normal`, `velocity` and `entity_id` when they are linked (the pre-pass output to the input of the same name, the `resolved_` output to the reader): each pixel takes its **first sample**, nothing is averaged, as a mean of two ids is the id of nothing; for that `entity_id` is `Rg16Uint` (the number in two 16-bit halves, which read as one little-endian `u32` is the number), because a 32-bit format does not multisample; without MSAA it is a copy; (2) shadow casters are culled against the **box of the light** (`zenith.shadow` tests the sphere of every caster against the frustum of its light matrix, not the camera, so a model behind the camera still casts its shadow, and one outside the box is not drawn; `ViewStats::shadow_casters` counts them); the same rule is for each cascade and each shadow light when those come; (3) transparent models go through a second `zenith.occlusion_cull` node with `ordered: true` and the pyramid of the first one (input `pyramid`): they are tested against the opaque depth, keep their far-to-near order (a hidden one stays in its place as nothing, instead of being packed), and are never written to the depth (`ViewStats::transparent_drawn` counts the ones that stay).
 14. **Post-processing**, in steps. Each step is its own nodes of the graph, off when left out, and leaves the engine working; they are not one big piece. The order is the order of the picture: first what the colors mean, then what is added to them, then what cleans the edges, and last the effects that need history.
     - **14.1 Exposure and tone mapping.** Automatic exposure (a histogram of the scene luminance, eye adaptation over time, the compensation in EV), more tone mappers (Khronos PBR Neutral, AgX), the vignette. Check: a dark room and a bright street in one scene both look right, and the eyes adapt in a second or two.
     - **14.2 Bloom and lens effects.** Bloom (a downsample and upsample chain from true HDR, a threshold and an intensity), glare and starburst, anamorphic streaks, ghost and halo lens flare (section 23). Check: the sun and a lamp glow, a flare follows a bright light across the screen.
@@ -1111,6 +1111,8 @@ screen-space effects, no post-processing besides tone mapping.
 
 ### Forward+ (decided: it is built clustered)
 
+*Done in stage 13, as the clustered grid below; the depth test of `zenith.opaque` after the pre-pass is `GreaterEqual` (the pre-pass and the pass compute the same depth), not `Equal`.*
+
 **Decision:** the light grid is **clustered** from the start (a tile on the
 screen times depth slices, 16 x 9 x 24 cells to begin with, the slices on an
 exponential curve), because it fixes the transparency case below and the
@@ -1160,6 +1162,8 @@ What it needs from the graph:
 
 ### G-buffers
 
+*Done in stage 13: `zenith.depth_prepass` writes `depth` and the lazy `normal`, `velocity` and `entity_id`; with MSAA they stay multisampled. `zenith.resolve` resolves them to one sample when they are linked, taking the first sample (never a mean); `entity_id` is `Rg16Uint`, as a 32-bit format does not multisample.*
+
 Forward+ has no fat G-buffer for lighting. What the effects need (ambient
 occlusion, reflections, decals, motion blur, picking, outlines) comes from a
 **thin G-buffer** that the depth pre-pass writes as extra color targets, so
@@ -1170,7 +1174,7 @@ it costs one pass and no more geometry:
 | `depth` | `Depth32Float` | scene depth | culling, AO, fog, DoF, soft particles, decals |
 | `normal` | `Rgb10a2Unorm` (octahedral, roughness in the last bits) | normal and roughness | SSAO, SSR, decals |
 | `velocity` | `Rg16Float` | motion of a pixel since the last frame | TAA, motion blur |
-| `entity_id` | `R32Uint` | the entity of the pixel | picking in the Viewport, outline by silhouette |
+| `entity_id` | `Rg16Uint` (the number in two 16-bit halves; a 32-bit format does not multisample) | the entity of the pixel | picking in the Viewport, outline by silhouette |
 
 Each is an output of the pre-pass in the graph and can be left out of a graph
 that does not use it (an unlinked output is not allocated). The editor
@@ -1205,7 +1209,7 @@ State: **done**, **planned** (with the stage) or **later**.
 | --- | --- | --- |
 | Directional, one map | orthographic, PCF | done |
 | Cascaded shadow maps | 3 to 4 cascades fitted to the camera frustum, a blend between cascades, a texel-snapped matrix against shimmering; SDSM fitting as an option | planned, stage 18 |
-| Spot light | one perspective map | planned, stage 18 |
+| Spot light | one perspective map | planned, stage 18 (the light itself is done: `SpotLight`) |
 | Point light | six faces, in an atlas (no cube arrays on the web) | planned, stage 18 |
 | Soft edge | PCF with a rotated Poisson disk, and PCSS (the radius follows the distance to the blocker); the filter is a setting of the light: hardware PCF, Poisson PCF, PCSS | **decided**, stage 18 |
 | Contact shadows | a short screen-space ray march toward the light, over small details | planned, stage 18 |
@@ -1230,8 +1234,8 @@ number of shadowed lights is a budget, not a limit of the shader.
 
 | Effect | State |
 | --- | --- |
-| MSAA (2x, 4x, 8x on the forward passes) | **decided**, stage 13 (a setting, the depth and the buffers resolve) |
-| SSAA (a render scale above 1) | **decided**, stage 13 (with the resolution scale of the frame buffers) |
+| MSAA (2x, 4x, 8x on the forward passes) | **done** (4x; the setting `msaa`, the color and the depth resolve in `zenith.resolve`; 2x and 8x are later) |
+| SSAA (a render scale above 1) | **done** (the setting `render_scale`, 50 to 200 percent) |
 | FXAA | **decided**, stage 14.3 (the cheap one for the web) |
 | SMAA (1x and T2x) | **decided**, stage 14.3 |
 | CMAA2 | **decided**, stage 14.3 |
@@ -1651,10 +1655,10 @@ clips it. The kinds, in the order they pay off:
 | Kind | What it removes | How |
 | --- | --- | --- |
 | Back-face culling | triangles that face away | the pipeline state (`cull_mode`); done for single-sided materials |
-| **Frustum culling** | models outside the view | a bounding box (`GpuMesh::bounds`, the transform) against the six planes; on the CPU first, in compute later |
-| Distance culling | models too far or too small on the screen | a size threshold per model, with a fade; a setting of the model |
-| **Occlusion culling** | models hidden behind others | the depth of the last frame as a pyramid (hierarchical Z), the bounding box is tested against it in compute; the result decides the indirect draws |
-| Shadow culling | casters that no visible receiver sees | frustum of the light, per cascade |
+| **Frustum culling** | models outside the view | a bounding box (`GpuMesh::bounds`, the transform) against the six planes; on the CPU first, in compute later. **Done on the CPU** (`prepare::culling`): `ViewDrawLists` has `seen_opaque` and `seen_transparent` next to the full lists; `zenith.input_meshes` has a `culling` parameter (`none` or `frustum`), the built-in graphs use `frustum` for the camera passes and a separate `none` node for the shadow pass |
+| Distance culling | models too far or too small on the screen | **Done on the CPU**: the settings `cull_distance` (meters) and `cull_min_size` (the share of the height of the view), applied to the lists the camera passes get; a fade and a size per model are later |
+| **Occlusion culling** | models hidden behind others | **Done on the GPU** (`zenith.occlusion_cull`): the depth of the last frame as a pyramid (hierarchical Z, built by `zenith.resolve`), the sphere of each opaque model is tested against it in compute, the result decides the indirect draws. A frame late: a model that comes out from behind another is drawn one frame after. **Models that blend** go through a second node (`ordered: true`) with the same pyramid: they keep their far-to-near order (a hidden one is zeroed in place, not packed out), and they are never written to the depth, so they hide nothing |
+| **Shadow culling** | casters outside the box of the light | **Done on the CPU** (`zenith.shadow`): the sphere of each caster against the frustum of the light matrix, never the camera (a caster behind the camera still shades what is seen). Per cascade and per shadow light when those exist |
 | Light culling | lights that touch nothing | already in the clustered grid |
 | Portals / PVS | rooms that cannot be seen | for indoor levels only; not planned |
 | Cluster culling | parts of a model | with the virtual geometry above |

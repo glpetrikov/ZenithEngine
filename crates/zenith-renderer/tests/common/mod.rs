@@ -49,6 +49,8 @@ pub struct Scene {
 	pub target: RenderTargetId,
 	pub cube: AssetId,
 	pub material: AssetId,
+	/// A material that blends.
+	pub glass: AssetId,
 }
 
 impl Scene {
@@ -62,6 +64,7 @@ impl Scene {
 		let registry = AssetRegistry::scan(&project).expect("scan its assets");
 		let cube = id_of(&registry, "Assets://Models/Cube/cube.zenithmodel");
 		let material = id_of(&registry, "Assets://Models/Cube/Brick.zenithmaterial");
+		let glass = id_of(&registry, "Assets://Models/Cube/Glass.zenithmaterial");
 
 		let mut world = zenith_world::World::new("w");
 		install(
@@ -93,16 +96,37 @@ impl Scene {
 			target,
 			cube,
 			material,
+			glass,
 		})
 	}
 
 	pub fn spawn_cube(&mut self, position: DVec3) {
+		self.spawn_box(position, DVec3::ONE);
+	}
+
+	/// A cube stretched to `scale`.
+	pub fn spawn_box(&mut self, position: DVec3, scale: DVec3) {
 		let model = Model {
 			mesh: self.cube,
 			material: self.material,
 		};
 		let transform = Transform {
 			position,
+			scale,
+			..Transform::default()
+		};
+		self.world.world_mut().spawn((model, transform));
+	}
+
+	/// A cube of glass (it blends) stretched to `scale`.
+	pub fn spawn_glass(&mut self, position: DVec3, scale: DVec3) {
+		let model = Model {
+			mesh: self.cube,
+			material: self.glass,
+		};
+		let transform = Transform {
+			position,
+			scale,
 			..Transform::default()
 		};
 		self.world.world_mut().spawn((model, transform));
@@ -113,6 +137,18 @@ impl Scene {
 		for _ in 0..frames {
 			self.render.run(self.world.world_mut());
 		}
+	}
+
+	/// Waits until the GPU has done everything submitted, so the callbacks of
+	/// the readbacks have been called.
+	pub fn wait_for_gpu(&self) {
+		drop(
+			self.world
+				.world()
+				.resource::<Renderer>()
+				.device()
+				.poll(wgpu::PollType::wait_indefinitely()),
+		);
 	}
 
 	pub fn pixel(&self, x: u32, y: u32) -> [u8; 4] {

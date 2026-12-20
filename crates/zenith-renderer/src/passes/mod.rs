@@ -3,10 +3,14 @@
 //! [`register`] puts them in a [`PassRegistry`]; `zenith-renderer` does it
 //! for its own registry at start.
 
+pub mod depth_prepass;
 pub mod editor;
 pub mod inputs;
+pub mod light_cull;
+pub mod occlusion;
 pub mod opaque;
 pub mod output;
+pub mod resolve;
 pub mod scene;
 pub mod shadow;
 pub mod sky;
@@ -28,7 +32,11 @@ pub fn register(passes: &mut PassRegistry) {
 	passes.register::<inputs::InputSprites>();
 	passes.register::<sprites::Sprites>();
 	passes.register::<opaque::Opaque>();
+	passes.register::<depth_prepass::DepthPrepass>();
+	passes.register::<light_cull::LightCull>();
+	passes.register::<occlusion::OcclusionCull>();
 	passes.register::<tonemap::Tonemap>();
+	passes.register::<resolve::Resolve>();
 	passes.register::<output::Output>();
 	passes.register::<editor::Grid>();
 	passes.register::<editor::Gizmos>();

@@ -17,8 +17,9 @@ use crate::{
 		PrepareContext, RenderPass, SizeRule, SlotKind, TextureDesc,
 		pass::{FormatRule, data},
 	},
-	prepare::InstanceData,
+	prepare::{InstanceData, culling::Frustum},
 	shaders,
+	stats::RenderStats,
 };
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -48,6 +49,30 @@ pub fn light_matrix(direction: Vec3, distance: f32) -> Mat4 {
 	let proj =
 		glam::camera::rh::proj::directx::orthographic(-distance, distance, -distance, distance, distance * 2.0, 0.0);
 	proj * view
+}
+
+/// The runs of `instances` whose sphere touches the box of the light. An
+/// instance without bounds (a radius below 0) is kept.
+fn lit_ranges(frustum: &Frustum, spheres: &[[f32; 4]], instances: &std::ops::Range<u32>) -> Vec<std::ops::Range<u32>> {
+	let mut ranges = Vec::new();
+	let mut start = None;
+	for index in instances.clone() {
+		let lit = spheres.get(index as usize).is_none_or(|&[x, y, z, radius]| {
+			radius < 0.0 || frustum.intersects_box(Vec3::new(x, y, z), Vec3::splat(radius))
+		});
+		match (lit, start) {
+			(true, None) => start = Some(index),
+			(false, Some(from)) => {
+				ranges.push(from..index);
+				start = None;
+			}
+			_ => {}
+		}
+	}
+	if let Some(from) = start {
+		ranges.push(from..instances.end);
+	}
+	ranges
 }
 
 struct Item {
@@ -107,6 +132,9 @@ impl RenderPass for Shadow {
 				TextureDesc {
 					format: FormatRule::Depth,
 					size: SizeRule::FromParam("size".into()),
+					history: false,
+					msaa: false,
+					lazy: false,
 				},
 			))
 			.param(
@@ -210,13 +238,24 @@ impl RenderPass for Shadow {
 			..PipelineKey::new(shader, DEPTH_FORMAT)
 		};
 		self.pipeline = Some(ctx.cache.pipeline(&key));
+		// The casters are tested against the box of the light, not the frustum
+		// of the camera: a model behind the camera still shades what is seen.
+		let frustum = Frustum::from_view_proj(matrix);
+		let mut casters = 0_u32;
 		for batch in &meshes.list.batches {
-			if ctx.cache.mesh(batch.mesh).is_some() {
+			if ctx.cache.mesh(batch.mesh).is_none() {
+				continue;
+			}
+			for range in lit_ranges(&frustum, &meshes.spheres, &batch.instances) {
+				casters += range.end - range.start;
 				self.items.push(Item {
 					mesh: batch.mesh,
-					instances: batch.instances.clone(),
+					instances: range,
 				});
 			}
+		}
+		if let Some(stats) = ctx.world.get_resource::<RenderStats>() {
+			stats.update(ctx.view.key, |counts| counts.shadow_casters = casters);
 		}
 		ctx.set_note(
 			"shadow_map",

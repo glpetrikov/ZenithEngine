@@ -34,8 +34,21 @@ impl RenderPass for Opaque {
 		PassDesc::new("zenith.opaque", "Opaque", PassCategory::Geometry)
 			.input(InputDesc::read("meshes", SlotKind::data(data::MESHES)))
 			.input(InputDesc::read("shadow_map", SlotKind::Depth).optional())
-			.output(OutputDesc::create("color", SlotKind::Color, TextureDesc::HDR))
-			.output(OutputDesc::create("depth", SlotKind::Depth, TextureDesc::DEPTH))
+			.input(InputDesc::read("light_grid", SlotKind::Buffer).optional())
+			// The depth of the pre-pass, if it is linked: then this pass draws the
+			// front-most pixel of each mesh only. Without it, it makes its own.
+			.input(InputDesc::write("depth", SlotKind::Depth).optional())
+			.output(OutputDesc::create(
+				"color",
+				SlotKind::Color,
+				TextureDesc::HDR.with_msaa(),
+			))
+			.output(OutputDesc::pass_through_or_create(
+				"depth",
+				SlotKind::Depth,
+				"depth",
+				TextureDesc::DEPTH.with_msaa(),
+			))
 			.param(ParamDesc::color("clear_color", DEFAULT_CLEAR).tooltip("What the scene is cleared to"))
 	}
 

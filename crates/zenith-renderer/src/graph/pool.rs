@@ -24,6 +24,11 @@ impl TextureKey {
 		.union(wgpu::TextureUsages::COPY_SRC)
 		.union(wgpu::TextureUsages::COPY_DST);
 
+	/// What a multisampled texture can be used for: drawn into and read by a
+	/// later pass (a multisampled texture cannot be copied).
+	pub const MSAA_USAGE: wgpu::TextureUsages =
+		wgpu::TextureUsages::RENDER_ATTACHMENT.union(wgpu::TextureUsages::TEXTURE_BINDING);
+
 	pub const fn new(format: wgpu::TextureFormat, width: u32, height: u32) -> Self {
 		Self {
 			format,
@@ -33,6 +38,18 @@ impl TextureKey {
 			samples: 1,
 		}
 	}
+}
+
+/// What a buffer of the pool is: its size in bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct BufferKey {
+	pub size: u64,
+}
+
+struct PooledBuffer {
+	buffer: wgpu::Buffer,
+	last_used: u64,
+	taken: bool,
 }
 
 struct Pooled {
@@ -45,6 +62,7 @@ struct Pooled {
 /// The transient textures of the graphs.
 pub struct TexturePool {
 	textures: HashMap<TextureKey, Vec<Pooled>>,
+	buffers: HashMap<BufferKey, Vec<PooledBuffer>>,
 	/// A texture not taken for more frames than this is freed.
 	pub keep_frames: u64,
 }
@@ -53,6 +71,7 @@ impl Default for TexturePool {
 	fn default() -> Self {
 		Self {
 			textures: HashMap::new(),
+			buffers: HashMap::new(),
 			keep_frames: 3,
 		}
 	}
@@ -100,10 +119,36 @@ impl TexturePool {
 		(texture, view)
 	}
 
+	/// A buffer of `key` nobody has taken this view, made if there is none. A
+	/// buffer that was used before keeps what was written in it.
+	pub fn acquire_buffer(&mut self, device: &wgpu::Device, key: BufferKey, frame: u64) -> wgpu::Buffer {
+		let list = self.buffers.entry(key).or_default();
+		if let Some(free) = list.iter_mut().find(|pooled| !pooled.taken) {
+			free.taken = true;
+			free.last_used = frame;
+			return free.buffer.clone();
+		}
+		let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+			label: Some("Zenith Graph Buffer"),
+			size: key.size.max(16),
+			usage: super::pass::BufferDesc::USAGE,
+			mapped_at_creation: false,
+		});
+		list.push(PooledBuffer {
+			buffer: buffer.clone(),
+			last_used: frame,
+			taken: true,
+		});
+		buffer
+	}
+
 	/// Every texture is free again (a view is done: the commands of the next
 	/// one come after its own in the encoder, so they may share).
 	pub fn release_all(&mut self) {
 		for pooled in self.textures.values_mut().flatten() {
+			pooled.taken = false;
+		}
+		for pooled in self.buffers.values_mut().flatten() {
 			pooled.taken = false;
 		}
 	}
@@ -115,6 +160,15 @@ impl TexturePool {
 			list.retain(|pooled| frame.saturating_sub(pooled.last_used) <= keep);
 		}
 		self.textures.retain(|_, list| !list.is_empty());
+		for list in self.buffers.values_mut() {
+			list.retain(|pooled| frame.saturating_sub(pooled.last_used) <= keep);
+		}
+		self.buffers.retain(|_, list| !list.is_empty());
+	}
+
+	/// How many buffers the pool has.
+	pub fn buffer_count(&self) -> usize {
+		self.buffers.values().map(Vec::len).sum()
 	}
 
 	/// How many textures the pool has.

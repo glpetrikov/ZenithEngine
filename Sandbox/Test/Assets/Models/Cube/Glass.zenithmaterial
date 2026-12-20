@@ -1,0 +1,17 @@
+{
+  "uuid": "5d0a1c7e-3b64-4f18-9a52-7e8c2b4d6f10",
+  "type": "material",
+  "version": 1,
+  "shader": "standard",
+  "base_color": [
+    0.6,
+    0.8,
+    1.0,
+    0.5
+  ],
+  "roughness": 0.2,
+  "metallic": 0.0,
+  "blend": "blend",
+  "alpha_cutoff": 0.5,
+  "double_sided": false
+}

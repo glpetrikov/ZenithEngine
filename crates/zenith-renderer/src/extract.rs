@@ -17,7 +17,8 @@ use zenith_components::{IsActive, Transform};
 use crate::{
 	assets::AssetId,
 	components::{
-		Camera, CameraTarget, ClearMode, DirectionalLight, Environment, Model, PointLight, Projection, Sprite,
+		Camera, CameraTarget, ClearMode, DirectionalLight, Environment, Model, PointLight, Projection, SpotLight,
+		Sprite,
 	},
 	graph::{GraphId, ViewKey},
 	targets::RenderTargetId,
@@ -118,6 +119,20 @@ pub struct ExtractedPointLight {
 	pub range: f32,
 }
 
+/// A spot light of the frame.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExtractedSpotLight {
+	pub entity: Entity,
+	pub position: DVec3,
+	/// The way the light shines.
+	pub direction: Vec3,
+	pub color: [f32; 3],
+	pub intensity: f32,
+	pub range: f32,
+	pub inner_angle: f32,
+	pub outer_angle: f32,
+}
+
 /// The cameras of the frame, in the order they draw: by `order`, then by the
 /// entity, so it is the same every frame. The views of [`ExtraViews`] come
 /// among them.
@@ -134,6 +149,7 @@ pub struct ExtractedSprites(pub Vec<ExtractedSprite>);
 pub struct ExtractedLights {
 	pub directional: Vec<ExtractedDirectionalLight>,
 	pub point: Vec<ExtractedPointLight>,
+	pub spot: Vec<ExtractedSpotLight>,
 }
 
 /// Views the host adds without an entity (the camera of the editor). They are
@@ -222,10 +238,12 @@ pub fn extract_sprites(
 pub fn extract_lights(
 	directional: Query<(Entity, &DirectionalLight, &Transform, Option<&IsActive>)>,
 	point: Query<(Entity, &PointLight, &Transform, Option<&IsActive>)>,
+	spot: Query<(Entity, &SpotLight, &Transform, Option<&IsActive>)>,
 	mut lights: ResMut<ExtractedLights>,
 ) {
 	lights.directional.clear();
 	lights.point.clear();
+	lights.spot.clear();
 	for (entity, light, transform, is_active) in &directional {
 		if active(is_active) {
 			lights.directional.push(ExtractedDirectionalLight {
@@ -245,6 +263,20 @@ pub fn extract_lights(
 				color: light.color,
 				intensity: light.intensity,
 				range: light.range,
+			});
+		}
+	}
+	for (entity, light, transform, is_active) in &spot {
+		if active(is_active) {
+			lights.spot.push(ExtractedSpotLight {
+				entity,
+				position: transform.position,
+				direction: transform.orientation * Vec3::NEG_Z,
+				color: light.color,
+				intensity: light.intensity,
+				range: light.range,
+				inner_angle: light.inner_angle.min(light.outer_angle),
+				outer_angle: light.outer_angle.clamp(0.001, 1.55),
 			});
 		}
 	}

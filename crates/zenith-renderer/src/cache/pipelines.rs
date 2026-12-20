@@ -20,6 +20,20 @@ pub struct LayoutId(u32);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PipelineId(u32);
 
+/// A compute pipeline of the cache; valid until its shader is made again, like
+/// [`PipelineId`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ComputePipelineId(u32);
+
+/// Everything that makes a compute pipeline.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ComputeKey {
+	pub shader: ShaderId,
+	pub entry: &'static str,
+	/// The bind groups, in the order of their `@group`.
+	pub layouts: Vec<LayoutId>,
+}
+
 /// Everything that makes a render pipeline. Two passes asking with equal keys
 /// share one pipeline.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -97,6 +111,9 @@ pub struct Pipelines {
 	ids: HashMap<PipelineKey, PipelineId>,
 	made: HashMap<PipelineId, wgpu::RenderPipeline>,
 	next_pipeline: u32,
+	compute_ids: HashMap<ComputeKey, ComputePipelineId>,
+	compute_made: HashMap<ComputePipelineId, wgpu::ComputePipeline>,
+	next_compute: u32,
 }
 
 impl Pipelines {
@@ -112,6 +129,9 @@ impl Pipelines {
 			ids: HashMap::new(),
 			made: HashMap::new(),
 			next_pipeline: 0,
+			compute_ids: HashMap::new(),
+			compute_made: HashMap::new(),
+			next_compute: 0,
 		}
 	}
 
@@ -167,6 +187,14 @@ impl Pipelines {
 			let keep = key.shader != shader;
 			if !keep {
 				pipelines.remove(id);
+			}
+			keep
+		});
+		let compute = &mut self.compute_made;
+		self.compute_ids.retain(|key, id| {
+			let keep = key.shader != shader;
+			if !keep {
+				compute.remove(id);
 			}
 			keep
 		});
@@ -229,17 +257,20 @@ impl Pipelines {
 		id
 	}
 
-	fn make_pipeline(&mut self, key: &PipelineKey) -> wgpu::RenderPipeline {
-		if !self.pipeline_layouts.contains_key(&key.layouts) {
-			let layouts: Vec<Option<&wgpu::BindGroupLayout>> =
-				key.layouts.iter().map(|&id| self.get_layout(id)).collect();
+	fn ensure_pipeline_layout(&mut self, layouts: &[LayoutId]) {
+		if !self.pipeline_layouts.contains_key(layouts) {
+			let entries: Vec<Option<&wgpu::BindGroupLayout>> = layouts.iter().map(|&id| self.get_layout(id)).collect();
 			let layout = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
 				label: Some("Zenith Pipeline Layout"),
-				bind_group_layouts: &layouts,
+				bind_group_layouts: &entries,
 				immediate_size: 0,
 			});
-			self.pipeline_layouts.insert(key.layouts.clone(), layout);
+			self.pipeline_layouts.insert(layouts.to_vec(), layout);
 		}
+	}
+
+	fn make_pipeline(&mut self, key: &PipelineKey) -> wgpu::RenderPipeline {
+		self.ensure_pipeline_layout(&key.layouts);
 		let layout = self.pipeline_layouts.get(&key.layouts);
 		let name = self.shader_names.get(key.shader.0 as usize).map_or("?", String::as_str);
 		let Some(module) = self.module(key.shader) else {
@@ -284,6 +315,45 @@ impl Pipelines {
 			multiview_mask: None,
 			cache: None,
 		})
+	}
+
+	/// The compute pipeline `key` describes, made the first time it is asked
+	/// for.
+	pub fn compute_pipeline(&mut self, key: &ComputeKey) -> ComputePipelineId {
+		if let Some(&id) = self.compute_ids.get(key) {
+			return id;
+		}
+		let id = ComputePipelineId(self.next_compute);
+		self.next_compute += 1;
+		self.ensure_pipeline_layout(&key.layouts);
+		let layout = self.pipeline_layouts.get(&key.layouts);
+		let name = self.shader_names.get(key.shader.0 as usize).map_or("?", String::as_str);
+		let empty;
+		let module = if let Some(module) = self.module(key.shader) {
+			module
+		} else {
+			empty = self.device.create_shader_module(wgpu::ShaderModuleDescriptor {
+				label: Some("missing shader"),
+				source: wgpu::ShaderSource::Wgsl("".into()),
+			});
+			&empty
+		};
+		let pipeline = self.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+			label: Some(name),
+			layout,
+			module,
+			entry_point: Some(key.entry),
+			compilation_options: wgpu::PipelineCompilationOptions::default(),
+			cache: None,
+		});
+		self.compute_made.insert(id, pipeline);
+		self.compute_ids.insert(key.clone(), id);
+		id
+	}
+
+	/// The compute pipeline `id`, unless its shader was made again since.
+	pub fn get_compute_pipeline(&self, id: ComputePipelineId) -> Option<&wgpu::ComputePipeline> {
+		self.compute_made.get(&id)
 	}
 
 	/// The pipeline `id`, unless its shader was made again since.
