@@ -1,5 +1,7 @@
-// zenith-shader: Zenith/shadow 1
+// zenith-shader: Zenith/shadow 2
 // The shadow pass: the depth of the meshes seen from the light.
+
+import package::Zenith::common::{world_position, clip_position};
 
 struct Light {
 	view_proj: mat4x4<f32>,
@@ -19,7 +21,7 @@ struct Instance {
 }
 
 @vertex
-fn vs_main(vertex: Vertex, instance: Instance) -> @builtin(position) vec4<f32> {
+fn vs_main(vertex: Vertex, instance: Instance) -> @builtin(position) @invariant vec4<f32> {
 	let model = mat4x4<f32>(instance.model_0, instance.model_1, instance.model_2, instance.model_3);
-	return light.view_proj * model * vec4<f32>(vertex.position, 1.0);
+	return clip_position(light.view_proj, world_position(model, vertex.position));
 }

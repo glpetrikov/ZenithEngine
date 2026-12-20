@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/standard 4
+// zenith-shader: Zenith/standard 5
 // The standard material, as drawn by `zenith.opaque` and `zenith.transparent`.
 //
 // Group 0: what the pass was given (camera, lights, scene, environment,
@@ -12,7 +12,7 @@
 // roughness) is the reflection.
 
 import package::Zenith::common::{
-	Camera, Lights, GpuLight, Scene, Material, GRID_X, GRID_Y, GRID_Z, CELL_SIZE,
+	Camera, Lights, GpuLight, Scene, Material, GRID_X, GRID_Y, GRID_Z, CELL_SIZE, world_position, clip_position,
 };
 
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -48,7 +48,7 @@ struct Instance {
 }
 
 struct VertexOutput {
-	@builtin(position) clip: vec4<f32>,
+	@builtin(position) @invariant clip: vec4<f32>,
 	@location(0) uv: vec2<f32>,
 	@location(1) normal: vec3<f32>,
 	@location(2) world: vec3<f32>,
@@ -58,9 +58,9 @@ struct VertexOutput {
 fn vs_main(vertex: Vertex, instance: Instance) -> VertexOutput {
 	let model = mat4x4<f32>(instance.model_0, instance.model_1, instance.model_2, instance.model_3);
 	let normal_matrix = mat3x3<f32>(instance.normal_0.xyz, instance.normal_1.xyz, instance.normal_2.xyz);
-	let world = model * vec4<f32>(vertex.position, 1.0);
+	let world = world_position(model, vertex.position);
 	var out: VertexOutput;
-	out.clip = camera.proj * camera.view * world;
+	out.clip = clip_position(camera.view_proj, world);
 	out.uv = vertex.uv;
 	out.normal = normalize(normal_matrix * vertex.normal);
 	out.world = world.xyz;

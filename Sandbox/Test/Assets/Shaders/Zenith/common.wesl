@@ -1,8 +1,23 @@
-// zenith-shader: Zenith/common 3
+// zenith-shader: Zenith/common 4
 // The structs the passes that draw meshes agree on with the shaders: the
 // camera, the lights and the scene (group 0) and the material (group 1). Their
 // Rust twins are `CameraUniform`, `LightsUniform`, `SceneUniform` and
 // `MaterialUniform`; change both together.
+
+// The position of a point of a model in the world, relative to the camera, and its
+// place on the screen. Every vertex shader that writes depth, or that is
+// drawn against the depth of another pass (the pre-pass and the pass that
+// shades after it test for an equal depth), takes the position from these two
+// functions and marks `@builtin(position)` with `@invariant`: the same
+// operations in the same order give the same bits in every shader, and a
+// pixel is never lost to the last digit of the depth.
+fn world_position(model: mat4x4<f32>, position: vec3<f32>) -> vec4<f32> {
+	return model * vec4<f32>(position, 1.0);
+}
+
+fn clip_position(view_proj: mat4x4<f32>, world: vec4<f32>) -> vec4<f32> {
+	return view_proj * world;
+}
 
 struct Camera {
 	view: mat4x4<f32>,
