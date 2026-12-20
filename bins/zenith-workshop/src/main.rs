@@ -4,10 +4,12 @@
 mod assets;
 mod crash_log;
 mod files;
+mod hierarchy;
 mod history;
 mod mcp;
 mod menu;
 mod resize;
+mod selection;
 mod status_bar;
 mod text_input;
 mod theme;
@@ -54,6 +56,9 @@ fn main() -> Result<(), Report> {
 			cx.set_global(theme);
 
 			cx.set_global(undo::UndoStack::new(256));
+
+			cx.set_global(selection::Selection::default());
+
 			cx.on_action(|_: &Undo, cx: &mut App| undo::undo(cx));
 			cx.on_action(|_: &Redo, cx: &mut App| undo::redo(cx));
 			cx.bind_keys([
@@ -101,10 +106,13 @@ fn main() -> Result<(), Report> {
 			cx.open_window(options, |_, cx| {
 				cx.new(|cx| {
 					cx.observe_global::<undo::UndoStack>(|_, cx| cx.notify()).detach();
+					let viewport = cx.new(Viewport::new);
+					let hierarchy = cx.new(|_| hierarchy::Hierarchy::new(viewport.clone()));
 					WorkshopWindow {
 						toolbar: cx.new(|_| Toolbar::default()),
 						files: cx.new(|cx| Files::new(files::default_root(), cx)),
-						viewport: cx.new(Viewport::new),
+						viewport,
+						hierarchy,
 						side_width: theme::length(cx, "side.width"),
 						drag: None,
 					}
@@ -144,6 +152,7 @@ struct WorkshopWindow {
 	toolbar: Entity<Toolbar>,
 	files: Entity<Files>,
 	viewport: Entity<Viewport>,
+	hierarchy: Entity<hierarchy::Hierarchy>,
 	side_width: Pixels,
 	/// Mouse x and panel width when the drag started.
 	drag: Option<(Pixels, Pixels)>,
@@ -226,7 +235,7 @@ impl Render for WorkshopWindow {
 			.flex_col()
 			.border_l_1()
 			.border_color(theme::color(cx, "border"))
-			.child(pane("Hierarchy", cx))
+			.child(self.hierarchy.clone())
 			.child(pane("Details", cx));
 
 		div()

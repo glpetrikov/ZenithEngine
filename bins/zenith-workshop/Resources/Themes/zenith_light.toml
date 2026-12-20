@@ -30,6 +30,7 @@ border = "#141414"
 "input.focus" = "$accent_muted"
 "input.selection" = "$accent_muted"
 "input.cursor" = "#1f1f1f"
+selection = "$accent_muted"
 
 [Style]
 rounding = 6

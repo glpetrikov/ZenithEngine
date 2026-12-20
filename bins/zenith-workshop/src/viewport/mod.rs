@@ -77,6 +77,11 @@ impl Viewport {
 		}
 	}
 
+	/// The world the viewport shows, once a GPU was found.
+	pub fn world(&self) -> Option<&zenith_world::World> {
+		self.gpu.as_ref().map(|gpu| &gpu.world)
+	}
+
 	/// Gives an input event to the world of the viewport.
 	fn send(&mut self, event: InputEvent) {
 		if let Some(gpu) = &mut self.gpu {
