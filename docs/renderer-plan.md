@@ -50,7 +50,7 @@ what the contract gives.
 | Where input nodes get data | `&World`, read only; the other passes read their slots | proposed |
 | Render schedule | The host's, not the world's: the runtime (the editor) keeps it and runs it on the world | decided |
 | Settings | `RenderSettings`, a resource apart from the graph, plain data that can be saved | decided |
-| Precision | Positions stay f64 until prepare; the GPU gets camera-relative f32 | proposed |
+| Precision | Positions stay f64 until prepare; the GPU gets camera-relative f32; what is still open is in section 26 (stage 13a) | proposed |
 | Windows | No winit in the crate; the host gives sizes and the surface target | proposed |
 | Cache eviction | By time unused, not by reference count | proposed |
 | WebGL2 | Not supported; drop the `webgl` feature of wgpu | proposed |
@@ -885,6 +885,7 @@ Every stage ends with something that can be checked.
 12. **The graph editor** with imnodes. *Done.* See [Editor.md](Editor.md).
 12a. **Reversed-Z (inverted depth), before everything that follows.** *Done* (`crates/zenith-renderer/src/depth.rs`; `Projection::reversed_matrix`; the shaders `sky` and `standard` are version 2; `Projection::matrix` stays the usual one for gizmos; the flicker check is covered by the depth math in unit tests, not by a picture). Depth is stored the other way round: near is 1 and far is 0, with an infinite far plane. A float depth buffer has most of its precision near zero, and the usual projection spends it near the camera, where it is not needed; reversed-Z puts the precision where the far surfaces are, so z-fighting goes away in almost every scene, also with a far plane at thousands of meters and with the large worlds the camera-relative positions already allow. How: the projection is `perspective_infinite_reverse_rh` (the far plane is dropped; an orthographic camera uses a reversed range), the depth is cleared to 0 instead of 1 (`depth_attachment` and `clear_created`), every depth test compares `Greater` or `GreaterEqual` instead of `Less`, the shaders that read depth (the sky, the lines, the grid, soft effects later) treat 0 as the far plane, the shadow maps and the depth of the editor passes follow the same rule, and `Depth32Float` stays (it is what makes this work; a 24-bit integer depth gains nothing). A single `DEPTH_CLEAR` and a single `DEPTH_COMPARE` constant in the crate, so nothing else knows the convention. It goes first because every later stage (PBR, clustered lights, the depth pre-pass, DoF, SSAO, decals, culling) reads depth, and the cost of changing the convention only grows. Check: two big planes a few millimeters apart at 2 km from the camera do not flicker; the existing tests for the sky, the sprites and the editor passes pass unchanged; a far plane of 100 000 shows no loss near the camera.
 13. **Clustered forward and the buffers.** *Done.* Compute passes and buffer slots in the graph, frame buffers with history, the depth pre-pass with the thin G-buffer (`depth`, `normal`, `velocity`, `entity_id`), `light_cull`, lights in storage buffers, `SpotLight`, MSAA and **culling** (see "Culling"): frustum culling first (on the CPU, in `prepare`, per view and per shadow cascade, with the bounds of `GpuMesh`), distance culling, then the depth pyramid and occlusion culling from the depth pre-pass. Check: 500 point lights in a scene give the same picture as the loop over all of them, and the frame is faster; a scene of 10 000 models with most of them behind the camera draws only the ones in view (the number drawn is shown in the stats), and the picture is the same as with no culling. What was built: `SlotKind::Buffer` slots (`BufferDesc`, sized by bytes or by a parameter) and `PassCategory::Compute` with `begin_compute_pass` and compute pipelines in the cache; textures with `history` (a pair per view, swapped every frame), `msaa` and `lazy` (not made if nobody reads it); lights in storage buffers (`GpuLight`, the `max_lights` parameter of `zenith.input_lights`) with `SpotLight`; `zenith.depth_prepass` (depth, and lazily `normal`, `velocity`, `entity_id`; `zenith.opaque` then draws with `GreaterEqual` and no depth write); `zenith.light_cull` (a 16 x 9 x 24 grid, 128 lights a cell, the `light_grid` buffer slot; a pass without the grid loops over all lights, which is the reference the test compares to); `zenith.resolve` (MSAA and the depth for the passes after it); the settings `msaa` (1 or 4) and `render_scale` (50 to 200 percent); culling: frustum, distance (`cull_distance`, `cull_min_size`) on the CPU, and occlusion on the GPU (`zenith.occlusion_cull`: the depth of the last frame as a pyramid, built by `zenith.resolve`, one thread per instance, the instances that stay are packed and drawn with `draw_indexed_indirect`; `occlusion_culling` turns it off); the `RenderStats` resource (models, models in view, and the count the GPU drew, which comes a few frames late). Measured on 1280 x 720 with 500 point lights: 4 ms a frame with the grid against 11 ms with the loop over all lights (the ignored test `the_grid_makes_the_frame_faster`). Three tails were closed after the first version: (1) `zenith.resolve` also resolves `normal`, `velocity` and `entity_id` when they are linked (the pre-pass output to the input of the same name, the `resolved_` output to the reader): each pixel takes its **first sample**, nothing is averaged, as a mean of two ids is the id of nothing; for that `entity_id` is `Rg16Uint` (the number in two 16-bit halves, which read as one little-endian `u32` is the number), because a 32-bit format does not multisample; without MSAA it is a copy; (2) shadow casters are culled against the **box of the light** (`zenith.shadow` tests the sphere of every caster against the frustum of its light matrix, not the camera, so a model behind the camera still casts its shadow, and one outside the box is not drawn; `ViewStats::shadow_casters` counts them); the same rule is for each cascade and each shadow light when those come; (3) transparent models go through a second `zenith.occlusion_cull` node with `ordered: true` and the pyramid of the first one (input `pyramid`): they are tested against the opaque depth, keep their far-to-near order (a hidden one stays in its place as nothing, instead of being packed), and are never written to the depth (`ViewStats::transparent_drawn` counts the ones that stay).
+13a. **No shaking in large worlds** (section 26). Shadow box snapped to texels, the `f64` hierarchy, `prev_model` and the camera delta in `f64`, transform interpolation between physics ticks, things attached to the camera in view space. Check: see section 26.
 14. **Post-processing**, in steps. Each step is its own nodes of the graph, off when left out, and leaves the engine working; they are not one big piece. The order is the order of the picture: first what the colors mean, then what is added to them, then what cleans the edges, and last the effects that need history.
     - **14.1 Exposure and tone mapping.** Automatic exposure (a histogram of the scene luminance, eye adaptation over time, the compensation in EV), more tone mappers (Khronos PBR Neutral, AgX), the vignette. Check: a dark room and a bright street in one scene both look right, and the eyes adapt in a second or two.
     - **14.2 Bloom and lens effects.** Bloom (a downsample and upsample chain from true HDR, a threshold and an intensity), glare and starburst, anamorphic streaks, ghost and halo lens flare (section 23). Check: the sun and a lamp glow, a flare follows a bright light across the screen.
@@ -1840,3 +1841,54 @@ before bloom and the tone mapping. It needs the depth and the color (it works
 with the buffers that exist today, so it does not wait for the thin G-buffer of
 stage 13). The editor draws a "focus plane" in the Viewport when the camera
 is selected. Check: see stage 15.
+
+## 26. Large worlds: objects that do not shake
+
+The renderer works in `f32` (the GPU has no useful `f64`), while `Transform`
+and the physics keep `f64`. An `f32` has 24 bits of precision: at 10 km from
+the origin the step is about 1 mm, at 1000 km about 6 cm, so anything that goes
+to the GPU as a world position shakes. The rule of the plan (section 3,
+"Precision") already says how it is solved: positions stay `f64` on the CPU,
+and the GPU only ever sees numbers relative to the camera. What is done today:
+the model matrix is made in `f64` and the camera position is taken off before
+the cast to `f32` (`InstanceData::model_matrix`), and the view matrix has only
+the rotation. This section lists what is still open, so nothing shakes.
+
+### Where the shaking comes from, and what to do
+
+| Source | What happens | The fix |
+| --- | --- | --- |
+| Parents and children | a world matrix multiplied in `f32` loses the position | compose the hierarchy in `f64` (the world matrix of an entity is `DMat4`), subtract the camera, then cast; this is the job of the extract step, not the shaders |
+| Big meshes | the vertices of a terrain or a ship 10 km long are `f32` in model space, far from the model's own origin | split big meshes into chunks with the origin in the middle of each; the importer warns when a mesh is more than a few km across |
+| The previous matrix (motion blur, TAA, occlusion) | `prev_model` is made with the camera of that frame; if it is mixed with the current camera in `f32`, a still object seems to move | keep the previous camera position in `f64`, express `prev_model` relative to the previous camera, and give the shader the `f64` difference of the two cameras (the occlusion pass already does this: `delta`) |
+| Shadow maps | the box of the light is centered on the camera, so the texels slide over the world when the camera moves, and the edges of shadows swim | snap the center of the box (or of each cascade) to a whole texel of the map, in `f64` world space, then make the relative matrix |
+| Fixed-step physics | the transform changes 50 times a second and the picture 144: the object steps | keep the transform of the last two ticks and interpolate between them (in `f64`) at render time; the render schedule reads the interpolated one |
+| Things attached to the camera (a weapon, a HUD in 3D) | their world position carries the shaking of the camera | draw them in view space (the camera is the origin), not in world space |
+| Sprites, lines, gizmos, the grid of the editor | any pass with its own position math can break the rule | every pass takes positions relative to the camera, `f64` to `f32` at one place (`prepare`); a check in the review of new passes |
+| The sky and atmosphere | the height above a planet is meaningless as `f32` | the camera height and the planet center are `f64` on the CPU, the uniform has the already reduced numbers |
+| Depth | far surfaces z-fight | reversed-Z with an infinite far plane (stage 12a, done) |
+| Camera jitter of TAA | a deliberate sub-pixel shift, not a bug, but it must not be mixed with the camera position | it goes into the projection matrix only |
+
+### Floating origin (a later option)
+
+Camera-relative rendering is enough for the drawing. The physics, audio and
+scripts still compute in `f64` around the world origin, which is good to about
+10^12 m, far more than a game needs. If a project needs more (a solar system),
+the engine can shift the origin: when the camera is farther than a set
+distance, every `f64` position is moved by a whole number of cells, with the
+physics told about it. This is not planned for the first version.
+
+### Stage
+
+13a. **No shaking in large worlds.** The list above, in this order: the shadow
+box snapped to texels, the `f64` hierarchy in extract, `prev_model` and the
+camera delta in `f64` for the passes that read the previous frame, transform
+interpolation between physics ticks (with the scripting and physics side, made
+by Gleb), view-space drawing for things attached to the camera, and a warning
+for meshes that are too big. Check (tests with a headless picture): an object
+at 10^7 m from the origin, with the camera moving 1 mm a frame, changes the
+picture smoothly and the same way as at the origin (the difference between
+the two pictures is below one level of the 8-bit color); the edge of a shadow
+does not move by more than a texel when the camera moves by less than a texel;
+a still object far from the origin has zero velocity in the G-buffer; a child
+of a child at 10^6 m does not drift from its parent.
