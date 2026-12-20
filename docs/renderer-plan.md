@@ -1167,6 +1167,8 @@ What it needs from the graph:
 
 *Picking (done): `zenith_renderer::pick` has `PickRequest(Option<PickQuery { host, pixel }>)` and `PickResult(Option<Option<Entity>>)`, and the node `zenith.pick` of the editor graph reads `resolved_entity_id`: it copies the one texel under the pixel into a small buffer and maps it without waiting for the GPU (the answer comes a few frames later; `None` until then, `Some(None)` for nothing). With no request it copies nothing. The pixel is in the pixels of the target of the view; a view that is a part of the target, or drawn at another scale, is accounted for.*
 
+*Selection frame (done, stage 14.7): the resource `pick::Outlined(Vec<Entity>)` (the editor writes it every frame) and the node `zenith.outline` of the editor graph, after the tone mapping. It reads `resolved_entity_id` and draws into `color`: a pixel is the frame where it is not a selected entity itself and one is within `width` pixels (outside the object, so it never covers it). Parameters: `color` (default `#ff8a00`, sRGB) and `width` (2 px of the target; the radius follows the `render_scale` of the picture). With nothing selected the node does nothing. The width is not multiplied by the DPI scale of a window: the renderer does not know it, so the host sets `width` in the graph for a HiDPI screen.*
+
 Forward+ has no fat G-buffer for lighting. What the effects need (ambient
 occlusion, reflections, decals, motion blur, picking, outlines) comes from a
 **thin G-buffer** that the depth pre-pass writes as extra color targets, so

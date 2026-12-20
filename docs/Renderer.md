@@ -40,6 +40,10 @@ final grade) is part of the plan.
 - **Picking.** `pick::PickRequest` and `pick::PickResult` resources and the node
   `zenith.pick` (in the editor graph, after `resolve`): the entity under a pixel of
   a view, read from `entity_id` without waiting for the GPU.
+- **Selection frame.** `pick::Outlined` (the entities to frame, written by the
+  editor every frame) and the node `zenith.outline` after `tonemap` in the editor
+  graph: an orange frame (`color`, `width` in pixels of the target) outside the
+  selected entities; nothing is drawn without a selection.
 - **Frame context.** The camera, the lights and the environment are not wired
   between passes. Their input nodes are frame providers: every pass reads them
   by the name of the slot, a graph without them gets them with the default

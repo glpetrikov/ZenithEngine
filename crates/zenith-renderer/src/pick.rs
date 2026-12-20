@@ -177,3 +177,8 @@ pub fn finish(world: &mut World) {
 		shared.mapping.store(false, Ordering::Release);
 	});
 }
+
+/// The entities that get a frame around them (`zenith.outline`). The editor
+/// writes it every frame; with nothing in it the node draws nothing.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Outlined(pub Vec<Entity>);

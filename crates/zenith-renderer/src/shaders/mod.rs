@@ -36,6 +36,8 @@ pub const OCCLUSION_CULL: &str = "Zenith/occlusion_cull";
 pub const HIZ_BUILD: &str = "Zenith/hiz_build";
 /// One sample a pixel from the multisampled normal, velocity and entity id.
 pub const GBUFFER_RESOLVE: &str = "Zenith/gbuffer_resolve";
+/// The frame around the selected entities.
+pub const OUTLINE: &str = "Zenith/outline";
 /// The structs the shaders of the passes share.
 pub const COMMON: &str = "Zenith/common";
 /// One mip level of a texture from the one above it. Inside the cache: it is
@@ -47,7 +49,7 @@ pub const MIPMAP_SOURCE: &str = include_str!("mipmap.wesl");
 pub const MAGENTA: &str = "Zenith/magenta";
 
 /// The engine's copies, by name.
-pub const ENGINE: [(&str, &str); 14] = [
+pub const ENGINE: [(&str, &str); 15] = [
 	(COMMON, include_str!("common.wesl")),
 	(STANDARD, include_str!("standard.wesl")),
 	(TONEMAP, include_str!("tonemap.wesl")),
@@ -61,6 +63,7 @@ pub const ENGINE: [(&str, &str); 14] = [
 	(OCCLUSION_CULL, include_str!("occlusion_cull.wesl")),
 	(HIZ_BUILD, include_str!("hiz_build.wesl")),
 	(GBUFFER_RESOLVE, include_str!("gbuffer_resolve.wesl")),
+	(OUTLINE, include_str!("outline.wesl")),
 	(MAGENTA, include_str!("magenta.wesl")),
 ];
 

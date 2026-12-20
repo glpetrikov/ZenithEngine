@@ -149,6 +149,7 @@ fn init_frame_resources(world: &mut World) {
 	world.init_resource::<pick::PickRequest>();
 	world.init_resource::<pick::PickResult>();
 	world.init_resource::<pick::PickInbox>();
+	world.init_resource::<pick::Outlined>();
 	world.init_resource::<prepare::SpriteLists>();
 	world.init_resource::<prepare::ReloadShaders>();
 	world.init_resource::<passes::editor::GizmoLines>();

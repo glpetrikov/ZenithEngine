@@ -9,6 +9,7 @@ pub mod inputs;
 pub mod light_cull;
 pub mod occlusion;
 pub mod opaque;
+pub mod outline;
 pub mod output;
 pub mod pick;
 pub mod resolve;
@@ -39,6 +40,7 @@ pub fn register(passes: &mut PassRegistry) {
 	passes.register::<tonemap::Tonemap>();
 	passes.register::<resolve::Resolve>();
 	passes.register::<pick::Pick>();
+	passes.register::<outline::SelectionOutline>();
 	passes.register::<output::Output>();
 	passes.register::<editor::Grid>();
 	passes.register::<editor::Gizmos>();

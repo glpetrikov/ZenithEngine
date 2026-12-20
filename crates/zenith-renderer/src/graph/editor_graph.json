@@ -23,7 +23,8 @@
     { "id": 14, "pass": "editor.grid", "params": { "extent": 60 }, "editor": { "pos": [1400, 120] } },
     { "id": 15, "pass": "editor.gizmos", "editor": { "pos": [1700, 120] } },
     { "id": 16, "pass": "editor.outline", "editor": { "pos": [2000, 120] } },
-    { "id": 23, "pass": "zenith.pick", "editor": { "pos": [2300, 300] } }
+    { "id": 23, "pass": "zenith.pick", "editor": { "pos": [2300, 300] } },
+    { "id": 24, "pass": "zenith.outline", "params": { "color": [1.0, 0.541, 0.0, 1.0], "width": 2.0 }, "editor": { "pos": [2600, 300] } }
   ],
   "links": [
     { "from": [2, "meshes"], "to": [21, "meshes"] },
@@ -58,6 +59,8 @@
     { "from": [20, "resolved_entity_id"], "to": [23, "entity_id"] },
     { "from": [20, "resolved_color"], "to": [23, "color"] },
     { "from": [23, "color"], "to": [4, "hdr"] },
-    { "from": [4, "color"], "to": [5, "color"] }
+    { "from": [20, "resolved_entity_id"], "to": [24, "entity_id"] },
+    { "from": [4, "color"], "to": [24, "color"] },
+    { "from": [24, "color"], "to": [5, "color"] }
   ]
 }
