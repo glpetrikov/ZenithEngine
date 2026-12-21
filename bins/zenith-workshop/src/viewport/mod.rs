@@ -12,17 +12,20 @@ use std::{cell::Cell, rc::Rc, sync::Arc, time::Instant};
 use bevy_ecs::{prelude::IntoScheduleConfigs, schedule::Schedule};
 use gpui::{
 	Bounds, Context, Corners, DispatchPhase, Entity, FocusHandle, IntoElement, KeyDownEvent, KeyUpEvent, Modifiers,
-	ModifiersChangedEvent, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Render, RenderImage, ScrollEvent,
-	Window, canvas, div, prelude::*,
+	ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Render,
+	RenderImage, ScrollEvent, Window, canvas, div, prelude::*,
 };
 use readback::Readback;
 use zenith_input::InputEvent;
 use zenith_renderer::{
 	RenderSet,
+	pick::{Outlined, PickQuery, PickRequest, PickResult},
 	targets::{RenderTargetId, RenderTargets},
 	wgpu,
 };
 use zenith_world::Time;
+
+use crate::{selection, selection::Selection};
 
 /// What the viewport has once a GPU was found.
 struct Gpu {
@@ -45,6 +48,9 @@ pub struct Viewport {
 	/// The modifiers GPUI reported last, to see which changed.
 	modifiers: Modifiers,
 	last_frame: Instant,
+
+	/// Where the left button went down, while it is held.
+	press: Option<Point<Pixels>>,
 }
 impl Viewport {
 	pub fn new(cx: &mut Context<Self>) -> Self {
@@ -74,6 +80,25 @@ impl Viewport {
 			focus: cx.focus_handle(),
 			modifiers: Modifiers::default(),
 			last_frame: Instant::now(),
+			press: None,
+		}
+	}
+
+	/// Asks the renderer which entity is under `pixel` of the viewport picture.
+	fn pick(&mut self, pixel: (u32, u32)) {
+		if let Some(gpu) = &mut self.gpu {
+			gpu.world.world_mut().resource_mut::<PickRequest>().0 = Some(PickQuery {
+				host: scene::CAMERA,
+				pixel,
+			});
+		}
+	}
+
+	/// Takes the answer of the renderer, if it came, and selects it.
+	fn take_pick(&mut self, cx: &mut Context<Self>) {
+		let Some(gpu) = &mut self.gpu else { return };
+		if let Some(hit) = gpu.world.world_mut().resource_mut::<PickResult>().0.take() {
+			selection::select(hit, cx);
 		}
 	}
 
@@ -107,6 +132,8 @@ impl Viewport {
 		ecs.resource_mut::<Time>().advance(dt);
 		ecs.resource_mut::<RenderTargets>()
 			.resize(&gpu.device, gpu.target, (width, height));
+		let selected = cx.global::<Selection>().0;
+		ecs.resource_mut::<Outlined>().0 = selected.into_iter().collect();
 		gpu.schedule.run(ecs);
 		if let Some(target) = ecs.resource::<RenderTargets>().get(gpu.target) {
 			gpu.readback.copy(&gpu.device, &gpu.queue, &target.texture);
@@ -119,6 +146,8 @@ impl Viewport {
 			// Each picture takes space in GPUI's atlas until it is dropped.
 			cx.drop_image(old, Some(window));
 		}
+
+		self.take_pick(cx);
 	}
 }
 impl Render for Viewport {
@@ -187,17 +216,31 @@ fn listen(bounds: Bounds<Pixels>, viewport: &Entity<Viewport>, focus: &FocusHand
 			return;
 		}
 		focus.focus(window, cx);
-		if let Some(button) = input::mouse_button(event.button) {
-			this.update(cx, |this, _| this.send(InputEvent::MouseDown(button)));
-		}
+		let click = event.button == MouseButton::Left && !event.modifiers.alt;
+		this.update(cx, |this, _| {
+			this.press = click.then_some(event.position);
+			if let Some(button) = input::mouse_button(event.button) {
+				this.send(InputEvent::MouseDown(button));
+			}
+		});
 	});
 	let this = viewport.clone();
 	window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
-		if phase == DispatchPhase::Bubble
-			&& let Some(button) = input::mouse_button(event.button)
-		{
-			this.update(cx, |this, _| this.send(InputEvent::MouseUp(button)));
+		if phase != DispatchPhase::Bubble {
+			return;
 		}
+		this.update(cx, |this, _| {
+			if event.button == MouseButton::Left
+				&& let Some(start) = this.press.take()
+				&& (event.position - start).magnitude() < 4.0
+			{
+				let local = event.position - bounds.origin;
+				this.pick(((f32::from(local.x) * scale) as u32, (f32::from(local.y) * scale) as u32));
+			}
+			if let Some(button) = input::mouse_button(event.button) {
+				this.send(InputEvent::MouseUp(button));
+			}
+		});
 	});
 	let this = viewport.clone();
 	window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
