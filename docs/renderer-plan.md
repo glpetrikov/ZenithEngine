@@ -524,6 +524,8 @@ together.
 | `zenith.fxaa` | `hdr` (read) | `color` (creates, HDR) | `threshold`, `min_threshold`, `subpixel` |
 | `zenith.smaa` | `hdr` (read) | `color` (creates, HDR) | `threshold`, `max_steps` |
 | `zenith.taa` | `hdr`, `velocity`, `depth` (read) | `color` (creates, HDR, history) | `feedback`, `sharpness`, `samples`, `jitter_scale` |
+| `zenith.ao` | `hdr`, `depth`, `normal` (read) | `color` (HDR), `ao` (`R8Unorm`) | `radius`, `falloff`, `intensity`, `power`, `slices`, `steps` |
+| `zenith.fog` | `hdr`, `depth` (read) | `color` (HDR) | `color`, `density`, `height_falloff`, `base_height`, `start_distance`, `max_opacity`, `sky_fog`, `sky_distance` |
 | `zenith.auto_exposure` | `hdr` (read) | `exposure` (data) | `compensation`, `min_ev`, `max_ev`, `speed_up`, `speed_down`, `low`, `high` |
 | `zenith.output` | `color` (read) | none | none |
 
@@ -1236,7 +1238,7 @@ number of shadowed lights is a budget, not a limit of the shader.
 | Image based lighting from the environment picture | done (diffuse and specular from the same picture) |
 | Prefiltered specular (roughness in the mips), irradiance as spherical harmonics, BRDF lookup | planned, stage 18 |
 | Reflection probes (box-projected) | later |
-| SSAO, as GTAO (depth and normal) | planned, stage 14.4 |
+| SSAO, as GTAO (depth and normal) | done, stage 14.4 |
 | Screen-space reflections (hierarchical depth march) | later |
 | Specular occlusion from AO | planned, stage 16 (it needs the specular term of the PBR model; the AO buffer comes from stage 14.4) |
 
@@ -1256,7 +1258,7 @@ graph):
 
 | Effect | Notes | State |
 | --- | --- | --- |
-| Fog | exponential height fog, a color or the sky | planned, stage 14.4 |
+| Fog | exponential height fog, a color (the sky as the color is not done) | done, stage 14.4 |
 | Bloom | downsample and upsample chain (no big blur), a threshold and an intensity | done, stage 14.2 |
 | Automatic exposure | a histogram of the scene luminance, eye adaptation over time | done, stage 14.1 |
 | Depth of field | circle of confusion from depth, near and far blur, a bokeh gather | planned early, stage 15, section 25 |

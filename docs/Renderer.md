@@ -27,6 +27,11 @@ final grade) is part of the plan.
   params `threshold`, `knee`, `intensity`, `levels`, `radius`,
   `flare_intensity`, `ghosts`, `ghost_spacing`, `halo_width`, `ghost_strength`,
   `halo_strength`, `chromatic`, `streak_intensity`, `streak_length`),
+  `ao` (GTAO from `depth` and `normal` of `resolve`; outputs `color` and the
+  occlusion `ao`; params `radius`, `falloff`, `intensity`, `power`, `slices`,
+  `steps`), `fog` (exponential height fog from `hdr` and `depth`; params
+  `color`, `density`, `height_falloff`, `base_height`, `start_distance`,
+  `max_opacity`, `sky_fog`, `sky_distance`),
   `fxaa`, `smaa` and `taa` (anti-aliasing on the HDR picture: `hdr` in,
   `color` out; `taa` also reads `velocity` and `depth` of `resolve`, jitters the
   camera and keeps a history; params `feedback`, `sharpness`, `samples`,

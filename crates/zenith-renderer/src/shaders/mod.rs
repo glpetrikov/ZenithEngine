@@ -30,6 +30,10 @@ pub const LIGHT_CULL: &str = "Zenith/light_cull";
 pub const FXAA: &str = "Zenith/fxaa";
 /// Morphological anti-aliasing.
 pub const SMAA: &str = "Zenith/smaa";
+/// Ambient occlusion (GTAO).
+pub const AO: &str = "Zenith/ao";
+/// Exponential height fog.
+pub const FOG: &str = "Zenith/fog";
 /// Temporal anti-aliasing.
 pub const TAA: &str = "Zenith/taa";
 /// Bloom and lens effects.
@@ -61,7 +65,7 @@ pub const MIPMAP_SOURCE: &str = include_str!("mipmap.wesl");
 pub const MAGENTA: &str = "Zenith/magenta";
 
 /// The engine's copies, by name.
-pub const ENGINE: [(&str, &str); 21] = [
+pub const ENGINE: [(&str, &str); 23] = [
 	(COMMON, include_str!("common.wesl")),
 	(STANDARD, include_str!("standard.wesl")),
 	(TONEMAP, include_str!("tonemap.wesl")),
@@ -76,6 +80,8 @@ pub const ENGINE: [(&str, &str); 21] = [
 	(FXAA, include_str!("fxaa.wesl")),
 	(SMAA, include_str!("smaa.wesl")),
 	(TAA, include_str!("taa.wesl")),
+	(AO, include_str!("ao.wesl")),
+	(FOG, include_str!("fog.wesl")),
 	(DEPTH_PREPASS, include_str!("depth_prepass.wesl")),
 	(DEPTH_RESOLVE, include_str!("depth_resolve.wesl")),
 	(OCCLUSION_CULL, include_str!("occlusion_cull.wesl")),

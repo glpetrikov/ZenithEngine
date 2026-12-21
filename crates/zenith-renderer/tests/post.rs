@@ -382,3 +382,125 @@ fn taa_follows_the_motion_without_a_trail() {
 		"no trail behind a moving camera: {trail} against {moved} for the move"
 	);
 }
+
+/// A cube that rests on a floor, so there is a corner between them.
+fn corner_scene() -> Option<Scene> {
+	let mut scene = Scene::new()?;
+	scene.spawn_cube(DVec3::new(0.0, -0.9, 0.0));
+	scene.spawn_box(DVec3::new(0.0, -1.5, 0.0), DVec3::new(10.0, 0.2, 10.0));
+	scene.look_from_above(None);
+	Some(scene)
+}
+
+/// Puts the ambient occlusion in front of the tone mapper, with the depth and
+/// the normal of the G-buffer.
+fn with_ao(desc: &mut GraphDesc, params: &[(&str, serde_json::Value)]) {
+	let id = insert_post(desc, "zenith.ao", "hdr", "color", params);
+	desc.connect(SlotRef::new(PREPASS, "normal"), SlotRef::new(RESOLVE, "normal"));
+	desc.connect(SlotRef::new(RESOLVE, "resolved_normal"), SlotRef::new(id, "normal"));
+	desc.connect(SlotRef::new(RESOLVE, "resolved_depth"), SlotRef::new(id, "depth"));
+}
+
+#[test]
+fn ambient_occlusion_darkens_corners_and_nothing_else() {
+	let Some(mut scene) = corner_scene() else {
+		return;
+	};
+	edit_graph(&mut scene, |desc| set_param(desc, TONEMAP, "operator", "none"));
+	scene.render_frames(4);
+	let plain = scene.image();
+	edit_graph(&mut scene, |desc| with_ao(desc, &[("radius", 0.8.into())]));
+	scene.render_frames(4);
+	let occluded = scene.image();
+	let size = common::SIZE as usize;
+	let ratio = |i: usize| f32::from(occluded[i][1]) / f32::from(plain[i][1].max(1));
+	let darkest = (0..occluded.len()).map(ratio).fold(f32::MAX, f32::min);
+	assert!(darkest < 0.85, "a corner is darker: {darkest}");
+	assert!(
+		(0..occluded.len()).all(|i| ratio(i) < 1.02),
+		"occlusion never brightens"
+	);
+	// The sky at the top is not touched.
+	assert!(
+		(0..size).all(|x| (ratio(x) - 1.0).abs() < 0.02),
+		"the sky has no occlusion"
+	);
+	let dark = (0..occluded.len()).filter(|&i| ratio(i) < 0.97).count();
+	assert!(dark < occluded.len() / 2, "most of the picture stays: {dark} darkened");
+}
+
+#[test]
+fn fog_thickens_with_the_distance() {
+	let Some(mut scene) = corner_scene() else {
+		return;
+	};
+	edit_graph(&mut scene, |desc| set_param(desc, TONEMAP, "operator", "none"));
+	scene.render_frames(4);
+	let plain = scene.image();
+	edit_graph(&mut scene, |desc| {
+		let id = insert_post(
+			desc,
+			"zenith.fog",
+			"hdr",
+			"color",
+			&[
+				("color", serde_json::json!([1.0, 0.0, 1.0, 1.0])),
+				("density", 0.08.into()),
+				("height_falloff", 0.0.into()),
+				("sky_fog", 0.0.into()),
+			],
+		);
+		desc.connect(SlotRef::new(RESOLVE, "resolved_depth"), SlotRef::new(id, "depth"));
+	});
+	scene.render_frames(4);
+	let fogged = scene.image();
+	let size = common::SIZE as usize;
+	// Green is what the magenta fog takes away. The floor: near is the bottom
+	// of the picture, far is under the horizon.
+	let kept = |image: &[[u8; 4]], y: usize| f32::from(image[y * size + 4][1]);
+	let near = kept(&fogged, size - 2) / kept(&plain, size - 2).max(1.0);
+	let far = kept(&fogged, size * 3 / 5) / kept(&plain, size * 3 / 5).max(1.0);
+	assert!(far < near, "the far floor is fogged more: {far} against {near}");
+	assert!(far < 0.9, "the far floor is clearly fogged: {far}");
+	// The sky is left alone with `sky_fog` 0.
+	assert_eq!(plain[..size], fogged[..size]);
+}
+
+#[test]
+#[ignore = "writes the pictures of the ambient occlusion and the fog to target/tmp"]
+fn write_ao_and_fog_pictures() {
+	let Some(mut scene) = corner_scene() else {
+		return;
+	};
+	std::fs::create_dir_all(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp")).expect("folder");
+	let size = common::SIZE;
+	let zoom = 6;
+	let mut sheet = image::RgbImage::new((size * zoom + 8) * 3, size * zoom);
+	for i in 0..3 {
+		edit_graph(&mut scene, |desc| match i {
+			0 => {}
+			1 => with_ao(desc, &[("radius", 0.8.into())]),
+			_ => {
+				let id = insert_post(
+					desc,
+					"zenith.fog",
+					"hdr",
+					"color",
+					&[("density", 0.05.into()), ("height_falloff", 0.0.into())],
+				);
+				desc.connect(SlotRef::new(RESOLVE, "resolved_depth"), SlotRef::new(id, "depth"));
+			}
+		});
+		scene.render_frames(4);
+		let image = scene.image();
+		for y in 0..size * zoom {
+			for x in 0..size * zoom {
+				let p = image[((y / zoom) * size + x / zoom) as usize];
+				sheet.put_pixel(i * (size * zoom + 8) + x, y, image::Rgb([p[0], p[1], p[2]]));
+			}
+		}
+	}
+	sheet
+		.save(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp/ao_fog.png"))
+		.expect("write");
+}
