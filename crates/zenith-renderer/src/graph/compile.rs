@@ -115,6 +115,9 @@ pub(crate) struct Resource {
 	pub skipped: bool,
 	/// Where it is made, for messages: `#3.color`.
 	pub name: String,
+	/// A pass samples it: the target of the view cannot be, so it gets a
+	/// texture of its own of the same format.
+	pub sampled: bool,
 }
 
 impl Resource {
@@ -123,6 +126,7 @@ impl Resource {
 			self.kind,
 			ResourceKind::Texture {
 				format: FormatRule::ViewTarget,
+				physical: None,
 				..
 			}
 		)
@@ -619,6 +623,7 @@ impl<'a> Compiler<'a> {
 		self.resources.push(Resource {
 			kind,
 			skipped: false,
+			sampled: false,
 			name: format!("{node}.{slot}"),
 		});
 		ResourceId(self.resources.len() - 1)
@@ -747,12 +752,25 @@ impl<'a> Compiler<'a> {
 			.map(|(&resource, id)| (position.get(id).copied().unwrap_or(0), resource))
 			.collect();
 		by_start.sort_unstable();
+		for ((id, name), (resource, _)) in &self.inputs {
+			let Some((_, desc)) = self.nodes.get(id) else {
+				continue;
+			};
+			let read = desc
+				.inputs
+				.iter()
+				.any(|input| input.name == name.as_str() && input.access == Access::Read);
+			if read && desc.category != PassCategory::Output {
+				self.resources[resource.0].sampled = true;
+			}
+		}
 		// Each physical texture, with the last position it is used at.
 		let mut physical: Vec<((FormatRule, ResolvedSize, bool), usize)> = Vec::new();
 		for (start, resource) in by_start {
 			if self.resources[resource.0].skipped {
 				continue;
 			}
+			let sampled = self.resources[resource.0].sampled;
 			let ResourceKind::Texture {
 				format,
 				size,
@@ -765,7 +783,7 @@ impl<'a> Compiler<'a> {
 			};
 			// The target of the view is made once, and a history texture is a
 			// pair of its own.
-			if *format == FormatRule::ViewTarget || *history {
+			if (*format == FormatRule::ViewTarget && !sampled) || *history {
 				continue;
 			}
 			let key = (*format, *size, *msaa);

@@ -519,7 +519,8 @@ together.
 | `zenith.sky` | `camera`, `environment`, `color` (write), `depth` (read) | `color` (pass-through) | `intensity` |
 | `zenith.transparent` | `camera`, `meshes`, `lights` (optional), `environment` (optional), `color` (write), `depth` (read), `shadow_map` (optional) | `color` (pass-through) | none |
 | `zenith.sprites` | `camera`, `sprites`, `color` (write), `depth` (write) | `color`, `depth` (pass-through) | `depth_test` |
-| `zenith.tonemap` | `hdr` (read) | `color` (creates, `ViewTarget`) | `operator`, `exposure` |
+| `zenith.tonemap` | `hdr` (read), `exposure` (optional data) | `color` (creates, `ViewTarget`) | `operator`, `exposure`, `vignette` |
+| `zenith.auto_exposure` | `hdr` (read) | `exposure` (data) | `compensation`, `min_ev`, `max_ev`, `speed_up`, `speed_down`, `low`, `high` |
 | `zenith.output` | `color` (read) | none | none |
 
 ## 11. `GpuCache`
@@ -1253,10 +1254,10 @@ graph):
 | --- | --- | --- |
 | Fog | exponential height fog, a color or the sky | planned, stage 14.4 |
 | Bloom | downsample and upsample chain (no big blur), a threshold and an intensity | planned, stage 14.2 |
-| Automatic exposure | a histogram of the scene luminance, eye adaptation over time | planned, stage 14.1 |
+| Automatic exposure | a histogram of the scene luminance, eye adaptation over time | done, stage 14.1 |
 | Depth of field | circle of confusion from depth, near and far blur, a bokeh gather | planned early, stage 15, section 25 |
 | Motion blur | from the velocity buffer | planned, stage 14.6 |
-| Tone mapping | ACES, Reinhard, none; AgX and Khronos PBR Neutral to add | done / planned, stage 14.1 |
+| Tone mapping | ACES, Reinhard, AgX, Khronos PBR Neutral, none | done, stage 14.1 |
 | Color grading | a 3D lookup table and the usual sliders (contrast, saturation, white balance) | planned, stage 14.5 |
 | Decals | boxes projected onto the depth and the normal | later |
 | Outline | silhouette from `entity_id`, editor selection first | planned, stage 14.7 |

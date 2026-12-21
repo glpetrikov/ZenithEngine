@@ -2,18 +2,20 @@
 //! the target of the view.
 
 use bytemuck::{Pod, Zeroable};
+use wgpu::util::DeviceExt;
 use zenith_error::{ZResult, ZenithError};
 
+use super::auto_exposure::ExposureData;
 use crate::{
 	cache::{LayoutId, PipelineId, PipelineKey, SamplerKey},
 	graph::{
 		ExecContext, InitContext, InputDesc, OutputDesc, ParamDesc, ParamMap, PassAction, PassCategory, PassDesc,
-		PrepareContext, RenderPass, SlotKind, TextureDesc,
+		PrepareContext, RenderPass, SlotKind, TextureDesc, pass::data,
 	},
 	shaders,
 };
 
-const OPERATORS: [&str; 3] = ["aces", "reinhard", "none"];
+const OPERATORS: [&str; 5] = ["aces", "reinhard", "none", "agx", "neutral"];
 
 /// What the shader reads (`Params` of `tonemap.wgsl`).
 #[repr(C)]
@@ -21,10 +23,11 @@ const OPERATORS: [&str; 3] = ["aces", "reinhard", "none"];
 struct Params {
 	exposure: f32,
 	operator: u32,
-	_pad: [u32; 2],
+	vignette: f32,
+	_pad: u32,
 }
 
-const fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 3] {
+const fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 4] {
 	[
 		wgpu::BindGroupLayoutEntry {
 			binding: 0,
@@ -52,6 +55,16 @@ const fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 3] {
 			},
 			count: None,
 		},
+		wgpu::BindGroupLayoutEntry {
+			binding: 3,
+			visibility: wgpu::ShaderStages::FRAGMENT,
+			ty: wgpu::BindingType::Buffer {
+				ty: wgpu::BufferBindingType::Storage { read_only: true },
+				has_dynamic_offset: false,
+				min_binding_size: wgpu::BufferSize::new(16),
+			},
+			count: None,
+		},
 	]
 }
 
@@ -63,6 +76,9 @@ struct ViewBuffer(Option<wgpu::Buffer>);
 pub struct Tonemap {
 	exposure: f32,
 	operator: u32,
+	vignette: f32,
+	/// The exposure used when no node measures one.
+	no_exposure: Option<wgpu::Buffer>,
 	layout: Option<LayoutId>,
 	// The pass of one view is prepared and recorded before the next view's.
 	pipeline: Option<PipelineId>,
@@ -74,6 +90,8 @@ impl Default for Tonemap {
 		Self {
 			exposure: 1.0,
 			operator: 0,
+			vignette: 0.0,
+			no_exposure: None,
 			layout: None,
 			pipeline: None,
 			group: None,
@@ -85,13 +103,20 @@ impl RenderPass for Tonemap {
 	fn describe() -> PassDesc {
 		PassDesc::new("zenith.tonemap", "Tonemap", PassCategory::Post)
 			.input(InputDesc::read("hdr", SlotKind::Color))
+			.input(InputDesc::read("exposure", SlotKind::data(data::EXPOSURE)).optional())
 			.output(OutputDesc::create("color", SlotKind::Color, TextureDesc::VIEW_TARGET))
 			.param(ParamDesc::enumeration("operator", &OPERATORS, "aces"))
 			.param(ParamDesc::float("exposure", 1.0).range(0.0, 64.0))
+			.param(
+				ParamDesc::float("vignette", 0.0)
+					.range(0.0, 1.0)
+					.tooltip("How dark the corners get"),
+			)
 	}
 
 	fn set_params(&mut self, params: &ParamMap) -> ZResult<()> {
 		self.exposure = params.float("exposure").unwrap_or(1.0);
+		self.vignette = params.float("vignette").unwrap_or(0.0).clamp(0.0, 1.0);
 		let operator = params.str("operator").unwrap_or("aces");
 		self.operator = OPERATORS
 			.iter()
@@ -103,6 +128,11 @@ impl RenderPass for Tonemap {
 
 	fn init(&mut self, ctx: &mut InitContext<'_>) -> ZResult<()> {
 		self.layout = Some(ctx.cache.layout(&layout_entries()));
+		self.no_exposure = Some(ctx.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+			label: Some("Zenith No Exposure"),
+			contents: bytemuck::cast_slice(&[1.0_f32, 0.0, 0.0, 0.0]),
+			usage: wgpu::BufferUsages::STORAGE,
+		}));
 		if ctx.cache.named_shader(shaders::TONEMAP).is_none() {
 			return Err(ZenithError::Other(format!("no shader {}", shaders::TONEMAP)));
 		}
@@ -124,7 +154,15 @@ impl RenderPass for Tonemap {
 		let params = Params {
 			exposure: self.exposure,
 			operator: self.operator,
-			_pad: [0; 2],
+			vignette: self.vignette,
+			_pad: 0,
+		};
+		let Some(exposure) = ctx
+			.data::<ExposureData>("exposure")
+			.map(|data| data.0.clone())
+			.or_else(|| self.no_exposure.clone())
+		else {
+			return PassAction::Skip;
 		};
 		let device = ctx.device;
 		let buffer = ctx
@@ -155,6 +193,10 @@ impl RenderPass for Tonemap {
 				wgpu::BindGroupEntry {
 					binding: 2,
 					resource: buffer.as_entire_binding(),
+				},
+				wgpu::BindGroupEntry {
+					binding: 3,
+					resource: exposure.as_entire_binding(),
 				},
 			],
 		));

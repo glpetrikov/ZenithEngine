@@ -49,6 +49,8 @@ pub mod data {
 	pub const SPRITES: &str = "sprites";
 	/// The pyramid of the depth of the last frame, for occlusion culling.
 	pub const HIZ: &str = "hiz";
+	/// The exposure measured from the picture.
+	pub const EXPOSURE: &str = "exposure";
 }
 
 /// What a pass does with an input.

@@ -3,8 +3,10 @@
 //! [`register`] puts them in a [`PassRegistry`]; `zenith-renderer` does it
 //! for its own registry at start.
 
+pub mod auto_exposure;
 pub mod depth_prepass;
 pub mod editor;
+pub mod fullscreen;
 pub mod inputs;
 pub mod light_cull;
 pub mod light_heatmap;
@@ -43,6 +45,7 @@ pub fn register(passes: &mut PassRegistry) {
 	passes.register::<resolve::Resolve>();
 	passes.register::<pick::Pick>();
 	passes.register::<outline::SelectionOutline>();
+	passes.register::<auto_exposure::AutoExposure>();
 	passes.register::<output::Output>();
 	passes.register::<editor::Grid>();
 	passes.register::<editor::Gizmos>();

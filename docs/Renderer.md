@@ -21,7 +21,11 @@ final grade) is part of the plan.
   texture versions, a stable order, shared physical textures. Passes are
   registered in a `PassRegistry` with their slots and parameters.
 - **Passes.** `input_meshes`, `input_sprites`, `shadow`, `opaque`, `sky`,
-  `transparent`, `sprites`, `tonemap` (ACES or Reinhard, with `exposure`),
+  `transparent`, `sprites`, `tonemap` (`operator`: aces, reinhard, agx, neutral, none; `exposure`;
+  `vignette`; reads the optional `exposure` data of `auto_exposure`),
+  `auto_exposure` (histogram of the picture, eye adaptation; params
+  `compensation` in EV, `min_ev`, `max_ev`, `speed_up`, `speed_down`, `low`,
+  `high`),
   `output`, and the editor passes `editor.grid`, `editor.gizmos`,
   `editor.outline`. HDR scene color is `Rgba16Float`.
 - **Clustered forward and culling (stage 13).** Compute passes and buffer
