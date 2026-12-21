@@ -63,7 +63,7 @@ fn the_engine_writes_its_shaders_once_and_leaves_changes_alone() {
 		project
 			.read_string(&tonemap_path())
 			.expect("read")
-			.starts_with("// zenith-shader: Zenith/tonemap 1")
+			.starts_with("// zenith-shader: Zenith/tonemap 2")
 	);
 }
 
