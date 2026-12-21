@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/light_cull 2
+// zenith-shader: Zenith/light_cull 3
 // Sorts the point and spot lights into the cells of the grid (see
 // `prepare/cluster.rs`): one thread per cell works out the box of the cell in
 // view space and marks the lights whose range reaches it.
@@ -14,7 +14,7 @@ struct Cluster {
 	view: mat4x4<f32>,
 	// x, y, z: the grid; w: the number of lights.
 	grid: vec4<u32>,
-	// x: near; y: far.
+	// x: near; y: far; z: where the first slice ends.
 	depth: vec4<f32>,
 }
 
@@ -41,13 +41,18 @@ fn at_depth(x: f32, y: f32, distance: f32) -> vec3<f32> {
 
 // The distance along the view direction at which slice `k` starts.
 fn slice_start(k: u32) -> f32 {
+	// One slice from the near plane to `first`, the rest by the logarithm.
 	let near = cluster.depth.x;
 	let far = cluster.depth.y;
+	let first = cluster.depth.z;
+	if (k == 0u) {
+		return near;
+	}
 	if (k >= GRID_Z) {
 		// Past the last slice: it goes on.
 		return 1.0e6;
 	}
-	return near * pow(far / near, f32(k) / f32(GRID_Z));
+	return first * pow(far / first, f32(k - 1u) / f32(GRID_Z - 1u));
 }
 
 @compute @workgroup_size(64)

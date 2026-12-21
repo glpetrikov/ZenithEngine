@@ -12,8 +12,8 @@ import package::Zenith::common::{Camera, GpuLight, GRID_X, GRID_Y, GRID_Z};
 struct Params {
 	// x, y, width, height of the part of the target the view draws, in pixels.
 	viewport: vec4<f32>,
-	// x, y: the size of the depth in texels; z: near; w: slices per unit of
-	// ln(distance).
+	// x, y: the size of the depth in texels; z: where the first slice ends;
+	// w: slices per unit of ln(distance) past it.
 	grid: vec4<f32>,
 	// x: the count that is full red; y: the mode; z: the number of lights.
 	scale: vec4<f32>,
@@ -66,8 +66,11 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 	let world = h.xyz / h.w;
 
 	let view_z = -(camera.view * vec4<f32>(world, 1.0)).z;
-	let slice_f = floor(log(max(view_z, params.grid.z) / params.grid.z) * params.grid.w);
-	let slice = u32(clamp(slice_f, 0.0, f32(GRID_Z - 1u)));
+	var slice = 0u;
+	if (view_z >= params.grid.z) {
+		let past = floor(log(view_z / params.grid.z) * params.grid.w);
+		slice = 1u + u32(clamp(past, 0.0, f32(GRID_Z - 2u)));
+	}
 	let tile_x = u32(clamp(center.x * f32(GRID_X), 0.0, f32(GRID_X - 1u)));
 	let tile_y = u32(clamp(center.y * f32(GRID_Y), 0.0, f32(GRID_Y - 1u)));
 	let room = arrayLength(&light_grid) / (GRID_X * GRID_Y * GRID_Z);

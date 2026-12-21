@@ -15,7 +15,7 @@ use crate::{
 		ExecContext, InitContext, InputDesc, OutputDesc, ParamDesc, ParamMap, PassAction, PassCategory, PassDesc,
 		PrepareContext, RenderPass, SlotKind,
 	},
-	prepare::cluster::{GRID_Z, depth_range, grid_fits},
+	prepare::cluster::{depth_range, grid_fits, slice_scale},
 	shaders,
 };
 
@@ -130,10 +130,15 @@ impl RenderPass for LightHeatmap {
 			return PassAction::Skip;
 		}
 		let [x, y, width, height] = ctx.view.viewport_pixels();
-		let (near, far) = depth_range(camera.uniform.viewport[2], camera.uniform.viewport[3]);
+		let (near, far) = (camera.uniform.viewport[2], camera.uniform.viewport[3]);
 		let params = Params {
 			viewport: [x as f32, y as f32, width as f32, height as f32],
-			grid: [size.0 as f32, size.1 as f32, near, GRID_Z as f32 / (far / near).ln()],
+			grid: [
+				size.0 as f32,
+				size.1 as f32,
+				depth_range(near, far).0,
+				slice_scale(near, far),
+			],
 			scale: [self.full, self.mode as f32, lights.count as f32, 0.0],
 		};
 		let device = ctx.device;

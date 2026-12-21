@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/standard 6
+// zenith-shader: Zenith/standard 7
 // The standard material, as drawn by `zenith.opaque` and `zenith.transparent`.
 //
 // Group 0: what the pass was given (camera, lights, scene, environment,
@@ -127,8 +127,12 @@ fn point_light_color(
 // The place of the bits of the cell of a pixel in `light_grid`.
 fn cell_start(frag: vec4<f32>, world: vec3<f32>) -> u32 {
 	let view_z = -(camera.view * vec4<f32>(world, 1.0)).z;
-	let slice_f = floor(log(max(view_z, scene.cluster.x) / scene.cluster.x) * scene.cluster.y);
-	let slice = u32(clamp(slice_f, 0.0, f32(GRID_Z - 1u)));
+	// Slice 0 is up to `cluster.x`, the logarithm starts there.
+	var slice = 0u;
+	if (view_z >= scene.cluster.x) {
+		let past = floor(log(view_z / scene.cluster.x) * scene.cluster.y);
+		slice = 1u + u32(clamp(past, 0.0, f32(GRID_Z - 2u)));
+	}
 	let tile_x = u32(clamp(frag.x / scene.render.x * f32(GRID_X), 0.0, f32(GRID_X - 1u)));
 	let tile_y = u32(clamp(frag.y / scene.render.y * f32(GRID_Y), 0.0, f32(GRID_Y - 1u)));
 	let words = arrayLength(&light_grid) / (GRID_X * GRID_Y * GRID_Z);

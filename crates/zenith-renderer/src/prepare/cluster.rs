@@ -38,20 +38,38 @@ pub const fn grid_fits(bytes: u64, lights: u32) -> bool {
 /// The farthest the slices go: past it, the last slice goes on.
 pub const MAX_FAR: f32 = 500.0;
 
-/// The depths the grid is cut at: `near`, and `far` limited by [`MAX_FAR`].
+/// Where the first slice ends.
+///
+/// It is one slice from the near plane to here, and the logarithm starts here:
+/// with it from a near plane of 0.1 most of the
+/// slices would be spent on the first metre, and the far ones would be metres
+/// deep.
+pub const FIRST_SLICE: f32 = 1.0;
+
+/// The depths the grid is cut at: where the first slice ends
+/// ([`FIRST_SLICE`], or the near plane if that is farther), and where the last
+/// one starts to go on (`far`, limited by [`MAX_FAR`]).
 pub fn depth_range(near: f32, far: f32) -> (f32, f32) {
-	let near = near.max(1e-4);
-	(near, far.clamp(near * 2.0, MAX_FAR.max(near * 2.0)))
+	let first = near.max(FIRST_SLICE);
+	(first, far.clamp(first * 2.0, MAX_FAR.max(first * 2.0)))
+}
+
+/// The slices per unit of `ln(distance)` past the first one.
+pub fn slice_scale(near: f32, far: f32) -> f32 {
+	let (first, far) = depth_range(near, far);
+	(GRID_Z - 1) as f32 / (far / first).ln()
 }
 
 /// The slice a distance along the view direction is in (the same as the
 /// shader works out).
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // clamped
 pub fn slice_of(distance: f32, near: f32, far: f32) -> u32 {
-	let (near, far) = depth_range(near, far);
-	let scale = GRID_Z as f32 / (far / near).ln();
-	let slice = ((distance.max(near) / near).ln() * scale).floor();
-	(slice.max(0.0) as u32).min(GRID_Z - 1)
+	let (first, _) = depth_range(near, far);
+	if distance < first {
+		return 0;
+	}
+	let slice = 1.0 + ((distance / first).ln() * slice_scale(near, far)).floor();
+	(slice.max(1.0) as u32).min(GRID_Z - 1)
 }
 
 /// What the pass that sorts the lights is told (`Cluster` of
@@ -64,18 +82,18 @@ pub struct ClusterUniform {
 	pub view: [[f32; 4]; 4],
 	/// x, y, z: the grid; w: the number of lights.
 	pub grid: [u32; 4],
-	/// x: near; y: far (see [`depth_range`]).
+	/// x: near; y: far; z: where the first slice ends (see [`depth_range`]).
 	pub depth: [f32; 4],
 }
 
 impl ClusterUniform {
 	pub fn new(proj: Mat4, view: Mat4, lights: u32, near: f32, far: f32) -> Self {
-		let (near, far) = depth_range(near, far);
+		let (first, far) = depth_range(near, far);
 		Self {
 			inv_proj: proj.inverse().to_cols_array_2d(),
 			view: view.to_cols_array_2d(),
 			grid: [GRID_X, GRID_Y, GRID_Z, lights],
-			depth: [near, far, 0.0, 0.0],
+			depth: [near.max(1e-4), far, first, 0.0],
 		}
 	}
 }
@@ -89,6 +107,9 @@ mod tests {
 		let (near, far) = (0.1, 100.0);
 		assert_eq!(slice_of(0.01, near, far), 0, "before the near plane");
 		assert_eq!(slice_of(near, near, far), 0);
+		assert_eq!(slice_of(0.99, near, far), 0, "one slice up to the first metre");
+		assert_eq!(slice_of(1.01, near, far), 1);
+		assert_eq!(slice_of(5.0, 5.0, far), 1, "a near plane past the first slice");
 		assert_eq!(slice_of(1e6, near, far), GRID_Z - 1, "past the far one, the last");
 		let mut last = 0;
 		for i in 0..200 {

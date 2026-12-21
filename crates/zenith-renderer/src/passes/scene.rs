@@ -245,10 +245,10 @@ impl SceneBindings {
 		let grid = grid.filter(|grid| crate::prepare::cluster::grid_fits(grid.size(), count));
 		if grid.is_some() && point_lights.is_some() {
 			let camera = camera.uniform;
-			let (near, far) = crate::prepare::cluster::depth_range(camera.viewport[2], camera.viewport[3]);
+			let (near, far) = (camera.viewport[2], camera.viewport[3]);
 			scene.cluster = [
-				near,
-				crate::prepare::cluster::GRID_Z as f32 / (far / near).ln(),
+				crate::prepare::cluster::depth_range(near, far).0,
+				crate::prepare::cluster::slice_scale(near, far),
 				1.0,
 				0.0,
 			];

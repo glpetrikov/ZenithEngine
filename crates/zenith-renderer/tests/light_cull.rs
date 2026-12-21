@@ -384,6 +384,15 @@ fn lights_per_cell_and_per_pixel() {
 		"cells with lights: {}, lights in one: mean {:.1}, most {}",
 		cells.cells, cells.mean, cells.max
 	);
+	let folder = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"));
+	image::save_buffer(
+		folder.join("light_scene.png"),
+		scene.image().as_flattened(),
+		1280,
+		720,
+		image::ColorType::Rgba8,
+	)
+	.expect("write the frame");
 	let [held, reaching] = per_pixel(&mut scene);
 	eprintln!("per pixel, in its cell: mean {:.1}, most {}", held.0, held.1);
 	eprintln!("per pixel, reaching it: mean {:.1}, most {}", reaching.0, reaching.1);
