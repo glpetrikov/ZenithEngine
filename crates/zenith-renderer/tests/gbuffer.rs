@@ -216,7 +216,16 @@ fn the_g_buffer_has_the_entity_the_normal_and_the_velocity_of_each_pixel() {
 
 	// Still: no velocity.
 	let velocity = seen("velocity").expect("velocity");
-	assert_eq!(texel(&scene, &velocity, middle.0, middle.1), [0; 4]);
+	// (A zero may carry a sign.)
+	let still = texel(&scene, &velocity, middle.0, middle.1);
+	assert!(
+		still
+			.as_chunks::<2>()
+			.0
+			.iter()
+			.all(|half| u16::from_le_bytes(*half) << 1 == 0),
+		"{still:?}"
+	);
 
 	// Moved to the right: the pixel moves right.
 	let mut query = scene.world.world_mut().query::<&mut Transform>();
