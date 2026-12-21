@@ -38,7 +38,7 @@ fn the_engine_writes_its_shaders_once_and_leaves_changes_alone() {
 
 	// A copy that was changed on purpose is not written over.
 	project
-		.write(&tonemap_path(), b"// zenith-shader: Zenith/tonemap 1\n// mine\n")
+		.write(&tonemap_path(), b"// zenith-shader: Zenith/tonemap 2\n// mine\n")
 		.expect("write");
 	let again = install_engine_shaders(&project).expect("install again");
 	assert_eq!(again.written, Vec::<String>::new());
@@ -47,7 +47,7 @@ fn the_engine_writes_its_shaders_once_and_leaves_changes_alone() {
 
 	// An older version is reported, and still not touched.
 	project
-		.write(&tonemap_path(), b"// zenith-shader: Zenith/tonemap 0\n")
+		.write(&tonemap_path(), b"// zenith-shader: Zenith/tonemap 1\n")
 		.expect("write");
 	let older = install_engine_shaders(&project).expect("install over older");
 	assert_eq!(older.newer_in_engine, [TONEMAP]);
