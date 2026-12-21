@@ -37,6 +37,13 @@ impl Serialize for ColorValue {
 	}
 }
 
+/// A style value: a number (`width = 2`) or a text (`font = "JetBrains Mono"`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum StyleValue {
+	Number(f32),
+	Text(String),
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ThemeType {
 	#[default]
@@ -45,7 +52,7 @@ pub enum ThemeType {
 	Light,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct Theme {
 	pub name: String,
@@ -56,12 +63,11 @@ pub struct Theme {
 	pub based_on: Option<String>,
 	#[serde(default)]
 	pub palette: HashMap<String, Color>,
-	#[serde(default)]
+	#[serde(default, deserialize_with = "flat_colors")]
 	pub colors: HashMap<String, ColorValue>,
-	#[serde(default)]
-	pub style: HashMap<String, f32>,
+	#[serde(default, deserialize_with = "flat_style")]
+	pub style: HashMap<String, StyleValue>,
 }
-
 /// A theme that is ready to draw with: palette references are gone.
 #[derive(Debug, Clone)]
 pub struct ResolvedTheme {
@@ -73,7 +79,7 @@ pub struct ResolvedTheme {
 #[derive(Debug, Clone)]
 struct Layer {
 	colors: HashMap<String, Color>,
-	style: HashMap<String, f32>,
+	style: HashMap<String, StyleValue>,
 }
 
 impl ResolvedTheme {
@@ -103,16 +109,29 @@ impl ResolvedTheme {
 		self.kind
 	}
 
-	/// Each theme is asked for `menu.hover`, then `hover`, before its base.
+	/// Each theme is asked for `files.tile.hover`, `tile.hover`, then
+	/// `hover`, before its base.
 	#[must_use]
 	pub fn color(&self, key: &str) -> Option<&Color> {
 		self.layers.iter().find_map(|layer| lookup(&layer.colors, key))
 	}
 
-	/// Same order as [`Self::color`].
+	/// A number style; a text under the same key counts as missing.
 	#[must_use]
 	pub fn style(&self, key: &str) -> Option<f32> {
-		self.layers.iter().find_map(|layer| lookup(&layer.style, key)).copied()
+		self.layers.iter().find_map(|layer| match lookup(&layer.style, key)? {
+			StyleValue::Number(n) => Some(*n),
+			StyleValue::Text(_) => None,
+		})
+	}
+
+	/// A text style, like a font name or `upper`.
+	#[must_use]
+	pub fn text(&self, key: &str) -> Option<&str> {
+		self.layers.iter().find_map(|layer| match lookup(&layer.style, key)? {
+			StyleValue::Text(s) => Some(s.as_str()),
+			StyleValue::Number(_) => None,
+		})
 	}
 }
 
@@ -142,10 +161,67 @@ impl Layer {
 		})
 	}
 }
-
+/// `files.tile.hover`, then `tile.hover`, then `hover`.
 fn lookup<'a, T>(map: &'a HashMap<String, T>, key: &str) -> Option<&'a T> {
-	map.get(key)
-		.or_else(|| key.rsplit_once('.').and_then(|(_, name)| map.get(name)))
+	let mut rest = key;
+	loop {
+		if let Some(value) = map.get(rest) {
+			return Some(value);
+		}
+		rest = rest.split_once('.')?.1;
+	}
+}
+
+/// `[Colors.menu] hover`, `menu.hover` and `"menu.hover"` all become the
+/// key `menu.hover`.
+fn flatten(table: toml::Table, prefix: &str, out: &mut Vec<(String, toml::Value)>) {
+	for (key, value) in table {
+		let key = if prefix.is_empty() {
+			key
+		} else {
+			format!("{prefix}.{key}")
+		};
+		match value {
+			toml::Value::Table(inner) => flatten(inner, &key, out),
+			value => out.push((key, value)),
+		}
+	}
+}
+
+fn leaves<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<(String, toml::Value)>, D::Error> {
+	let mut out = Vec::new();
+	flatten(toml::Table::deserialize(deserializer)?, "", &mut out);
+	Ok(out)
+}
+
+fn flat_colors<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<HashMap<String, ColorValue>, D::Error> {
+	leaves(deserializer)?
+		.into_iter()
+		.map(|(key, value)| {
+			let color = ColorValue::deserialize(value)
+				.map_err(|error| serde::de::Error::custom(format!("color `{key}`: {error}")))?;
+			Ok((key, color))
+		})
+		.collect()
+}
+
+fn flat_style<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<HashMap<String, StyleValue>, D::Error> {
+	leaves(deserializer)?
+		.into_iter()
+		.map(|(key, value)| {
+			let value = match value {
+				toml::Value::Integer(n) => StyleValue::Number(n as f32),
+				toml::Value::Float(f) => StyleValue::Number(f as f32),
+				toml::Value::String(s) => StyleValue::Text(s),
+				other => {
+					return Err(serde::de::Error::custom(format!(
+						"style `{key}`: expected a number or a text, got {other}"
+					)));
+				}
+			};
+			Ok((key, value))
+		})
+		.collect()
 }
 
 impl Theme {
@@ -157,7 +233,6 @@ impl Theme {
 		toml::from_str(text)
 	}
 }
-
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -172,6 +247,23 @@ mod tests {
 			theme.color("menu.hover").map(|color| color.to_css_hex().to_string()),
 			Some("#ff0000".to_string()),
 			"child wins"
+		);
+		Ok(())
+	}
+
+	#[test]
+	fn nested_tables_and_text_styles() -> Result<(), Box<dyn std::error::Error>> {
+		let theme = Theme::parse(
+			"Name = \"T\"\n[Colors.files]\ntile = \"#ffffff\"\n[Style.files.tile]\nfont = \"Mono\"\npadding = 4",
+		)?;
+		let theme = ResolvedTheme::new(&[theme])?;
+
+		assert!(theme.color("files.tile").is_some(), "nested color");
+		assert_eq!(theme.text("files.tile.font"), Some("Mono"), "text style");
+		assert_eq!(
+			theme.style("big.files.tile.padding"),
+			Some(4.0),
+			"falls back level by level"
 		);
 		Ok(())
 	}

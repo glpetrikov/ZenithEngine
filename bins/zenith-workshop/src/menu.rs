@@ -1,30 +1,25 @@
 use gpui::{App, Deferred, Div, Pixels, Point, SharedString, Stateful, anchored, deferred, div, prelude::*};
 
-use crate::theme;
+use crate::{layout, theme};
 
 /// The box of a drop-down list.
 pub fn panel(cx: &App) -> Div {
-	div()
+	// The theme's glow, if any, replaces this shadow.
+	theme::styled(div().shadow_lg(), cx, "menu")
 		.flex_none()
-		.w(theme::length(cx, "menu.width"))
-		.py_1()
-		.rounded(theme::length(cx, "menu.rounding"))
-		.bg(theme::color(cx, "menu.background"))
-		.text_color(theme::color(cx, "menu.text"))
-		.shadow_lg()
+		.w(layout::MENU_WIDTH)
 		.occlude()
 }
 
 pub fn row(label: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
-	let label = label.into();
-	let hover = theme::color(cx, "menu.hover");
+	let label: SharedString = label.into();
+	let hover = theme::color(cx, "menu.row.hover");
+	let text = theme::label(cx, "menu.row", &label);
 
-	div()
-		.id(label.clone())
-		.px_3()
-		.py_1()
+	theme::styled(div(), cx, "menu.row")
+		.id(label)
 		.hover(move |style| style.bg(hover))
-		.child(label)
+		.child(text)
 }
 
 #[allow(dead_code)] // for the context menus, not wired yet

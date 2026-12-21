@@ -1,0 +1,225 @@
+Name = "Studio Dark"
+ThemeType = "Dark"
+Description = "Deep cool gray, blue accent, glowing project badge"
+
+[Palette]
+base = "#0f1012"
+panel = "#18191c"
+editor = "#141518"
+raised = "#26282c"
+line = "#2a2c30"
+text = "#dfe1e5"
+muted = "#7e828a"
+accent = "#3574f0"
+accent_soft = "#22355a"
+folder = "#9aa0b0"
+glow = "#e0663a59"
+glow_end = "#e0663a00"
+play = "#5fb865"
+close = "#c42b1c"
+none = "#00000000"
+
+[Colors]
+background = "$base"
+text = "$text"
+muted = "$muted"
+hover = "$raised"
+border = "$line"
+selection = "$accent_soft"
+glow_color = "$none"
+corner_color = "$none"
+
+[Colors.toolbar]
+background = "$panel"
+
+[Colors.toolbar.logo]
+color = "$text"
+glow = "$glow"
+glow_end = "$glow_end"
+
+[Colors.toolbar.button]
+background = "$none"
+hover = "$raised"
+border = "$none"
+
+[Colors.toolbar.play]
+background = "$none"
+hover = "$raised"
+active = "$play"
+
+[Colors.titlebar.button]
+hover = "$raised"
+
+[Colors.titlebar.close]
+hover = "$close"
+
+[Colors.menu]
+background = "$panel"
+border = "$line"
+
+[Colors.menu.row]
+background = "$none"
+hover = "$accent_soft"
+
+[Colors.panel]
+background = "$panel"
+
+[Colors.panel.header]
+background = "$none"
+text = "$text"
+border = "$none"
+
+[Colors.status_bar]
+background = "$panel"
+text = "$muted"
+
+[Colors.viewport]
+background = "$editor"
+border = "$none"
+
+[Colors.files]
+background = "$panel"
+
+[Colors.files.tree]
+background = "$none"
+
+[Colors.files.tree.row]
+background = "$none"
+hover = "$raised"
+selected = "$accent_soft"
+arrow = "$muted"
+folder = "$folder"
+
+[Colors.files.header]
+background = "$none"
+
+[Colors.files.nav]
+background = "$none"
+hover = "$raised"
+icon = "$muted"
+
+[Colors.files.crumb]
+background = "$none"
+hover = "$raised"
+
+[Colors.files.tile]
+background = "$none"
+hover = "$raised"
+selected = "$accent_soft"
+border = "$none"
+folder = "$folder"
+file = "$text"
+
+[Colors.input]
+background = "$editor"
+border = "$line"
+focus = "$accent"
+selection = "$accent_soft"
+cursor = "$text"
+
+[Style]
+rounding = 0
+font_size = 13
+border_width = 0
+padding = 0
+glow = 0
+
+[Style.window]
+appearance = "opaque"
+gap = 5
+font = "Segoe UI"
+
+[Style.toolbar]
+padding_x = 4
+rounding = 8
+
+[Style.toolbar.logo]
+glow_width = 220
+
+[Style.toolbar.button]
+padding_x = 8
+padding_y = 4
+rounding = 4
+
+[Style.toolbar.play]
+padding_x = 10
+padding_y = 4
+font_size = 12
+rounding = 4
+
+[Style.menu]
+padding_y = 4
+border_width = 1
+rounding = 8
+
+[Style.menu.row]
+padding_x = 10
+padding_y = 4
+rounding = 4
+
+[Style.viewport]
+rounding = 8
+
+[Style.panel]
+rounding = 8
+
+[Style.panel.header]
+font_size = 13
+padding_x = 12
+padding_y = 8
+
+[Style.status_bar]
+padding_x = 10
+padding_y = 3
+rounding = 8
+font_size = 12
+
+[Style.side]
+border_width = 0
+
+[Style.files]
+rounding = 8
+
+[Style.files.tree]
+padding_y = 4
+border_right = 1
+
+[Style.files.tree.row]
+padding_x = 4
+padding_y = 2
+rounding = 4
+
+[Style.files.header]
+padding_x = 10
+padding_y = 6
+
+[Style.files.crumb]
+padding_x = 4
+rounding = 4
+
+[Style.files.tile]
+rounding = 6
+
+[Colors.play_bar]
+background = "$panel"
+border = "$line"
+
+[Colors.play_bar.button]
+background = "$none"
+border = "$none"
+hover = "$raised"
+run = "$play"
+pause = "$accent"
+stop = "$close"
+idle = "$muted"
+
+[Style.play_bar]
+padding = 3
+rounding = 8
+border_width = 1
+
+[Style.play_bar.button]
+padding_x = 8
+padding_y = 4
+rounding = 4
+border_width = 0

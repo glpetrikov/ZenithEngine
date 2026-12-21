@@ -7,39 +7,220 @@ bg_primary = "#1f1f1f"
 bg_secondary = "#262626"
 bg_tertiary = "#383838"
 text = "#f5f5f5"
+muted = "#9a9a9a"
+accent = "#4d8cf0"
 accent_muted = "#3d4f71"
+border = "#333333"
+input_border = "#141414"
+tile = "#303030"
+folder = "#9a9a9a"
+glow = "#3d4f7180"
+glow_end = "#3d4f7100"
+play = "#5fb865"
+close = "#c42b1c"
+none = "#00000000"
 
 [Colors]
 background = "$bg_primary"
 text = "$text"
-"text.muted" = "#9a9a9a"
-logo = "$text"
+muted = "$muted"
 hover = "$bg_tertiary"
-"toolbar.background" = "$bg_secondary"
-"menu.background" = "$bg_secondary"
-"menu.hover" = "$accent_muted"
-"panel.background" = "$bg_secondary"
-"panel.header" = "$bg_tertiary"
-"files.background" = "$bg_secondary"
-"files.selected" = "$accent_muted"
-border = "#333333"
-"files.tile" = "#303030"
-"files.folder" = "#9a9a9a"
-"input.background" = "$bg_primary"
-"input.border" = "#141414"
-"input.focus" = "$accent_muted"
-"input.selection" = "$accent_muted"
-"input.cursor" = "#f5f5f5"
+border = "$border"
 selection = "$accent_muted"
+glow_color = "$none"
+corner_color = "$none"
 
+[Colors.toolbar]
+background = "$bg_secondary"
+
+[Colors.toolbar.logo]
+color = "$text"
+glow = "$glow"
+glow_end = "$glow_end"
+
+[Colors.toolbar.button]
+background = "$none"
+hover = "$bg_tertiary"
+
+[Colors.toolbar.play]
+background = "$none"
+hover = "$bg_tertiary"
+active = "$accent"
+
+[Colors.titlebar.button]
+hover = "$bg_tertiary"
+
+[Colors.titlebar.close]
+hover = "$close"
+
+[Colors.menu]
+background = "$bg_secondary"
+border = "$border"
+
+[Colors.menu.row]
+background = "$none"
+hover = "$accent_muted"
+
+[Colors.panel]
+background = "$bg_secondary"
+
+[Colors.panel.header]
+background = "$bg_tertiary"
+text = "$text"
+
+[Colors.status_bar]
+background = "$bg_secondary"
+text = "$muted"
+
+[Colors.viewport]
+background = "$bg_primary"
+
+[Colors.files]
+background = "$bg_secondary"
+
+[Colors.files.tree]
+background = "$none"
+
+[Colors.files.tree.row]
+background = "$none"
+hover = "$bg_tertiary"
+selected = "$accent_muted"
+arrow = "$text"
+folder = "$folder"
+
+[Colors.files.header]
+background = "$none"
+
+[Colors.files.nav]
+background = "$none"
+hover = "$bg_tertiary"
+icon = "$text"
+
+[Colors.files.crumb]
+background = "$none"
+hover = "$bg_tertiary"
+
+[Colors.files.tile]
+background = "$tile"
+hover = "$bg_tertiary"
+selected = "$accent_muted"
+border = "$none"
+folder = "$folder"
+file = "$text"
+
+[Colors.input]
+background = "$bg_primary"
+border = "$input_border"
+focus = "$accent_muted"
+selection = "$accent_muted"
+cursor = "$text"
 
 [Style]
 rounding = 6
 font_size = 13
-"files.font_size" = 13
-"toolbar.height" = 40
-"menu.width" = 180
-"files.width" = 240
-"side.width" = 300
-"files.height" = 260
-"files.tree_width" = 190
+border_width = 0
+padding = 0
+glow = 0
+
+[Style.window]
+appearance = "opaque"
+gap = 0
+font = "Michroma"
+
+[Style.toolbar]
+padding_x = 4
+border_bottom = 1
+rounding = 0
+
+[Style.toolbar.logo]
+glow_width = 200
+
+[Style.toolbar.button]
+padding_x = 10
+padding_y = 4
+rounding = 4
+
+[Style.toolbar.play]
+padding_x = 12
+padding_y = 4
+font_size = 12
+rounding = 4
+
+[Style.menu]
+padding_y = 4
+border_width = 1
+
+[Style.menu.row]
+padding_x = 10
+padding_y = 4
+rounding = 0
+
+[Style.viewport]
+rounding = 0
+
+[Style.panel]
+rounding = 0
+
+[Style.panel.header]
+padding_x = 8
+padding_y = 4
+rounding = 0
+
+[Style.status_bar]
+padding_x = 8
+padding_y = 2
+border_top = 1
+rounding = 0
+font_size = 11
+
+[Style.side]
+border_left = 1
+rounding = 0
+
+[Style.files]
+border_top = 1
+rounding = 0
+
+[Style.files.tree]
+padding_y = 4
+border_right = 1
+rounding = 0
+
+[Style.files.tree.row]
+padding_x = 4
+padding_y = 2
+rounding = 4
+
+[Style.files.header]
+padding_x = 8
+padding_y = 4
+border_bottom = 1
+rounding = 0
+
+[Style.files.crumb]
+padding_x = 4
+rounding = 4
+
+[Colors.play_bar]
+background = "$bg_secondary"
+border = "$border"
+
+[Colors.play_bar.button]
+background = "$none"
+border = "$none"
+hover = "$bg_tertiary"
+run = "$play"
+pause = "$accent"
+stop = "$close"
+idle = "$muted"
+
+[Style.play_bar]
+padding = 3
+rounding = 6
+border_width = 1
+
+[Style.play_bar.button]
+padding_x = 8
+padding_y = 4
+rounding = 4
+border_width = 0

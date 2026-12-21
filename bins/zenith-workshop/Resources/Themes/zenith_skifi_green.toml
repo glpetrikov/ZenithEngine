@@ -1,0 +1,18 @@
+Name = "Zenith SciFi Green"
+ThemeType = "Dark"
+Description = "Zenith SciFi in green"
+BasedOn = "Zenith SciFi"
+
+[Palette]
+deep = "#101411cc"
+panel = "#151a16cc"
+raised = "#223026"
+accent = "#57e389"
+accent_dim = "#2a5c3d"
+accent_glow = "#57e38955"
+second = "#ffb347"
+second_soft = "#ffb34733"
+text = "#dbe8de"
+muted = "#7d9184"
+glow = "#57e38940"
+glow_end = "#57e38900"

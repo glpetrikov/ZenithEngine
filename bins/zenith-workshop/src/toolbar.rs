@@ -1,7 +1,10 @@
-use gpui::{Action, Context, Window, deferred, div, prelude::*, px, svg};
+use gpui::{
+	Action, App, Context, Div, Rgba, Stateful, Window, WindowControlArea, deferred, div, linear_color_stop,
+	linear_gradient, prelude::*, px, svg,
+};
 
 use crate::{
-	NewProject, OpenProject, Quit, Redo, SaveProject, Undo, assets, mcp,
+	NewProject, OpenProject, Quit, Redo, SaveProject, Undo, assets, layout, mcp,
 	menu::{panel, row},
 	theme::{self, ActiveTheme},
 };
@@ -17,6 +20,7 @@ enum Entry {
 	Run(&'static str, Box<dyn Action>),
 	Themes,
 }
+
 fn menus(mcp_running: bool) -> Vec<(&'static str, Vec<Entry>)> {
 	let mcp_label = if mcp_running {
 		"Stop MCP Server"
@@ -56,14 +60,11 @@ impl Toolbar {
 		cx.notify();
 	}
 
-	fn menu(&self, index: usize, name: &'static str, entries: Vec<Entry>, cx: &mut Context<Self>) -> gpui::Div {
-		let hover = theme::color(cx, "toolbar.hover");
+	fn menu(&self, index: usize, name: &'static str, entries: Vec<Entry>, cx: &mut Context<Self>) -> Div {
+		let hover = theme::color(cx, "toolbar.button.hover");
 
-		let button = div()
+		let button = theme::styled(div(), cx, "toolbar.button")
 			.id(name)
-			.px_2()
-			.py_1()
-			.rounded(theme::length(cx, "toolbar.rounding"))
 			.hover(move |style| style.bg(hover))
 			.on_click(cx.listener(move |this, _, _, cx| this.open_menu(index, cx)))
 			// While a menu is open, hovering a neighbor switches to it.
@@ -72,7 +73,7 @@ impl Toolbar {
 					this.open_menu(index, cx);
 				}
 			}))
-			.child(name);
+			.child(theme::label(cx, "toolbar.button", name));
 
 		let dropdown = (self.open == Some(index)).then(|| self.dropdown(entries, cx));
 		div().relative().child(button).children(dropdown)
@@ -111,7 +112,7 @@ impl Toolbar {
 			.left_0()
 			.flex()
 			.items_start()
-			.w(theme::length(cx, "menu.width") * columns)
+			.w(layout::MENU_WIDTH * columns)
 			.on_mouse_down_out(cx.listener(|this, _, _, cx| {
 				this.close(cx);
 				// The click that closes the menu must not reach anything else.
@@ -124,7 +125,7 @@ impl Toolbar {
 		deferred(wrapper)
 	}
 
-	fn theme_list(&self, names: &[String], cx: &Context<Self>) -> gpui::Div {
+	fn theme_list(&self, names: &[String], cx: &Context<Self>) -> Div {
 		let current = cx.global::<ActiveTheme>().name.clone();
 		let mut list = panel(cx);
 
@@ -146,11 +147,9 @@ impl Toolbar {
 
 		list
 	}
-}
-
-impl Render for Toolbar {
-	fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-		let buttons: Vec<_> = menus(crate::mcp::is_running(cx))
+	/// File, Edit, ..., the drag area and the window buttons.
+	fn title_row(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+		let buttons: Vec<_> = menus(mcp::is_running(cx))
 			.into_iter()
 			.enumerate()
 			.map(|(index, (name, entries))| self.menu(index, name, entries, cx))
@@ -160,19 +159,105 @@ impl Render for Toolbar {
 			.flex()
 			.items_center()
 			.gap_1()
-			.h(theme::length(cx, "toolbar.height"))
-			.px_2()
-			.bg(theme::color(cx, "toolbar.background"))
-			.text_color(theme::color(cx, "toolbar.text"))
-			.text_size(theme::length(cx, "toolbar.font_size"))
-			.child(
-				svg()
-					.path(assets::FULL)
-					.w(px(70.0))
-					.h(px(32.0))
-					.mr_2()
-					.text_color(theme::color(cx, "toolbar.logo")),
-			)
+			.h(layout::ROW_HEIGHT)
 			.children(buttons)
+			// Empty middle: drag, snap and double-click to maximize.
+			.child(div().flex_1().h_full().window_control_area(WindowControlArea::Drag))
+			.child(window_buttons(window, cx))
 	}
+
+	/// Play, Pause and Stop in the middle.
+	fn play_row(&self, cx: &mut Context<Self>) -> Div {
+		div()
+			.flex()
+			.items_center()
+			.justify_center()
+			.gap_1()
+			.h(layout::ROW_HEIGHT)
+	}
+	/// Second row: empty for now, tools will live here later.
+	fn tools_row(&self, _cx: &mut Context<Self>) -> Div {
+		div().flex().items_center().gap_1().h(layout::ROW_HEIGHT)
+	}
+}
+impl Render for Toolbar {
+	fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+		// Gradient behind the logo, as a layer that takes no space.
+		let glow_width = theme::length(cx, "toolbar.logo.glow_width");
+		let glow = (glow_width > px(0.0)).then(|| {
+			div()
+				.absolute()
+				.top_0()
+				.left_0()
+				.h_full()
+				.w(glow_width)
+				.bg(linear_gradient(
+					90.0,
+					linear_color_stop(theme::color(cx, "toolbar.logo.glow"), 0.0),
+					linear_color_stop(theme::color(cx, "toolbar.logo.glow_end"), 1.0),
+				))
+		});
+
+		let logo = div().flex_none().px_2().child(
+			svg()
+				.path(assets::FULL)
+				.w(px(70.0))
+				.h(px(32.0))
+				.text_color(theme::color(cx, "toolbar.logo.color")),
+		);
+
+		let rows = div()
+			.flex_1()
+			.min_w_0()
+			.flex()
+			.flex_col()
+			.child(self.title_row(window, cx))
+			.child(self.play_row(cx));
+
+		theme::styled(div(), cx, "toolbar")
+			.relative()
+			.flex()
+			.items_center()
+			.children(glow)
+			.child(logo)
+			.child(rows)
+	}
+}
+
+fn window_buttons(window: &Window, cx: &App) -> Div {
+	let hover = theme::color(cx, "titlebar.button.hover");
+	let close_hover = theme::color(cx, "titlebar.close.hover");
+	let maximize = if window.is_maximized() { "\u{e923}" } else { "\u{e922}" };
+
+	let button = |id: &'static str, glyph: &'static str| {
+		div()
+			.id(id)
+			.flex()
+			.items_center()
+			.justify_center()
+			.w(px(46.0))
+			.h_full()
+			.font_family("Segoe MDL2 Assets")
+			.text_size(px(10.0))
+			.child(glyph)
+	};
+
+	div()
+		.flex()
+		.h_full()
+		.child(
+			button("minimize", "\u{e921}")
+				.hover(move |style| style.bg(hover))
+				.on_click(|_, window, _| window.minimize_window()),
+		)
+		.child(
+			button("maximize", maximize)
+				.hover(move |style| style.bg(hover))
+				.on_click(|_, window, _| window.zoom_window()),
+		)
+		.child(
+			button("close", "\u{e8bb}")
+				.hover(move |style| style.bg(close_hover))
+				.on_click(|_, window, cx| window.dispatch_action(Box::new(Quit), cx)),
+		)
 }

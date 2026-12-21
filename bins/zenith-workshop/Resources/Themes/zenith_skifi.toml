@@ -1,0 +1,239 @@
+Name = "Zenith SciFi"
+ThemeType = "Dark"
+Description = "Holo interface: glass panels, orange frames"
+
+[Palette]
+void = "#0a0a0c40"
+deep = "#111214cc"
+panel = "#17181bcc"
+raised = "#24262b"
+accent = "#ff9a1f"
+accent_dim = "#6b4a1f"
+accent_glow = "#ff9a1f55"
+second = "#5fd0e0"
+second_soft = "#5fd0e033"
+text = "#e6e1da"
+muted = "#8a8378"
+glow = "#ff9a1f40"
+glow_end = "#ff9a1f00"
+close = "#c42b1c"
+none = "#00000000"
+
+[Colors]
+background = "$void"
+text = "$text"
+muted = "$muted"
+hover = "$raised"
+border = "$accent_dim"
+selection = "$second_soft"
+glow_color = "$accent_glow"
+corner_color = "$accent"
+
+[Colors.toolbar]
+background = "$deep"
+
+[Colors.toolbar.logo]
+color = "$accent"
+glow = "$glow"
+glow_end = "$glow_end"
+
+[Colors.toolbar.button]
+background = "$none"
+hover = "$raised"
+border = "$none"
+
+[Colors.toolbar.play]
+background = "$none"
+hover = "$raised"
+active = "$accent"
+
+[Colors.titlebar.button]
+hover = "$raised"
+
+[Colors.titlebar.close]
+hover = "$close"
+
+[Colors.menu]
+background = "$panel"
+border = "$accent"
+
+[Colors.menu.row]
+background = "$none"
+hover = "$second_soft"
+
+[Colors.panel]
+background = "$deep"
+
+[Colors.panel.header]
+background = "$none"
+text = "$accent"
+border = "$accent"
+
+[Colors.status_bar]
+background = "$deep"
+text = "$muted"
+
+[Colors.files]
+background = "$deep"
+
+[Colors.files.tree]
+background = "$none"
+
+[Colors.files.tree.row]
+background = "$none"
+hover = "$raised"
+selected = "$second_soft"
+arrow = "$accent"
+folder = "$accent"
+
+[Colors.files.header]
+background = "$none"
+
+[Colors.files.nav]
+background = "$none"
+hover = "$raised"
+icon = "$accent"
+
+[Colors.files.crumb]
+background = "$none"
+hover = "$raised"
+
+[Colors.files.tile]
+background = "$none"
+hover = "$raised"
+selected = "$second_soft"
+border = "$accent_dim"
+folder = "$accent"
+file = "$text"
+
+[Colors.input]
+background = "$void"
+border = "$accent_dim"
+focus = "$accent"
+selection = "$second_soft"
+cursor = "$second"
+
+[Style]
+rounding = 0
+font_size = 13
+border_width = 0
+padding = 0
+glow = 0
+
+[Style.window]
+appearance = "transparent"
+gap = 6
+font = "Consolas"
+
+[Style.toolbar]
+padding_x = 4
+border_width = 1
+rounding = 4
+
+[Style.toolbar.logo]
+glow_width = 240
+
+[Style.toolbar.button]
+padding_x = 10
+padding_y = 4
+font = "Consolas"
+text_case = "upper"
+
+[Style.toolbar.play]
+padding_x = 12
+padding_y = 4
+font_size = 12
+rounding = 4
+
+[Style.menu]
+padding_y = 4
+border_width = 1
+rounding = 4
+glow = 12
+
+[Style.menu.row]
+padding_x = 12
+padding_y = 5
+font = "Consolas"
+text_case = "upper"
+
+[Style.viewport]
+border_width = 1
+rounding = 4
+corner = 10
+
+[Style.panel]
+border_width = 1
+rounding = 4
+corner = 10
+
+[Style.panel.header]
+font = "Michroma"
+font_size = 12
+text_case = "upper"
+padding_x = 10
+padding_y = 5
+border_bottom = 1
+glow = 6
+
+[Style.status_bar]
+padding_x = 10
+padding_y = 3
+border_width = 1
+rounding = 4
+font = "Consolas"
+font_size = 11
+text_case = "upper"
+
+[Style.side]
+border_width = 0
+
+[Style.files]
+border_width = 1
+rounding = 4
+corner = 10
+
+[Style.files.tree]
+padding_y = 4
+border_right = 1
+
+[Style.files.tree.row]
+padding_y = 2
+
+[Style.files.header]
+padding_x = 10
+padding_y = 4
+border_bottom = 1
+
+[Style.files.crumb]
+padding_x = 4
+font = "Consolas"
+text_case = "upper"
+
+[Style.files.tile]
+border_width = 1
+rounding = 4
+
+[Colors.play_bar]
+background = "$deep"
+border = "$accent_dim"
+
+[Colors.play_bar.button]
+background = "$none"
+border = "$none"
+hover = "$raised"
+run = "$second"
+pause = "$accent"
+stop = "$close"
+idle = "$muted"
+
+[Style.play_bar]
+padding = 3
+rounding = 4
+border_width = 1
+
+[Style.play_bar.button]
+padding_x = 8
+padding_y = 4
+rounding = 4
+border_width = 0

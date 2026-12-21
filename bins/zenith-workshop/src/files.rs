@@ -8,6 +8,7 @@ use gpui::{
 };
 
 use crate::{
+	layout,
 	assets,
 	text_input::{TextInput, TextInputEvent},
 	theme,
@@ -211,10 +212,10 @@ impl Files {
 	}
 
 	fn tree_row(&self, index: usize, item: &Item, cx: &mut Context<Self>) -> Stateful<Div> {
-		let hover = theme::color(cx, "files.hover");
-		let selected = theme::color(cx, "files.selected");
-		let text = theme::color(cx, "files.text");
-		let folder = theme::color(cx, "files.folder");
+		let hover = theme::color(cx, "files.tree.row.hover");
+		let selected = theme::color(cx, "files.tree.row.selected");
+		let arrow_color = theme::color(cx, "files.tree.row.arrow");
+		let folder = theme::color(cx, "files.tree.row.folder");
 		let path = item.path.clone();
 		let arrow = if self.expanded.contains(&item.path) {
 			assets::ARROW_DOWN
@@ -232,7 +233,7 @@ impl Files {
 			.justify_center()
 			.when(item.has_folders, |toggle| {
 				toggle
-					.child(svg().path(arrow).size(px(10.0)).text_color(text))
+					.child(svg().path(arrow).size(px(10.0)).text_color(arrow_color))
 					.on_click(cx.listener(move |this, _, _, cx| {
 						// Otherwise the row would also get the click.
 						cx.stop_propagation();
@@ -240,12 +241,12 @@ impl Files {
 					}))
 			});
 
-		div()
+		theme::styled(div(), cx, "files.tree.row")
 			.id(("folder", index))
 			.flex()
 			.items_center()
 			.gap_1()
-			.py_0p5()
+			// The indent replaces the theme's left padding.
 			.pl(px(6.0 + 14.0 * item.depth as f32))
 			.hover(move |style| style.bg(hover))
 			.when(self.current == item.path, |row| row.bg(selected))
@@ -256,20 +257,19 @@ impl Files {
 	}
 
 	fn tile(&self, index: usize, item: &Item, cx: &mut Context<Self>) -> Stateful<Div> {
-		let hover = theme::color(cx, "files.hover");
-		let selected = theme::color(cx, "files.selected");
+		let hover = theme::color(cx, "files.tile.hover");
+		let selected = theme::color(cx, "files.tile.selected");
 		let (icon, color) = if item.is_dir {
-			(assets::FOLDER, theme::color(cx, "files.folder"))
+			(assets::FOLDER, theme::color(cx, "files.tile.folder"))
 		} else {
-			(assets::FILE, theme::color(cx, "files.text"))
+			(assets::FILE, theme::color(cx, "files.tile.file"))
 		};
 
-		div()
+		theme::styled(div(), cx, "files.tile")
 			.id(("entry", index))
 			.flex()
 			.flex_col()
 			.w(px(96.0))
-			.rounded(theme::length(cx, "files.rounding"))
 			.hover(move |style| style.bg(hover))
 			.when(self.selected.as_ref() == Some(&item.path), |tile| tile.bg(selected))
 			.child(
@@ -295,29 +295,28 @@ impl Files {
 	}
 
 	fn nav_button(&self, id: &'static str, icon: &'static str, enabled: bool, cx: &Context<Self>) -> Stateful<Div> {
-		let hover = theme::color(cx, "files.hover");
+		let hover = theme::color(cx, "files.nav.hover");
 
-		div()
+		theme::styled(div(), cx, "files.nav")
 			.id(id)
 			.flex_none()
 			.size(px(20.0))
 			.flex()
 			.items_center()
 			.justify_center()
-			.rounded(theme::length(cx, "files.rounding"))
 			.hover(move |style| style.bg(hover))
 			.when(!enabled, |button| button.opacity(0.35))
 			.child(
 				svg()
 					.path(icon)
 					.size(px(10.0))
-					.text_color(theme::color(cx, "files.text")),
+					.text_color(theme::color(cx, "files.nav.icon")),
 			)
 	}
 
 	/// The clickable path: "Assets / Models / Cube".
 	fn crumbs(&self, cx: &mut Context<Self>) -> Vec<Div> {
-		let hover = theme::color(cx, "files.hover");
+		let hover = theme::color(cx, "files.crumb.hover");
 		let mut paths: Vec<PathBuf> = self
 			.current
 			.ancestors()
@@ -330,11 +329,10 @@ impl Files {
 			.into_iter()
 			.enumerate()
 			.map(|(index, path)| {
-				let crumb = div()
+				let crumb = theme::styled(div(), cx, "files.crumb")
 					.id(("crumb", index))
-					.px_1()
 					.hover(move |style| style.bg(hover))
-					.child(name_of(&path))
+					.child(theme::label(cx, "files.crumb", &name_of(&path)))
 					.on_click(cx.listener(move |this, _, _, cx| this.open(path.clone(), cx)));
 				div().flex().when(index > 0, |part| part.child("/")).child(crumb)
 			})
@@ -344,7 +342,6 @@ impl Files {
 
 impl Render for Files {
 	fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-		let border = theme::color(cx, "border");
 		let rows: Vec<_> = self
 			.folders
 			.iter()
@@ -358,25 +355,18 @@ impl Render for Files {
 			.map(|(index, item)| self.tile(index, item, cx))
 			.collect();
 
-		let tree = div()
+		let tree = theme::styled(div(), cx, "files.tree")
 			.id("tree")
 			.flex_none()
 			.h_full()
-			.w(theme::length(cx, "files.tree_width"))
+			.w(layout::TREE_WIDTH)
 			.overflow_y_scroll()
-			.py_1()
-			.border_r_1()
-			.border_color(border)
 			.children(rows);
 
-		let header = div()
+		let header = theme::styled(div(), cx, "files.header")
 			.flex()
 			.items_center()
 			.gap_1()
-			.px_2()
-			.py_1()
-			.border_b_1()
-			.border_color(border)
 			.child(
 				self.nav_button("back", assets::ARROW_LEFT, !self.back.is_empty(), cx)
 					.on_click(cx.listener(|this, _, _, cx| this.go_back(cx))),
@@ -402,14 +392,10 @@ impl Render for Files {
 			.overflow_y_scroll()
 			.child(div().flex().flex_wrap().gap_2().p_2().children(tiles));
 
-		div()
+		theme::styled(div(), cx, "files")
 			.flex_none()
-			.h(theme::length(cx, "files.height"))
+			.h(layout::FILES_HEIGHT)
 			.flex()
-			.border_t_1()
-			.border_color(border)
-			.bg(theme::color(cx, "files.background"))
-			.text_size(theme::length(cx, "files.font_size"))
 			.on_mouse_down(
 				MouseButton::Navigate(NavigationDirection::Back),
 				cx.listener(|this, _, _, cx| this.go_back(cx)),

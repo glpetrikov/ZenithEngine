@@ -1,42 +1,20 @@
 Name = "Zenith Light"
 ThemeType = "Light"
 Description = "Light theme of Zenith Workshop"
+BasedOn = "Zenith Dark"
 
 [Palette]
 bg_primary = "#f5f5f5"
 bg_secondary = "#e8e8e8"
 bg_tertiary = "#d6d6d6"
 text = "#1f1f1f"
+muted = "#6b6b6b"
+accent = "#3a6fd8"
 accent_muted = "#c3cee6"
-accent = "#3d4f71"
-
-[Colors]
-background = "$bg_primary"
-text = "$text"
-logo = "$accent"
-hover = "$bg_tertiary"
-"toolbar.background" = "$bg_secondary"
-"menu.background" = "$bg_secondary"
-"menu.hover" = "$accent_muted"
-"panel.background" = "$bg_secondary"
-"panel.header" = "$bg_tertiary"
-"files.background" = "$bg_secondary"
-"files.selected" = "$accent_muted"
-"files.folder" = "#c9a96a"
-border = "#141414"
-"files.tile" = "#e4e4e4"
-"input.background" = "$bg_primary"
-"input.border" = "#c4c4c4"
-"input.focus" = "$accent_muted"
-"input.selection" = "$accent_muted"
-"input.cursor" = "#1f1f1f"
-selection = "$accent_muted"
-
-[Style]
-rounding = 6
-font_size = 14
-"toolbar.height" = 40
-"menu.width" = 180
-"side.width" = 300
-"files.height" = 260
-"files.tree_width" = 190
+border = "#c4c4c4"
+input_border = "#c4c4c4"
+tile = "#efefef"
+folder = "#c9a96a"
+glow = "#3d4f7133"
+glow_end = "#3d4f7100"
+play = "#2f8f3e"

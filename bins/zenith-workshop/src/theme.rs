@@ -4,7 +4,10 @@ use std::{
 	time::{Duration, SystemTime},
 };
 
-use gpui::{App, AsyncApp, Global, Pixels, Rgba, px};
+use gpui::{
+	AbsoluteLength, App, AsyncApp, BoxShadow, EdgesRefinement, Global, ParentElement, Pixels, Rgba, Styled,
+	WindowBackgroundAppearance, div, point, px,
+};
 use zenith_error::{Report, WrapErr, ensure};
 use zenith_theme::{ResolvedTheme, Theme};
 
@@ -96,15 +99,21 @@ fn last_modified() -> Option<SystemTime> {
 		.max()
 }
 
-/// "Zenith Dark" is stored in `zenith_dark.toml`.
+/// Finds the theme whose `Name` is `name`, whatever its file is called.
 fn read(name: &str) -> Result<Theme, Report> {
-	let file = format!("{}.toml", name.to_lowercase().replace(' ', "_"));
-	let path = themes_dir().join(file);
-	let text = fs::read_to_string(&path).wrap_err_with(|| format!("can't read {}", path.display()))?;
+	let dir = themes_dir();
+	let entries = fs::read_dir(&dir).wrap_err_with(|| format!("can't read {}", dir.display()))?;
 
-	Theme::parse(&text).wrap_err_with(|| format!("bad theme {}", path.display()))
+	for entry in entries.flatten() {
+		let path = entry.path();
+		let Ok(text) = fs::read_to_string(&path) else { continue };
+		let theme = Theme::parse(&text).wrap_err_with(|| format!("bad theme {}", path.display()))?;
+		if theme.name == name {
+			return Ok(theme);
+		}
+	}
+	Err(zenith_error::eyre!("no theme named `{name}` in {}", dir.display()))
 }
-
 /// `Resources/Themes` next to the executable, or in the crate during
 /// development.
 fn themes_dir() -> PathBuf {
@@ -138,4 +147,110 @@ pub fn color(cx: &App, key: &str) -> Rgba {
 
 pub fn length(cx: &App, key: &str) -> Pixels {
 	px(cx.global::<ActiveTheme>().theme.style(key).unwrap_or_default())
+}
+
+/// The look of `key` (`files.tile`, `menu`, ...) on any element: background,
+/// text, border, padding, rounding, font and glow.
+pub fn styled<E: Styled>(mut element: E, cx: &App, key: &str) -> E {
+	let theme = &cx.global::<ActiveTheme>().theme;
+	let at = |name: &str| format!("{key}.{name}");
+	let number = |name: &str| theme.style(&at(name)).unwrap_or_default();
+
+	// `border_width` on every side, `border_top` and friends override one.
+	let width = number("border_width");
+	let edge = |name: &str| -> Option<AbsoluteLength> { Some(px(theme.style(&at(name)).unwrap_or(width)).into()) };
+	element.style().border_widths = EdgesRefinement {
+		top: edge("border_top"),
+		right: edge("border_right"),
+		bottom: edge("border_bottom"),
+		left: edge("border_left"),
+	};
+
+	// `padding` on every side, `padding_x` / `padding_y` override an axis.
+	let padding = number("padding");
+	let padding_x = theme.style(&at("padding_x")).unwrap_or(padding);
+	let padding_y = theme.style(&at("padding_y")).unwrap_or(padding);
+
+	element = element
+		.bg(color(cx, &at("background")))
+		.text_color(color(cx, &at("text")))
+		.border_color(color(cx, &at("border")))
+		.px(px(padding_x))
+		.py(px(padding_y))
+		.rounded(px(number("rounding")));
+
+	if let Some(font) = theme.text(&at("font")) {
+		element = element.font_family(font.to_string());
+	}
+	if let Some(size) = theme.style(&at("font_size")) {
+		element = element.text_size(px(size));
+	}
+	if let Some(glow) = theme.style(&at("glow")).filter(|glow| *glow > 0.0) {
+		element = element.shadow(vec![BoxShadow {
+			color: color(cx, &at("glow_color")).into(),
+			offset: point(px(0.0), px(0.0)),
+			blur_radius: px(glow),
+			spread_radius: px(0.0),
+			inset: false,
+		}]);
+	}
+	element
+}
+
+/// `text` in the case the theme asks for at `key.text_case`.
+pub fn label(cx: &App, key: &str, text: &str) -> String {
+	match cx.global::<ActiveTheme>().theme.text(&format!("{key}.text_case")) {
+		Some("upper") => text.to_uppercase(),
+		Some("lower") => text.to_lowercase(),
+		_ => text.to_string(),
+	}
+}
+
+/// `[Style.window] appearance`: "opaque", "transparent", "blurred",
+/// "mica" or "mica_alt" (the last two are Windows 11 only).
+pub fn appearance(cx: &App) -> WindowBackgroundAppearance {
+	match cx.global::<ActiveTheme>().theme.text("window.appearance") {
+		Some("transparent") => WindowBackgroundAppearance::Transparent,
+		Some("blurred") => WindowBackgroundAppearance::Blurred,
+		Some("mica") => WindowBackgroundAppearance::MicaBackdrop,
+		Some("mica_alt") => WindowBackgroundAppearance::MicaAltBackdrop,
+		_ => WindowBackgroundAppearance::Opaque,
+	}
+}
+
+/// L-shaped corner marks over `element`, sized by `{key}.corner` (0 = none).
+pub fn corners<E: ParentElement + Styled>(element: E, cx: &App, key: &str) -> E {
+	let theme = &cx.global::<ActiveTheme>().theme;
+	let size = theme.style(&format!("{key}.corner")).unwrap_or_default();
+	if size <= 0.0 {
+		return element;
+	}
+	let radius = px(theme.style(&format!("{key}.rounding")).unwrap_or_default());
+	let color = color(cx, &format!("{key}.corner_color"));
+	let mark = |top: bool, left: bool| {
+		let mark = div().absolute().size(px(size)).border_color(color);
+		let mark = if top {
+			mark.top_0().border_t_2()
+		} else {
+			mark.bottom_0().border_b_2()
+		};
+		let mark = if left {
+			mark.left_0().border_l_2()
+		} else {
+			mark.right_0().border_r_2()
+		};
+		// Follows the panel's own rounding.
+		match (top, left) {
+			(true, true) => mark.rounded_tl(radius),
+			(true, false) => mark.rounded_tr(radius),
+			(false, true) => mark.rounded_bl(radius),
+			(false, false) => mark.rounded_br(radius),
+		}
+	};
+	element
+		.relative()
+		.child(mark(true, true))
+		.child(mark(true, false))
+		.child(mark(false, true))
+		.child(mark(false, false))
 }
