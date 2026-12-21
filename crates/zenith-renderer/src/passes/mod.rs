@@ -8,6 +8,7 @@ pub mod bloom;
 pub mod depth_prepass;
 pub mod editor;
 pub mod fullscreen;
+pub mod fxaa;
 pub mod inputs;
 pub mod light_cull;
 pub mod light_heatmap;
@@ -20,7 +21,9 @@ pub mod resolve;
 pub mod scene;
 pub mod shadow;
 pub mod sky;
+pub mod smaa;
 pub mod sprites;
+pub mod taa;
 pub mod tonemap;
 pub mod transparent;
 
@@ -48,6 +51,9 @@ pub fn register(passes: &mut PassRegistry) {
 	passes.register::<outline::SelectionOutline>();
 	passes.register::<auto_exposure::AutoExposure>();
 	passes.register::<bloom::Bloom>();
+	passes.register::<fxaa::Fxaa>();
+	passes.register::<smaa::Smaa>();
+	passes.register::<taa::Taa>();
 	passes.register::<output::Output>();
 	passes.register::<editor::Grid>();
 	passes.register::<editor::Gizmos>();

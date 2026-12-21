@@ -236,3 +236,149 @@ fn lens_flare_and_streaks_add_light() {
 	let streak = mean(&scene.image());
 	assert!(streak > off, "streaks add light: {off} then {streak}");
 }
+
+/// Puts an anti-aliasing node in front of the tone mapper.
+fn with_aa(desc: &mut GraphDesc, pass: &str) {
+	insert_post(desc, pass, "hdr", "color", &[]);
+}
+
+#[test]
+fn fxaa_and_smaa_change_the_edges_and_leave_the_rest() {
+	let Some(mut scene) = lit_scene() else {
+		return;
+	};
+	scene.render_frames(4);
+	let plain = scene.image();
+	for pass in ["zenith.fxaa", "zenith.smaa"] {
+		edit_graph(&mut scene, |desc| with_aa(desc, pass));
+		scene.render_frames(4);
+		let smooth = scene.image();
+		let changed = plain.iter().zip(&smooth).filter(|(a, b)| a != b).count();
+		assert!(changed > 5, "{pass} changes the edges: {changed} pixels");
+		assert!(
+			changed < plain.len() / 3,
+			"{pass} leaves most of the picture alone: {changed} pixels"
+		);
+		assert!(
+			(mean(&smooth) - mean(&plain)).abs() < 2.0,
+			"{pass} keeps the brightness"
+		);
+		// The top rows are the plain sky: no edge, no change.
+		assert_eq!(plain[..common::SIZE as usize], smooth[..common::SIZE as usize]);
+	}
+}
+
+#[test]
+#[ignore = "writes the pictures of the anti-aliasing to target/tmp"]
+fn write_aa_pictures() {
+	let Some(mut scene) = lit_scene() else {
+		return;
+	};
+	std::fs::create_dir_all(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp")).expect("folder");
+	let size = common::SIZE;
+	let zoom = 6;
+	let mut sheet = image::RgbImage::new((size * zoom + 8) * 3, size * zoom);
+	for (i, pass) in ["none", "zenith.fxaa", "zenith.smaa"].into_iter().enumerate() {
+		edit_graph(&mut scene, |desc| {
+			if pass != "none" {
+				with_aa(desc, pass);
+			}
+		});
+		scene.render_frames(4);
+		let image = scene.image();
+		for y in 0..size * zoom {
+			for x in 0..size * zoom {
+				let p = image[((y / zoom) * size + x / zoom) as usize];
+				sheet.put_pixel(i as u32 * (size * zoom + 8) + x, y, image::Rgb([p[0], p[1], p[2]]));
+			}
+		}
+	}
+	sheet
+		.save(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp/aa_all.png"))
+		.expect("write");
+}
+
+/// The prepass node of the built-in graph.
+const PREPASS: NodeId = NodeId(16);
+
+/// Puts TAA in front of the tone mapper, with the motion vectors of the
+/// G-buffer.
+fn with_taa(desc: &mut GraphDesc, params: &[(&str, serde_json::Value)]) {
+	let id = insert_post(desc, "zenith.taa", "hdr", "color", params);
+	desc.connect(SlotRef::new(PREPASS, "velocity"), SlotRef::new(RESOLVE, "velocity"));
+	desc.connect(SlotRef::new(RESOLVE, "resolved_velocity"), SlotRef::new(id, "velocity"));
+	desc.connect(SlotRef::new(RESOLVE, "resolved_depth"), SlotRef::new(id, "depth"));
+}
+
+/// The mean difference between two pictures, 0 to 255.
+#[allow(clippy::cast_precision_loss)]
+fn difference(a: &[[u8; 4]], b: &[[u8; 4]]) -> f32 {
+	let sum: u64 = a
+		.iter()
+		.zip(b)
+		.flat_map(|(p, q)| (0..3).map(move |i| u64::from(p[i].abs_diff(q[i]))))
+		.sum();
+	sum as f32 / (a.len() * 3) as f32
+}
+
+fn move_camera(scene: &mut Scene, x: f64) {
+	use zenith_renderer::extract::ExtraViews;
+	let mut extra = scene.world.world_mut().resource_mut::<ExtraViews>();
+	extra.0[0].position.x = x;
+}
+
+#[test]
+fn taa_settles_on_a_still_picture() {
+	let Some(mut scene) = lit_scene() else {
+		return;
+	};
+	scene.render_frames(4);
+	let plain = scene.image();
+	edit_graph(&mut scene, |desc| with_taa(desc, &[]));
+	scene.render_frames(24);
+	let settled = scene.image();
+	assert_ne!(plain, settled, "TAA changes the picture");
+	assert!(
+		difference(&plain, &settled) < 6.0,
+		"it is the same picture: {}",
+		difference(&plain, &settled)
+	);
+	// Two more frames change nothing much: it has settled.
+	scene.render_frames(2);
+	assert!(difference(&settled, &scene.image()) < 3.0, "the picture is stable");
+}
+
+#[test]
+fn taa_follows_the_motion_without_a_trail() {
+	let Some(mut scene) = lit_scene() else {
+		return;
+	};
+	edit_graph(&mut scene, |desc| with_taa(desc, &[]));
+	scene.render_frames(8);
+	let before = scene.image();
+	for i in 1..=24 {
+		move_camera(&mut scene, f64::from(i) * 0.03);
+		scene.render_frames(1);
+	}
+	let moving = scene.image();
+	// The same place, without TAA.
+	edit_graph(&mut scene, |desc| {
+		let taa = desc
+			.nodes
+			.iter()
+			.find(|node| node.pass == "zenith.taa")
+			.map(|node| node.id)
+			.expect("the TAA node");
+		desc.remove_node(taa);
+		desc.connect(SlotRef::new(RESOLVE, "resolved_color"), SlotRef::new(TONEMAP, "hdr"));
+	});
+	scene.render_frames(3);
+	let plain = scene.image();
+	let trail = difference(&plain, &moving);
+	let moved = difference(&plain, &before);
+	assert!(moved > 4.0, "the camera did move: {moved}");
+	assert!(
+		trail < moved / 3.0,
+		"no trail behind a moving camera: {trail} against {moved} for the move"
+	);
+}

@@ -39,6 +39,26 @@ pub struct CameraUniform {
 	/// of the last frame) to clip space. The same as `view_proj` for a view
 	/// that is new.
 	pub prev_view_proj: [[f32; 4]; 4],
+	/// How far the picture is moved by the jitter of temporal anti-aliasing, in
+	/// clip space: x and y of this frame, z and w of the last. Zero when there
+	/// is no jitter. `view_proj` already has it; `prev_view_proj` and
+	/// `inv_view_proj` do not.
+	pub jitter: [f32; 4],
+}
+
+impl CameraUniform {
+	/// The uniform with the picture moved by `jitter` (clip space, x and y)
+	/// after `last_jitter`.
+	#[must_use]
+	pub fn jittered(&self, jitter: [f32; 2], last_jitter: [f32; 2]) -> Self {
+		let moved = Mat4::from_translation(glam::Vec3::new(jitter[0], jitter[1], 0.0))
+			* Mat4::from_cols_array_2d(&self.view_proj);
+		Self {
+			view_proj: moved.to_cols_array_2d(),
+			jitter: [jitter[0], jitter[1], last_jitter[0], last_jitter[1]],
+			..*self
+		}
+	}
 }
 
 /// A view of the frame, ready.
@@ -93,6 +113,7 @@ pub fn camera_uniform(view: &ExtractedView, size: (u32, u32), prev_view_proj: Op
 		view_proj: view_proj.to_cols_array_2d(),
 		inv_view_proj: view_proj.inverse().to_cols_array_2d(),
 		prev_view_proj: prev_view_proj.unwrap_or(view_proj).to_cols_array_2d(),
+		jitter: [0.0; 4],
 		viewport: [
 			size.0 as f32,
 			size.1 as f32,

@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/depth_prepass 2
+// zenith-shader: Zenith/depth_prepass 3
 // The depth pre-pass and the thin G-buffer: the depth of the opaque meshes,
 // and on the side the normal, the velocity and the number of the entity of
 // each pixel. The passes that shade the meshes then run once for each pixel.
@@ -94,7 +94,9 @@ fn packed_normal(in: VertexOutput) -> vec4<f32> {
 }
 
 fn velocity(in: VertexOutput) -> vec2<f32> {
-	let now = in.now.xy / in.now.w;
+	// The jitter of temporal anti-aliasing moves the picture, not the things in
+	// it: it is taken off, so that only real motion is left.
+	let now = in.now.xy / in.now.w - camera.jitter.xy;
 	let before = in.before.xy / in.before.w;
 	let moved = now - before;
 	// y goes up in ndc and down in the picture.

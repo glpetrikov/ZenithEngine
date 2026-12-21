@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/common 4
+// zenith-shader: Zenith/common 5
 // The structs the passes that draw meshes agree on with the shaders: the
 // camera, the lights and the scene (group 0) and the material (group 1). Their
 // Rust twins are `CameraUniform`, `LightsUniform`, `SceneUniform` and
@@ -28,6 +28,9 @@ struct Camera {
 	viewport: vec4<f32>,
 	// The matrix of the last frame (relative to where the camera was).
 	prev_view_proj: mat4x4<f32>,
+	// The jitter of temporal anti-aliasing in clip space: xy of this frame, zw of
+	// the last. `view_proj` has it already; the others do not.
+	jitter: vec4<f32>,
 }
 
 struct DirectionalLight {

@@ -521,6 +521,9 @@ together.
 | `zenith.sprites` | `camera`, `sprites`, `color` (write), `depth` (write) | `color`, `depth` (pass-through) | `depth_test` |
 | `zenith.tonemap` | `hdr` (read), `exposure` (optional data) | `color` (creates, `ViewTarget`) | `operator`, `exposure`, `vignette` |
 | `zenith.bloom` | `hdr` (read, write) | `hdr` (pass-through) | `threshold`, `knee`, `intensity`, `levels`, `radius`, `flare_intensity`, `ghosts`, `streak_intensity`, ... |
+| `zenith.fxaa` | `hdr` (read) | `color` (creates, HDR) | `threshold`, `min_threshold`, `subpixel` |
+| `zenith.smaa` | `hdr` (read) | `color` (creates, HDR) | `threshold`, `max_steps` |
+| `zenith.taa` | `hdr`, `velocity`, `depth` (read) | `color` (creates, HDR, history) | `feedback`, `sharpness`, `samples`, `jitter_scale` |
 | `zenith.auto_exposure` | `hdr` (read) | `exposure` (data) | `compensation`, `min_ev`, `max_ev`, `speed_up`, `speed_down`, `low`, `high` |
 | `zenith.output` | `color` (read) | none | none |
 
@@ -1243,10 +1246,10 @@ number of shadowed lights is a budget, not a limit of the shader.
 | --- | --- |
 | MSAA (2x, 4x, 8x on the forward passes) | **done** (4x; the setting `msaa`, the color and the depth resolve in `zenith.resolve`; 2x and 8x are later) |
 | SSAA (a render scale above 1) | **done** (the setting `render_scale`, 50 to 200 percent) |
-| FXAA | **decided**, stage 14.3 (the cheap one for the web) |
-| SMAA (1x and T2x) | **decided**, stage 14.3 |
-| CMAA2 | **decided**, stage 14.3 |
-| TAA (jitter, velocity, history, clamp and sharpen) | **decided**, stage 14.3 |
+| FXAA | done, stage 14.3 (the cheap one for the web) |
+| SMAA (1x and T2x) | done (1x, areas calculated in the shader), stage 14.3 |
+| CMAA2 | not done (SMAA covers it) |
+| TAA (jitter, velocity, history, clamp and sharpen) | done, stage 14.3 |
 
 **Post-processing** (all as nodes of the graph, in this order in the default
 graph):

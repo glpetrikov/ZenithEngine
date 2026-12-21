@@ -27,7 +27,10 @@ final grade) is part of the plan.
   params `threshold`, `knee`, `intensity`, `levels`, `radius`,
   `flare_intensity`, `ghosts`, `ghost_spacing`, `halo_width`, `ghost_strength`,
   `halo_strength`, `chromatic`, `streak_intensity`, `streak_length`),
-  `auto_exposure` (histogram of the picture, eye adaptation; params
+  `fxaa`, `smaa` and `taa` (anti-aliasing on the HDR picture: `hdr` in,
+  `color` out; `taa` also reads `velocity` and `depth` of `resolve`, jitters the
+  camera and keeps a history; params `feedback`, `sharpness`, `samples`,
+  `jitter_scale`), `auto_exposure` (histogram of the picture, eye adaptation; params
   `compensation` in EV, `min_ev`, `max_ev`, `speed_up`, `speed_down`, `low`,
   `high`),
   `output`, and the editor passes `editor.grid`, `editor.gizmos`,
