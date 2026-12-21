@@ -138,3 +138,101 @@ fn the_exposure_follows_the_brightness_of_the_picture() {
 	let brighter = mean(&scene.image());
 	assert!(brighter > adapted, "compensation brightens: {adapted} then {brighter}");
 }
+
+/// Puts `pass` between the resolve node and the tonemap, and gives its
+/// parameters.
+fn insert_post(
+	desc: &mut GraphDesc,
+	pass: &str,
+	input: &str,
+	output: &str,
+	params: &[(&str, serde_json::Value)],
+) -> NodeId {
+	let id = desc.add_node(pass, [1300.0, 300.0]);
+	for (name, value) in params {
+		set_param(desc, id, name, value.clone());
+	}
+	desc.connect(SlotRef::new(RESOLVE, "resolved_color"), SlotRef::new(id, input));
+	desc.connect(SlotRef::new(id, output), SlotRef::new(TONEMAP, "hdr"));
+	id
+}
+
+#[test]
+fn bloom_makes_the_light_glow_out_of_the_bright_things() {
+	let Some(mut scene) = lit_scene() else {
+		return;
+	};
+	// A dim sky and a sun-bright box: it glows when the bloom is there.
+	let dim = |desc: &mut GraphDesc| {
+		set_param(desc, TONEMAP, "operator", "none");
+		set_param(desc, SKY, "intensity", 0.05);
+	};
+	edit_graph(&mut scene, dim);
+	scene.render_frames(4);
+	let plain = scene.image();
+	edit_graph(&mut scene, |desc| {
+		dim(desc);
+		insert_post(
+			desc,
+			"zenith.bloom",
+			"hdr",
+			"hdr",
+			&[
+				("threshold", 0.0.into()),
+				("intensity", 1.0.into()),
+				("levels", 4.into()),
+			],
+		);
+	});
+	scene.render_frames(4);
+	let glowing = scene.image();
+	assert!(
+		mean(&glowing) > mean(&plain) + 1.0,
+		"the glow adds light: {} against {}",
+		mean(&plain),
+		mean(&glowing)
+	);
+	// With a threshold above everything there is nothing to glow.
+	edit_graph(&mut scene, |desc| {
+		dim(desc);
+		insert_post(
+			desc,
+			"zenith.bloom",
+			"hdr",
+			"hdr",
+			&[("threshold", 60.0.into()), ("intensity", 1.0.into())],
+		);
+	});
+	scene.render_frames(4);
+	let nothing = scene.image();
+	assert!(
+		(mean(&nothing) - mean(&plain)).abs() < 0.5,
+		"nothing is above the threshold: {} against {}",
+		mean(&plain),
+		mean(&nothing)
+	);
+}
+
+#[test]
+fn lens_flare_and_streaks_add_light() {
+	let Some(mut scene) = lit_scene() else {
+		return;
+	};
+	let base = |desc: &mut GraphDesc, extra: &[(&str, serde_json::Value)]| {
+		set_param(desc, TONEMAP, "operator", "none");
+		let mut params = vec![("threshold", 0.0.into()), ("intensity", 0.0.into())];
+		params.extend(extra.iter().cloned());
+		insert_post(desc, "zenith.bloom", "hdr", "hdr", &params);
+	};
+	edit_graph(&mut scene, |desc| base(desc, &[]));
+	scene.render_frames(4);
+	let off = mean(&scene.image());
+	edit_graph(&mut scene, |desc| base(desc, &[("flare_intensity", 2.0.into())]));
+	scene.render_frames(4);
+	let flare = mean(&scene.image());
+	assert!(flare > off, "ghosts add light: {off} then {flare}");
+	edit_graph(&mut scene, |desc| base(desc, &[("streak_intensity", 2.0.into())]));
+	scene.render_frames(4);
+	let streak = mean(&scene.image());
+	assert!(streak > off, "streaks add light: {off} then {streak}");
+}

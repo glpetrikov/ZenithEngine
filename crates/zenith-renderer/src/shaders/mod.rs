@@ -26,6 +26,8 @@ pub const SPRITE: &str = "Zenith/sprite";
 pub const LINES: &str = "Zenith/lines";
 /// The sorting of the lights into a grid (a compute shader).
 pub const LIGHT_CULL: &str = "Zenith/light_cull";
+/// Bloom and lens effects.
+pub const BLOOM: &str = "Zenith/bloom";
 /// Automatic exposure (compute).
 pub const AUTO_EXPOSURE: &str = "Zenith/auto_exposure";
 /// The debug picture of the grid of lights.
@@ -53,7 +55,7 @@ pub const MIPMAP_SOURCE: &str = include_str!("mipmap.wesl");
 pub const MAGENTA: &str = "Zenith/magenta";
 
 /// The engine's copies, by name.
-pub const ENGINE: [(&str, &str); 17] = [
+pub const ENGINE: [(&str, &str); 18] = [
 	(COMMON, include_str!("common.wesl")),
 	(STANDARD, include_str!("standard.wesl")),
 	(TONEMAP, include_str!("tonemap.wesl")),
@@ -64,6 +66,7 @@ pub const ENGINE: [(&str, &str); 17] = [
 	(LIGHT_CULL, include_str!("light_cull.wesl")),
 	(LIGHT_HEATMAP, include_str!("light_heatmap.wesl")),
 	(AUTO_EXPOSURE, include_str!("auto_exposure.wesl")),
+	(BLOOM, include_str!("bloom.wesl")),
 	(DEPTH_PREPASS, include_str!("depth_prepass.wesl")),
 	(DEPTH_RESOLVE, include_str!("depth_resolve.wesl")),
 	(OCCLUSION_CULL, include_str!("occlusion_cull.wesl")),

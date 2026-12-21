@@ -35,8 +35,8 @@ pub enum In<'a> {
 pub enum Target {
 	/// A color output of the node.
 	Slot(&'static str),
-	/// A texture of the pass itself.
-	View(wgpu::TextureView),
+	/// A texture of the pass itself; `true`: it is cleared first.
+	View(wgpu::TextureView, bool),
 }
 
 struct Step {
@@ -187,14 +187,18 @@ impl Steps {
 				Target::Slot(slot) => ctx
 					.begin_render_pass(label, &[(slot, wgpu::Color::BLACK)], None)
 					.ok_or_else(|| zenith_error::ZenithError::Other(format!("{label}: the target is not bound")))?,
-				Target::View(view) => ctx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+				Target::View(view, clear) => ctx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
 					label: Some(label),
 					color_attachments: &[Some(wgpu::RenderPassColorAttachment {
 						view,
 						resolve_target: None,
 						depth_slice: None,
 						ops: wgpu::Operations {
-							load: wgpu::LoadOp::Load,
+							load: if *clear {
+								wgpu::LoadOp::Clear(wgpu::Color::BLACK)
+							} else {
+								wgpu::LoadOp::Load
+							},
 							store: wgpu::StoreOp::Store,
 						},
 					})],

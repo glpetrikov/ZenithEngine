@@ -23,6 +23,10 @@ final grade) is part of the plan.
 - **Passes.** `input_meshes`, `input_sprites`, `shadow`, `opaque`, `sky`,
   `transparent`, `sprites`, `tonemap` (`operator`: aces, reinhard, agx, neutral, none; `exposure`;
   `vignette`; reads the optional `exposure` data of `auto_exposure`),
+  `bloom` (glow of bright light plus lens ghosts, halo and anamorphic streaks;
+  params `threshold`, `knee`, `intensity`, `levels`, `radius`,
+  `flare_intensity`, `ghosts`, `ghost_spacing`, `halo_width`, `ghost_strength`,
+  `halo_strength`, `chromatic`, `streak_intensity`, `streak_length`),
   `auto_exposure` (histogram of the picture, eye adaptation; params
   `compensation` in EV, `min_ev`, `max_ev`, `speed_up`, `speed_down`, `low`,
   `high`),

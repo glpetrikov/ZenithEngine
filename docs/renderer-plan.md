@@ -520,6 +520,7 @@ together.
 | `zenith.transparent` | `camera`, `meshes`, `lights` (optional), `environment` (optional), `color` (write), `depth` (read), `shadow_map` (optional) | `color` (pass-through) | none |
 | `zenith.sprites` | `camera`, `sprites`, `color` (write), `depth` (write) | `color`, `depth` (pass-through) | `depth_test` |
 | `zenith.tonemap` | `hdr` (read), `exposure` (optional data) | `color` (creates, `ViewTarget`) | `operator`, `exposure`, `vignette` |
+| `zenith.bloom` | `hdr` (read, write) | `hdr` (pass-through) | `threshold`, `knee`, `intensity`, `levels`, `radius`, `flare_intensity`, `ghosts`, `streak_intensity`, ... |
 | `zenith.auto_exposure` | `hdr` (read) | `exposure` (data) | `compensation`, `min_ev`, `max_ev`, `speed_up`, `speed_down`, `low`, `high` |
 | `zenith.output` | `color` (read) | none | none |
 
@@ -1253,7 +1254,7 @@ graph):
 | Effect | Notes | State |
 | --- | --- | --- |
 | Fog | exponential height fog, a color or the sky | planned, stage 14.4 |
-| Bloom | downsample and upsample chain (no big blur), a threshold and an intensity | planned, stage 14.2 |
+| Bloom | downsample and upsample chain (no big blur), a threshold and an intensity | done, stage 14.2 |
 | Automatic exposure | a histogram of the scene luminance, eye adaptation over time | done, stage 14.1 |
 | Depth of field | circle of confusion from depth, near and far blur, a bokeh gather | planned early, stage 15, section 25 |
 | Motion blur | from the velocity buffer | planned, stage 14.6 |
@@ -1542,11 +1543,11 @@ them, each as its own node (or one node with switches).
 
 | Effect | What it looks like | Cause | How it is made | State |
 | --- | --- | --- | --- | --- |
-| **Bloom** | a soft glow around bright areas | light scattering in the eye or the lens | a chain of downsamples and upsamples of the bright part, added back | planned, stage 14.2 |
+| **Bloom** | a soft glow around bright areas | light scattering in the eye or the lens | a chain of downsamples and upsamples of the bright part, added back | done, stage 14.2 |
 | **Glare / starburst** | rays or a star from a bright point | diffraction at the aperture blades and the lashes | a streak filter: the bright part is smeared along a few directions (4, 6, 8 rays, a rotation) | planned, stage 14.2 |
 | **Anamorphic streak** | one long horizontal (often blue) line | the cylindrical lens of a cinema camera | a streak filter along X only, tinted | planned, stage 14.2 |
-| **Lens flare: ghosts** | a row of colored discs on the line through the screen center | reflections between the lens elements | the bright part is mirrored through the center and repeated with a tint (screen space), or sprites placed along the line | planned, stage 14.2 |
-| **Lens flare: halo** | a ring around the center | the same, the ring is the shape of the aperture | a ring sampled from the mirrored bright part | planned, stage 14.2 |
+| **Lens flare: ghosts** | a row of colored discs on the line through the screen center | reflections between the lens elements | the bright part is mirrored through the center and repeated with a tint (screen space), or sprites placed along the line | done, stage 14.2 |
+| **Lens flare: halo** | a ring around the center | the same, the ring is the shape of the aperture | a ring sampled from the mirrored bright part | done, stage 14.2 |
 | **Bokeh** | bright discs (or polygons) in the blur of what is out of focus | the aperture shape in the depth of field | a gather or scatter blur by the circle of confusion; the shape is a texture or a polygon of N blades | with the depth of field, later |
 | **Light shafts / god rays** | beams in dust or mist | scattering along the ray | section 22 (screen space or froxel fog) | planned, stage 19 |
 | **Sun disc and corona** | a bright disc with a halo | the sun itself | in the atmosphere node (section 22) | planned, stage 19 |

@@ -4,6 +4,7 @@
 //! for its own registry at start.
 
 pub mod auto_exposure;
+pub mod bloom;
 pub mod depth_prepass;
 pub mod editor;
 pub mod fullscreen;
@@ -46,6 +47,7 @@ pub fn register(passes: &mut PassRegistry) {
 	passes.register::<pick::Pick>();
 	passes.register::<outline::SelectionOutline>();
 	passes.register::<auto_exposure::AutoExposure>();
+	passes.register::<bloom::Bloom>();
 	passes.register::<output::Output>();
 	passes.register::<editor::Grid>();
 	passes.register::<editor::Gizmos>();
