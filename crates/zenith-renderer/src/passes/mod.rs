@@ -7,6 +7,7 @@ pub mod depth_prepass;
 pub mod editor;
 pub mod inputs;
 pub mod light_cull;
+pub mod light_heatmap;
 pub mod occlusion;
 pub mod opaque;
 pub mod outline;
@@ -36,6 +37,7 @@ pub fn register(passes: &mut PassRegistry) {
 	passes.register::<opaque::Opaque>();
 	passes.register::<depth_prepass::DepthPrepass>();
 	passes.register::<light_cull::LightCull>();
+	passes.register::<light_heatmap::LightHeatmap>();
 	passes.register::<occlusion::OcclusionCull>();
 	passes.register::<tonemap::Tonemap>();
 	passes.register::<resolve::Resolve>();

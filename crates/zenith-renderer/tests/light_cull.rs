@@ -15,8 +15,10 @@ use zenith_renderer::{
 	Renderer,
 	components::{PointLight, SpotLight},
 	extract::{ExtraViews, ViewTarget},
-	graph::GraphId,
+	graph::{GraphDesc, GraphId, SlotRef},
+	passes::light_cull::LightGridStats,
 	targets::RenderTargets,
+	timing::GpuTimings,
 };
 
 /// A number from 0 to 1, the same every run.
@@ -169,6 +171,30 @@ fn seconds_per_frame(scene: &mut Scene, frames: u32) -> f64 {
 	started.elapsed().as_secs_f64() / f64::from(frames)
 }
 
+/// Measures the GPU time of each node over some frames and prints it. The
+/// times are read back without waiting, so the frames are drawn one by one.
+fn print_nodes(title: &str, scene: &mut Scene, timings: &GpuTimings) {
+	scene.wait_for_gpu();
+	timings.reset();
+	for _ in 0..20 {
+		scene.render_frames(1);
+		scene.wait_for_gpu();
+	}
+	let nodes = timings.averages();
+	if nodes.is_empty() {
+		eprintln!("{title}: the adapter has no timestamp queries");
+		return;
+	}
+	let total: f64 = nodes.iter().map(|(_, millis)| millis).sum();
+	eprintln!("{title}: GPU {total:.2} ms in {} frames", timings.frames());
+	for (label, millis) in nodes {
+		eprintln!(
+			"  {millis:8.3} ms  {:5.1}%  {label}",
+			millis / total.max(f64::EPSILON) * 100.0
+		);
+	}
+}
+
 /// `cargo test -p zenith-renderer --test light_cull -- --ignored --nocapture`
 #[test]
 #[ignore = "a measurement, not a check: the times depend on the machine"]
@@ -189,9 +215,13 @@ fn the_grid_makes_the_frame_faster() {
 	scene.world.world_mut().resource_mut::<ExtraViews>().0[0].target = ViewTarget::Target(big);
 	scene.render_frames(30);
 	spawn_lights(&mut scene, 500);
+	let timings = GpuTimings::default();
+	scene.world.world_mut().insert_resource(timings.clone());
 	let with = seconds_per_frame(&mut scene, 30);
+	print_nodes("with the grid", &mut scene, &timings);
 	without_the_grid(&mut scene);
 	let without = seconds_per_frame(&mut scene, 30);
+	print_nodes("every light", &mut scene, &timings);
 	eprintln!("500 lights, 1280x720: grid {with:.4} s a frame, every light {without:.4} s a frame");
 	assert!(with < without, "the grid is faster");
 }
@@ -258,4 +288,110 @@ fn a_spot_light_aimed_beside_the_cube_leaves_it_dark() {
 		"outside the cone, nothing"
 	);
 	assert_ne!(beside.pixel(SIZE / 2, SIZE / 2), at_the_cube.pixel(SIZE / 2, SIZE / 2));
+}
+
+/// Puts `zenith.light_heatmap` after the tone mapping of the built-in graph.
+fn add_heat_map(scene: &mut Scene, mode: &str) {
+	let mut renderer = scene.world.world_mut().resource_mut::<Renderer>();
+	let mut desc = renderer
+		.graphs()
+		.get(GraphId::BUILTIN)
+		.expect("the built-in graph")
+		.desc
+		.clone();
+	let of = |desc: &GraphDesc, pass: &str| {
+		desc.nodes
+			.iter()
+			.find(|node| node.pass == pass)
+			.map(|node| node.id)
+			.expect("the node is in the built-in graph")
+	};
+	let (grid, resolve, tonemap, output) = (
+		of(&desc, "zenith.light_cull"),
+		of(&desc, "zenith.resolve"),
+		of(&desc, "zenith.tonemap"),
+		of(&desc, "zenith.output"),
+	);
+	let heat = desc
+		.nodes
+		.iter()
+		.find(|node| node.pass == "zenith.light_heatmap")
+		.map(|node| node.id);
+	let heat = heat.unwrap_or_else(|| desc.add_node("zenith.light_heatmap", [0.0, 0.0]));
+	desc.node_mut(heat)
+		.expect("the heat map")
+		.params
+		.insert("mode".into(), mode.into());
+	// Red at this many lights: the densest cells of the test scene.
+	desc.node_mut(heat)
+		.expect("the heat map")
+		.params
+		.insert("full".into(), 160.0.into());
+	desc.connect(SlotRef::new(grid, "light_grid"), SlotRef::new(heat, "light_grid"));
+	desc.connect(SlotRef::new(resolve, "resolved_depth"), SlotRef::new(heat, "depth"));
+	desc.connect(SlotRef::new(tonemap, "color"), SlotRef::new(heat, "color"));
+	desc.connect(SlotRef::new(heat, "color"), SlotRef::new(output, "color"));
+	renderer.set_graph(desc);
+}
+
+/// Draws the numbers of the heat map and returns, over the pixels with
+/// geometry, the mean and the most of the lights of the cell of a pixel, and
+/// of those that reach the pixel. A count over 255 is read as 255.
+fn per_pixel(scene: &mut Scene) -> [(f64, u8); 2] {
+	add_heat_map(scene, "counts");
+	scene.render_frames(3);
+	let image = scene.image();
+	let pixels: Vec<_> = image.iter().filter(|pixel| pixel[2] == 1).collect();
+	assert!(!pixels.is_empty(), "there is geometry");
+	[0, 1].map(|channel| {
+		let total: u64 = pixels.iter().map(|pixel| u64::from(pixel[channel])).sum();
+		let most = pixels.iter().map(|pixel| pixel[channel]).max().unwrap_or(0);
+		(total as f64 / pixels.len() as f64, most)
+	})
+}
+
+/// `cargo test -p zenith-renderer --test light_cull lights_per -- --ignored
+/// --nocapture` Prints how many lights the cells and the pixels get, and writes
+/// the heat map to a picture in the folder of the test.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn lights_per_cell_and_per_pixel() {
+	let Some(mut scene) = Scene::new() else {
+		return;
+	};
+	scene.spawn_cube(DVec3::ZERO);
+	spawn_surroundings(&mut scene);
+	scene.target = {
+		let device = scene.world.world().resource::<Renderer>().device().clone();
+		scene
+			.world
+			.world_mut()
+			.resource_mut::<RenderTargets>()
+			.create(&device, (1280, 720), FORMAT)
+	};
+	let target = ViewTarget::Target(scene.target);
+	scene.world.world_mut().resource_mut::<ExtraViews>().0[0].target = target;
+	scene.render_frames(30);
+	spawn_lights(&mut scene, 500);
+	let stats = LightGridStats::default();
+	scene.world.world_mut().insert_resource(stats.clone());
+	for _ in 0..4 {
+		scene.render_frames(1);
+		scene.wait_for_gpu();
+	}
+	let cells = stats.counts().expect("the grid was read back");
+	eprintln!(
+		"cells with lights: {}, lights in one: mean {:.1}, most {}",
+		cells.cells, cells.mean, cells.max
+	);
+	let [held, reaching] = per_pixel(&mut scene);
+	eprintln!("per pixel, in its cell: mean {:.1}, most {}", held.0, held.1);
+	eprintln!("per pixel, reaching it: mean {:.1}, most {}", reaching.0, reaching.1);
+
+	add_heat_map(&mut scene, "heat");
+	scene.render_frames(3);
+	let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("light_heatmap.png");
+	image::save_buffer(&path, scene.image().as_flattened(), 1280, 720, image::ColorType::Rgba8)
+		.expect("write the picture");
+	eprintln!("the heat map (red: 64 lights or more): {}", path.display());
 }

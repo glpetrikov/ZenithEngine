@@ -18,6 +18,7 @@ use crate::{
 	renderer::Renderer,
 	surface::SurfaceFrame,
 	targets::RenderTargets,
+	timing::GpuTimings,
 };
 
 /// The color of a window that no camera draws on.
@@ -63,6 +64,8 @@ fn draw(world: &World, renderer: &mut Renderer, cache: &mut GpuCache) {
 		label: Some("Zenith Frame"),
 	});
 	let mut cleared: HashSet<ViewTarget> = HashSet::new();
+	let timings = world.get_resource::<GpuTimings>();
+	let mut timer = timings.and_then(|timings| timings.recorder(parts.device));
 
 	for view in &views.0 {
 		let Some(prepared) = prepared.get(view.key()) else {
@@ -104,6 +107,7 @@ fn draw(world: &World, renderer: &mut Renderer, cache: &mut GpuCache) {
 					pool: &mut *parts.pool,
 					encoder: &mut encoder,
 					number: parts.frame,
+					timer: timer.as_mut(),
 				};
 				graph.run(&mut frame, &info);
 			}
@@ -120,7 +124,13 @@ fn draw(world: &World, renderer: &mut Renderer, cache: &mut GpuCache) {
 	{
 		clear_target(&mut encoder, &frame.view, window_clear);
 	}
+	if let Some(timer) = &timer {
+		timer.resolve(&mut encoder);
+	}
 	parts.queue.submit([encoder.finish()]);
+	if let (Some(timings), Some(timer)) = (timings, timer) {
+		timings.read(timer, parts.queue.get_timestamp_period());
+	}
 	// Lets the readbacks of the frame before (the stats) call back.
 	drop(renderer.device().poll(wgpu::PollType::Poll));
 	if let Some(frame) = window {

@@ -40,6 +40,12 @@ final grade) is part of the plan.
 - **Picking.** `pick::PickRequest` and `pick::PickResult` resources and the node
   `zenith.pick` (in the editor graph, after `resolve`): the entity under a pixel of
   a view, read from `entity_id` without waiting for the GPU.
+- **GPU timings.** Put `timing::GpuTimings` in the world and `averages()` gives the
+  milliseconds of each node of the graphs (needs `TIMESTAMP_QUERY`); off otherwise.
+- **Light grid debugging.** The node `zenith.light_heatmap` (in no graph; add it
+  after `tonemap`, with `depth` from `resolve`) colors each pixel by the number of
+  lights in its cell, and `LightGridStats` in the world gives the mean and the most
+  over the cells that hold any.
 - **Selection frame.** `pick::Outlined` (the entities to frame, written by the
   editor every frame) and the node `zenith.outline` after `tonemap` in the editor
   graph: an orange frame (`color`, `width` in pixels of the target) outside the

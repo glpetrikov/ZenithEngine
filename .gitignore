@@ -4,3 +4,6 @@ target
 Logs
 
 .claude/settings.local.json
+
+# JetBrains IDE settings
+.idea/

@@ -370,6 +370,7 @@ impl Gpu {
 			pool: &mut self.pool,
 			encoder: &mut encoder,
 			number: self.frame,
+			timer: None,
 		};
 		graph.run(&mut frame, &view);
 		self.pool.end_frame(self.frame);

@@ -29,6 +29,8 @@ pub fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
 	let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
 	pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
 		label: Some("test device"),
+		// For the measurements of the nodes, where the adapter has it.
+		required_features: adapter.features() & wgpu::Features::TIMESTAMP_QUERY,
 		required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
 		..Default::default()
 	}))
@@ -206,12 +208,13 @@ impl Scene {
 			.get(self.target)
 			.expect("the target");
 		let device = renderer.device();
-		// A row of SIZE pixels is a multiple of the alignment of the copy.
-		let row = SIZE * 4;
+		let (width, height) = target.size;
+		// A row of pixels has to be a multiple of the alignment of the copy.
+		let row = width * 4;
 		assert_eq!(row % wgpu::COPY_BYTES_PER_ROW_ALIGNMENT, 0, "the rows are padded");
 		let buffer = device.create_buffer(&wgpu::BufferDescriptor {
 			label: Some("read back"),
-			size: u64::from(row * SIZE),
+			size: u64::from(row * height),
 			usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
 			mapped_at_creation: false,
 		});
@@ -223,12 +226,12 @@ impl Scene {
 				layout: wgpu::TexelCopyBufferLayout {
 					offset: 0,
 					bytes_per_row: Some(row),
-					rows_per_image: Some(SIZE),
+					rows_per_image: Some(height),
 				},
 			},
 			wgpu::Extent3d {
-				width: SIZE,
-				height: SIZE,
+				width,
+				height,
 				depth_or_array_layers: 1,
 			},
 		);

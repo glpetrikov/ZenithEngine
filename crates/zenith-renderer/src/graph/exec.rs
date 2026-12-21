@@ -79,6 +79,8 @@ pub struct Frame<'a> {
 	pub encoder: &'a mut wgpu::CommandEncoder,
 	/// The number of the frame.
 	pub number: u64,
+	/// `Some`: the GPU time of each node is measured.
+	pub timer: Option<&'a mut crate::timing::Recorder>,
 }
 
 /// What a pass is given in [`RenderPass::init`](super::pass::RenderPass::init).
@@ -625,6 +627,9 @@ impl CompiledGraph {
 		}
 
 		// Exec.
+		if let Some(timer) = frame.timer.as_deref_mut() {
+			timer.start(frame.encoder);
+		}
 		for (node, action) in self.nodes.iter_mut().zip(actions) {
 			if node.state != NodeState::Ready {
 				continue;
@@ -659,6 +664,9 @@ impl CompiledGraph {
 				node.reported = true;
 			}
 			frame.encoder.pop_debug_group();
+			if let Some(timer) = frame.timer.as_deref_mut() {
+				timer.end(frame.encoder, &node.label);
+			}
 			node.bind_groups.prune(frame.number);
 		}
 		frame.pool.release_all();

@@ -29,6 +29,7 @@ pub mod shaders;
 pub mod stats;
 pub mod surface;
 pub mod targets;
+pub mod timing;
 
 use bevy_ecs::{
 	change_detection::DetectChanges,
