@@ -61,8 +61,6 @@ struct Lights {
 const GRID_X: u32 = 16u;
 const GRID_Y: u32 = 9u;
 const GRID_Z: u32 = 24u;
-const MAX_PER_CLUSTER: u32 = 128u;
-const CELL_SIZE: u32 = 129u;
 
 struct Scene {
 	shadow_matrix: mat4x4<f32>,

@@ -18,13 +18,22 @@ pub const GRID_Y: u32 = 9;
 pub const GRID_Z: u32 = 24;
 /// Cells in all.
 pub const CELLS: u32 = GRID_X * GRID_Y * GRID_Z;
-/// The most lights one cell keeps (the nearest ones, in the order of the
-/// buffer, when there are more).
-pub const MAX_PER_CLUSTER: u32 = 128;
-/// The size of the list of a cell: its count and its lights.
-pub const CELL_SIZE: u32 = MAX_PER_CLUSTER + 1;
-/// The size of the grid buffer in bytes.
-pub const GRID_BYTES: u64 = CELLS as u64 * CELL_SIZE as u64 * 4;
+/// The grid holds a set of bits for each cell, a bit for a light: bit `i % 32`
+/// of word `i / 32` is set if light `i` reaches the cell. So a cell has room
+/// for every light and none is ever dropped.
+///
+/// The words a cell needs for `lights` lights.
+pub const fn words_per_cell(lights: u32) -> u32 {
+	lights.div_ceil(32)
+}
+
+/// The bytes of the grid that one light of room takes: a bit in every cell.
+pub const BYTES_PER_LIGHT: u64 = CELLS as u64 / 8;
+
+/// Whether a grid of `bytes` bytes has room for `lights` lights in every cell.
+pub const fn grid_fits(bytes: u64, lights: u32) -> bool {
+	bytes >= CELLS as u64 * 4 * words_per_cell(lights) as u64
+}
 
 /// The farthest the slices go: past it, the last slice goes on.
 pub const MAX_FAR: f32 = 500.0;
@@ -91,8 +100,12 @@ mod tests {
 	}
 
 	#[test]
-	fn the_grid_is_about_two_megabytes() {
+	fn a_grid_has_a_bit_for_each_light_in_each_cell() {
 		assert_eq!(CELLS, 3456);
-		const { assert!(GRID_BYTES < 2_000_000) };
+		assert_eq!(u64::from(CELLS) % 8, 0);
+		assert!(grid_fits(4096 * BYTES_PER_LIGHT, 4096));
+		assert!(!grid_fits(4096 * BYTES_PER_LIGHT, 4097));
+		assert!(grid_fits(32 * BYTES_PER_LIGHT, 1));
+		assert!(grid_fits(0, 0));
 	}
 }

@@ -1,12 +1,13 @@
-// zenith-shader: Zenith/light_cull 1
+// zenith-shader: Zenith/light_cull 2
 // Sorts the point and spot lights into the cells of the grid (see
 // `prepare/cluster.rs`): one thread per cell works out the box of the cell in
-// view space and keeps the lights whose range reaches it.
+// view space and marks the lights whose range reaches it.
 //
 // Group 0: the numbers of the pass, the lights, the grid it fills. For each
-// cell the grid has the count, then the numbers of the lights.
+// cell the grid has a bit for every light: bit `i % 32` of word `i / 32` is
+// set if light `i` reaches the cell. No light is ever dropped.
 
-import package::Zenith::common::{GpuLight, GRID_X, GRID_Y, GRID_Z, MAX_PER_CLUSTER, CELL_SIZE};
+import package::Zenith::common::{GpuLight, GRID_X, GRID_Y, GRID_Z};
 
 struct Cluster {
 	inv_proj: mat4x4<f32>,
@@ -87,20 +88,22 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 		high = max(high, p);
 	}
 
-	let start = cell * CELL_SIZE;
-	var count = 0u;
-	for (var i = 0u; i < cluster.grid.w; i++) {
-		let light = lights[i];
-		let center = (cluster.view * vec4<f32>(light.position.xyz, 1.0)).xyz;
-		let radius = light.position.w;
-		// The distance from the center to the box, squared.
-		let outside = max(low - center, vec3<f32>(0.0)) + max(center - high, vec3<f32>(0.0));
-		if (dot(outside, outside) <= radius * radius) {
-			if (count < MAX_PER_CLUSTER) {
-				grid[start + 1u + count] = i;
-				count += 1u;
+	// The room of a cell, and how much of it the lights of this frame use.
+	let start = cell * (arrayLength(&grid) / (GRID_X * GRID_Y * GRID_Z));
+	let words = (cluster.grid.w + 31u) / 32u;
+	for (var word = 0u; word < words; word++) {
+		var bits = 0u;
+		let first = word * 32u;
+		for (var i = first; i < min(first + 32u, cluster.grid.w); i++) {
+			let light = lights[i];
+			let center = (cluster.view * vec4<f32>(light.position.xyz, 1.0)).xyz;
+			let radius = light.position.w;
+			// The distance from the center to the box, squared.
+			let outside = max(low - center, vec3<f32>(0.0)) + max(center - high, vec3<f32>(0.0));
+			if (dot(outside, outside) <= radius * radius) {
+				bits |= 1u << (i - first);
 			}
 		}
+		grid[start + word] = bits;
 	}
-	grid[start] = count;
 }

@@ -3,10 +3,15 @@
 //! The grid is 16 x 9 tiles by 24 slices in depth, so the passes that light
 //! meshes look at the few lights that reach a pixel, not at all of them.
 //!
-//! The grid is a buffer slot, `light_grid`: for each cell its count, then the
-//! numbers of its lights. A light is kept by a cell if the sphere of its range
-//! touches the cell (a spot light is not cut by its cone). A pass that is not
-//! given the grid looks at every light, which gives the same picture.
+//! The grid is a buffer slot, `light_grid`: for each cell a bit for every
+//! light, set if the sphere of its range touches the cell (a spot light is not
+//! cut by its cone). No light is dropped, however many reach one cell. A pass
+//! that is not given the grid looks at every light, which gives the same
+//! picture.
+//!
+//! The parameter `max_lights` is the room of the grid (432 bytes a light). With
+//! more lights in a view than that, the grid is not filled and every light is
+//! looked at: still the right picture, only slower.
 
 use zenith_error::{ZResult, ZenithError};
 
@@ -14,10 +19,10 @@ use super::inputs::{CameraData, LightsData};
 use crate::{
 	cache::{ComputeKey, ComputePipelineId, LayoutId},
 	graph::{
-		BufferDesc, ExecContext, InitContext, OutputDesc, PassAction, PassCategory, PassDesc, PrepareContext,
-		RenderPass,
+		BufferDesc, BufferSize, ExecContext, InitContext, OutputDesc, ParamDesc, PassAction, PassCategory, PassDesc,
+		PrepareContext, RenderPass,
 	},
-	prepare::cluster::{CELLS, ClusterUniform, GRID_BYTES},
+	prepare::cluster::{BYTES_PER_LIGHT, CELLS, ClusterUniform, grid_fits},
 	shaders,
 };
 
@@ -49,7 +54,21 @@ const fn storage(binding: u32, read_only: bool, element: u64) -> wgpu::BindGroup
 impl RenderPass for LightCull {
 	fn describe() -> PassDesc {
 		PassDesc::new("zenith.light_cull", "Light Culling", PassCategory::Compute)
-			.output(OutputDesc::create_buffer("light_grid", BufferDesc::bytes(GRID_BYTES)))
+			.output(OutputDesc::create_buffer(
+				"light_grid",
+				BufferDesc {
+					size: BufferSize::FromParam {
+						name: "max_lights".into(),
+						stride: BYTES_PER_LIGHT,
+					},
+				},
+			))
+			.param(
+				ParamDesc::int("max_lights", 4096)
+					.range(32.0, 65536.0)
+					.power_of_two()
+					.tooltip("Room of the grid for point and spot lights; with more, every light is looked at"),
+			)
 	}
 
 	fn init(&mut self, ctx: &mut InitContext<'_>) -> ZResult<()> {
@@ -89,6 +108,9 @@ impl RenderPass for LightCull {
 		) else {
 			return PassAction::Skip;
 		};
+		if !grid_fits(grid.size(), lights.count) {
+			return PassAction::Skip;
+		}
 		let uniform = ClusterUniform::new(
 			glam::Mat4::from_cols_array_2d(&camera.uniform.proj),
 			glam::Mat4::from_cols_array_2d(&camera.uniform.view),

@@ -239,6 +239,10 @@ impl SceneBindings {
 			scene.params[1] = 1.0;
 			scene.params[3] = environment.mip_levels.saturating_sub(1) as f32;
 		}
+		// A grid with no room for the lights of the view was not filled: every
+		// light is looked at then.
+		let count = lights_data.as_ref().map_or(0, |lights| lights.count);
+		let grid = grid.filter(|grid| crate::prepare::cluster::grid_fits(grid.size(), count));
 		if grid.is_some() && point_lights.is_some() {
 			let camera = camera.uniform;
 			let (near, far) = crate::prepare::cluster::depth_range(camera.viewport[2], camera.viewport[3]);

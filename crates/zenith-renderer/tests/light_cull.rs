@@ -27,6 +27,23 @@ fn random(state: &mut u64) -> f64 {
 	((*state >> 33) as f64) / f64::from(1_u32 << 31)
 }
 
+/// A floor, a back wall and pillars at different depths, so the lights fall on
+/// surfaces all over the picture, near and far.
+fn spawn_surroundings(scene: &mut Scene) {
+	scene.spawn_box(DVec3::new(0.0, -2.0, -1.0), DVec3::new(14.0, 0.2, 10.0));
+	scene.spawn_box(DVec3::new(0.0, 0.0, -5.0), DVec3::new(14.0, 8.0, 0.2));
+	for (x, z) in [
+		(-2.5, 0.0),
+		(2.5, -1.0),
+		(-1.5, -2.5),
+		(1.5, -3.5),
+		(-3.5, -3.0),
+		(3.5, -2.5),
+	] {
+		scene.spawn_box(DVec3::new(x, -1.0, z), DVec3::new(0.5, 2.0, 0.5));
+	}
+}
+
 /// `count` point lights spread around the cube.
 fn spawn_lights(scene: &mut Scene, count: usize) {
 	let mut state = 7;
@@ -70,23 +87,73 @@ fn without_the_grid(scene: &mut Scene) {
 	renderer.set_graph(desc);
 }
 
-#[test]
-fn many_lights_give_the_same_picture_as_looking_at_all_of_them() {
+/// Sets the parameter `max_lights` of the node that sorts the lights.
+fn set_grid_room(scene: &mut Scene, room: u32) {
+	let mut renderer = scene.world.world_mut().resource_mut::<Renderer>();
+	let mut desc = renderer
+		.graphs()
+		.get(GraphId::BUILTIN)
+		.expect("the built-in graph")
+		.desc
+		.clone();
+	let cull = desc
+		.nodes
+		.iter_mut()
+		.find(|node| node.pass == "zenith.light_cull")
+		.expect("the built-in graph sorts the lights");
+	cull.params.insert("max_lights".into(), room.into());
+	renderer.set_graph(desc);
+}
+
+/// Draws `count` lights with the grid and without it: the pictures must be the
+/// same.
+fn the_grid_changes_nothing(count: usize, room: Option<u32>) {
 	let Some(mut scene) = Scene::new() else {
 		return;
 	};
 	scene.spawn_cube(DVec3::ZERO);
+	spawn_surroundings(&mut scene);
+	if let Some(room) = room {
+		set_grid_room(&mut scene, room);
+	}
 	scene.render_frames(30);
 	let dark = scene.image();
-	spawn_lights(&mut scene, 500);
+	spawn_lights(&mut scene, count);
 	scene.render_frames(3);
 	let clustered = scene.image();
-	assert_ne!(dark, clustered, "the lights light the cube");
+	let lit = dark.iter().zip(&clustered).filter(|(a, b)| a != b).count();
+	assert!(
+		lit > dark.len() / 2,
+		"the lights light most of the picture: {lit} pixels"
+	);
 
 	without_the_grid(&mut scene);
 	scene.render_frames(3);
 	let all = scene.image();
-	assert_eq!(clustered, all, "the grid only leaves out the lights that do not reach");
+	let differ = clustered.iter().zip(&all).filter(|(a, b)| a != b).count();
+	let worst = clustered
+		.iter()
+		.zip(&all)
+		.flat_map(|(a, b)| (0..3).map(move |i| a[i].abs_diff(b[i])))
+		.max()
+		.unwrap_or(0);
+	assert_eq!(differ, 0, "the grid changes {differ} pixels, by up to {worst}");
+}
+
+#[test]
+fn many_lights_give_the_same_picture_as_looking_at_all_of_them() {
+	the_grid_changes_nothing(500, None);
+}
+
+/// Far more lights in one place than any fixed list of a cell would hold.
+#[test]
+fn very_dense_lights_are_all_kept() {
+	the_grid_changes_nothing(1000, None);
+}
+
+#[test]
+fn more_lights_than_the_grid_has_room_for_are_all_looked_at() {
+	the_grid_changes_nothing(500, Some(32));
 }
 
 /// Seconds a frame takes on a view of 1280 by 720.
@@ -110,6 +177,7 @@ fn the_grid_makes_the_frame_faster() {
 		return;
 	};
 	scene.spawn_cube(DVec3::ZERO);
+	spawn_surroundings(&mut scene);
 	let big = {
 		let device = scene.world.world().resource::<Renderer>().device().clone();
 		scene

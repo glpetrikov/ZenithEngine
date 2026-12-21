@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/standard 5
+// zenith-shader: Zenith/standard 6
 // The standard material, as drawn by `zenith.opaque` and `zenith.transparent`.
 //
 // Group 0: what the pass was given (camera, lights, scene, environment,
@@ -12,7 +12,7 @@
 // roughness) is the reflection.
 
 import package::Zenith::common::{
-	Camera, Lights, GpuLight, Scene, Material, GRID_X, GRID_Y, GRID_Z, CELL_SIZE, world_position, clip_position,
+	Camera, Lights, GpuLight, Scene, Material, GRID_X, GRID_Y, GRID_Z, world_position, clip_position,
 };
 
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -124,14 +124,15 @@ fn point_light_color(
 	return (diffuse_color / PI + specular) * light.color.rgb * n_dot_l * attenuation;
 }
 
-// The place of the first light of the cell of a pixel in `light_grid`.
+// The place of the bits of the cell of a pixel in `light_grid`.
 fn cell_start(frag: vec4<f32>, world: vec3<f32>) -> u32 {
 	let view_z = -(camera.view * vec4<f32>(world, 1.0)).z;
 	let slice_f = floor(log(max(view_z, scene.cluster.x) / scene.cluster.x) * scene.cluster.y);
 	let slice = u32(clamp(slice_f, 0.0, f32(GRID_Z - 1u)));
 	let tile_x = u32(clamp(frag.x / scene.render.x * f32(GRID_X), 0.0, f32(GRID_X - 1u)));
 	let tile_y = u32(clamp(frag.y / scene.render.y * f32(GRID_Y), 0.0, f32(GRID_Y - 1u)));
-	return ((slice * GRID_Y + tile_y) * GRID_X + tile_x) * CELL_SIZE;
+	let words = arrayLength(&light_grid) / (GRID_X * GRID_Y * GRID_Z);
+	return ((slice * GRID_Y + tile_y) * GRID_X + tile_x) * words;
 }
 
 // How much of the light reaches the point: 1 in the light, 0 in the shadow.
@@ -195,25 +196,29 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
 	// The point and spot lights: those of the cell of the pixel, or all of them
 	// if the graph has no grid.
-	var light_count = lights.counts.y;
-	var first = 0u;
-	let clustered = scene.cluster.z > 0.5;
-	if (clustered) {
-		first = cell_start(in.clip, in.world);
-		light_count = light_grid[first];
-		first += 1u;
-	}
-	for (var i = 0u; i < light_count; i++) {
-		var index = i;
-		if (clustered) {
-			index = light_grid[first + i];
+	if (scene.cluster.z > 0.5) {
+		let first = cell_start(in.clip, in.world);
+		let words = (lights.counts.y + 31u) / 32u;
+		for (var word = 0u; word < words; word++) {
+			var bits = light_grid[first + word];
+			while (bits != 0u) {
+				let index = word * 32u + countTrailingZeros(bits);
+				bits &= bits - 1u;
+				color += point_light_color(
+					point_lights[index], in.world, normal, view_dir, diffuse_color, specular_color, shininess, normalization,
+				);
+			}
 		}
-		color += point_light_color(
-			point_lights[index], in.world, normal, view_dir, diffuse_color, specular_color, shininess, normalization,
-		);
+	} else {
+		for (var i = 0u; i < lights.counts.y; i++) {
+			color += point_light_color(
+				point_lights[i], in.world, normal, view_dir, diffuse_color, specular_color, shininess, normalization,
+			);
+		}
 	}
 
-	var ambient = lights.ambient.rgb * diffuse_color;
+	var ambient
+ = lights.ambient.rgb * diffuse_color;
 	if (scene.params.y > 0.5) {
 		let max_lod = scene.params.w;
 		let irradiance = textureSampleLevel(env_texture, env_sampler, equirect(normal), max_lod).rgb;
