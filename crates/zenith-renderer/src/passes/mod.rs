@@ -6,6 +6,7 @@
 pub mod ao;
 pub mod auto_exposure;
 pub mod bloom;
+pub mod color_grade;
 pub mod depth_prepass;
 pub mod editor;
 pub mod fog;
@@ -54,6 +55,7 @@ pub fn register(passes: &mut PassRegistry) {
 	passes.register::<auto_exposure::AutoExposure>();
 	passes.register::<ao::Ao>();
 	passes.register::<bloom::Bloom>();
+	passes.register::<color_grade::ColorGrade>();
 	passes.register::<fog::Fog>();
 	passes.register::<fxaa::Fxaa>();
 	passes.register::<smaa::Smaa>();

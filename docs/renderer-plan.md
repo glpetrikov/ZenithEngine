@@ -526,6 +526,7 @@ together.
 | `zenith.taa` | `hdr`, `velocity`, `depth` (read) | `color` (creates, HDR, history) | `feedback`, `sharpness`, `samples`, `jitter_scale` |
 | `zenith.ao` | `hdr`, `depth`, `normal` (read) | `color` (HDR), `ao` (`R8Unorm`) | `radius`, `falloff`, `intensity`, `power`, `slices`, `steps` |
 | `zenith.fog` | `hdr`, `depth` (read) | `color` (HDR) | `color`, `density`, `height_falloff`, `base_height`, `start_distance`, `max_opacity`, `sky_fog`, `sky_distance` |
+| `zenith.color_grade` | `hdr` (read) | `color` (HDR) | `exposure`, `temperature`, `tint`, `contrast`, `saturation`, `gain`, `lift`, `gamma`, `lut`, `lut_size`, `lut_strength` |
 | `zenith.auto_exposure` | `hdr` (read) | `exposure` (data) | `compensation`, `min_ev`, `max_ev`, `speed_up`, `speed_down`, `low`, `high` |
 | `zenith.output` | `color` (read) | none | none |
 
@@ -1264,7 +1265,7 @@ graph):
 | Depth of field | circle of confusion from depth, near and far blur, a bokeh gather | planned early, stage 15, section 25 |
 | Motion blur | from the velocity buffer | planned, stage 14.6 |
 | Tone mapping | ACES, Reinhard, AgX, Khronos PBR Neutral, none | done, stage 14.1 |
-| Color grading | a 3D lookup table and the usual sliders (contrast, saturation, white balance) | planned, stage 14.5 |
+| Color grading | a 3D lookup table and the usual sliders (contrast, saturation, white balance) | done, stage 14.5 |
 | Decals | boxes projected onto the depth and the normal | later |
 | Outline | silhouette from `entity_id`, editor selection first | planned, stage 14.7 |
 

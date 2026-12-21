@@ -32,6 +32,9 @@ final grade) is part of the plan.
   `steps`), `fog` (exponential height fog from `hdr` and `depth`; params
   `color`, `density`, `height_falloff`, `base_height`, `start_distance`,
   `max_opacity`, `sky_fog`, `sky_distance`),
+  `color_grade` (HDR grading: `exposure`, `temperature`, `tint`, `contrast`,
+  `saturation`, `gain`, `lift`, `gamma`, and a 3D lookup table: `lut` (asset
+  path of a strip, imported as data), `lut_size`, `lut_strength`),
   `fxaa`, `smaa` and `taa` (anti-aliasing on the HDR picture: `hdr` in,
   `color` out; `taa` also reads `velocity` and `depth` of `resolve`, jitters the
   camera and keeps a history; params `feedback`, `sharpness`, `samples`,

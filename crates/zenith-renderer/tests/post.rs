@@ -504,3 +504,147 @@ fn write_ao_and_fog_pictures() {
 		.save(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp/ao_fog.png"))
 		.expect("write");
 }
+
+fn grade(desc: &mut GraphDesc, params: &[(&str, serde_json::Value)]) {
+	insert_post(desc, "zenith.color_grade", "hdr", "color", params);
+}
+
+/// The channels of the pixel in the middle of the picture.
+fn middle(image: &[[u8; 4]]) -> [f32; 3] {
+	let size = common::SIZE as usize;
+	let p = image[size / 2 * size + size / 2];
+	[f32::from(p[0]), f32::from(p[1]), f32::from(p[2])]
+}
+
+#[test]
+fn grading_with_nothing_changed_changes_nothing_and_each_control_does_its_work() {
+	let Some(mut scene) = lit_scene() else {
+		return;
+	};
+	edit_graph(&mut scene, |desc| set_param(desc, TONEMAP, "operator", "none"));
+	scene.render_frames(4);
+	let plain = scene.image();
+
+	edit_graph(&mut scene, |desc| grade(desc, &[]));
+	scene.render_frames(4);
+	assert!(
+		difference(&plain, &scene.image()) < 0.5,
+		"the neutral grade leaves the picture as it is"
+	);
+
+	// No saturation: gray.
+	edit_graph(&mut scene, |desc| grade(desc, &[("saturation", 0.0.into())]));
+	scene.render_frames(4);
+	let gray = scene.image();
+	assert!(
+		gray.iter()
+			.all(|p| p[0].abs_diff(p[1]) <= 2 && p[1].abs_diff(p[2]) <= 2),
+		"every pixel is gray"
+	);
+
+	// Warm: more red than blue than before.
+	edit_graph(&mut scene, |desc| grade(desc, &[("temperature", 0.8.into())]));
+	scene.render_frames(4);
+	let warm = middle(&scene.image());
+	let before = middle(&plain);
+	assert!(
+		warm[0] / warm[2].max(1.0) > before[0] / before[2].max(1.0),
+		"warm: {warm:?} against {before:?}"
+	);
+
+	// Two stops up is brighter; more contrast spreads the picture.
+	edit_graph(&mut scene, |desc| grade(desc, &[("exposure", 1.0.into())]));
+	scene.render_frames(4);
+	assert!(mean(&scene.image()) > mean(&plain) + 3.0, "brighter");
+	edit_graph(&mut scene, |desc| grade(desc, &[("contrast", 1.8.into())]));
+	scene.render_frames(4);
+	assert_ne!(scene.image(), plain, "contrast changes the picture");
+}
+
+/// A strip of an identity table of `size` squares, with the blue and green
+/// channels swapped when `swap` is set: a table that is easy to tell.
+fn strip(size: u32, swap: bool) -> image::RgbaImage {
+	let mut picture = image::RgbaImage::new(size * size, size);
+	let scale = |v: u32| u8::try_from(v * 255 / (size - 1)).expect("a byte");
+	for blue in 0..size {
+		for green in 0..size {
+			for red in 0..size {
+				let (g, b) = if swap { (blue, green) } else { (green, blue) };
+				picture.put_pixel(
+					blue * size + red,
+					green,
+					image::Rgba([scale(red), scale(g), scale(b), 255]),
+				);
+			}
+		}
+	}
+	picture
+}
+
+#[test]
+fn a_lookup_table_of_the_project_regrades_the_picture() {
+	use zenith_filesystem::{Project, ZPath};
+	use zenith_renderer::{
+		ProjectRes,
+		assets::{AssetRegistry, ops::import_texture},
+	};
+	let Some(mut scene) = lit_scene() else {
+		return;
+	};
+	edit_graph(&mut scene, |desc| set_param(desc, TONEMAP, "operator", "none"));
+	scene.render_frames(4);
+	let plain = scene.image();
+
+	// A project of its own with two tables in it.
+	let dir = tempfile::tempdir().expect("a folder");
+	let project = Project::create(dir.path().join("P")).expect("a project");
+	let mut registry = AssetRegistry::scan(&project).expect("scan");
+	let folder = ZPath::new("Assets://").expect("a path");
+	for (name, swap) in [("identity", false), ("swapped", true)] {
+		let file = dir.path().join(format!("{name}.png"));
+		strip(16, swap).save(&file).expect("a picture");
+		import_texture(
+			&project,
+			&mut registry,
+			&file,
+			&folder,
+			Some(zenith_renderer::assets::import::image::TextureUsage::Data),
+		)
+		.expect("import");
+	}
+	scene
+		.world
+		.world_mut()
+		.insert_resource(ProjectRes(std::sync::Arc::new(project)));
+	scene.world.world_mut().insert_resource(registry);
+
+	let with = |scene: &mut Scene, name: &str| {
+		edit_graph(scene, |desc| {
+			grade(
+				desc,
+				&[
+					("lut", format!("Assets://{name}.zenithtexture").into()),
+					("lut_size", 16.into()),
+				],
+			);
+		});
+		// A few frames for the texture to load.
+		for _ in 0..20 {
+			scene.render_frames(1);
+			scene.wait_for_gpu();
+		}
+		scene.image()
+	};
+	let identity = with(&mut scene, "identity");
+	assert!(
+		difference(&plain, &identity) < 6.0,
+		"an identity table keeps the picture: {}",
+		difference(&plain, &identity)
+	);
+	let swapped = with(&mut scene, "swapped");
+	assert!(
+		difference(&plain, &swapped) > 8.0,
+		"a table that swaps the channels changes it: {}",
+		difference(&plain, &swapped)
+	);
+}
