@@ -19,6 +19,7 @@ glow_end = "#3d4f7100"
 play = "#5fb865"
 close = "#c42b1c"
 none = "#00000000"
+stripes = "6b6b6b"
 
 [Colors]
 background = "$bg_primary"
@@ -71,6 +72,7 @@ text = "$text"
 [Colors.status_bar]
 background = "$bg_secondary"
 text = "$muted"
+stripes = "$stripes"
 
 [Colors.viewport]
 background = "$bg_primary"

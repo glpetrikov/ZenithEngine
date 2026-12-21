@@ -18,6 +18,7 @@ glow = "#ff9a1f40"
 glow_end = "#ff9a1f00"
 close = "#c42b1c"
 none = "#00000000"
+stripes = "#ff9a1f99"
 
 [Colors]
 background = "$void"
@@ -72,6 +73,7 @@ border = "$accent"
 [Colors.status_bar]
 background = "$deep"
 text = "$muted"
+stripes = "$stripes"
 
 [Colors.files]
 background = "$deep"

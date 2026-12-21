@@ -18,6 +18,7 @@ glow_end = "#e0663a00"
 play = "#5fb865"
 close = "#c42b1c"
 none = "#00000000"
+stripes = "#e0663a99"
 
 [Colors]
 background = "$base"
@@ -72,6 +73,7 @@ border = "$none"
 [Colors.status_bar]
 background = "$panel"
 text = "$muted"
+stripes = "$stripes"
 
 [Colors.viewport]
 background = "$editor"
