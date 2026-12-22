@@ -28,7 +28,7 @@ use zenith_renderer::{
 	assets::{
 		AssetId, AssetRegistry,
 		import::image::TextureUsage,
-		json::{BlendMode, Detail, Layer, MaterialData, PlanarSpace, Triplanar, UvTransform, VertexColors},
+		json::{BlendMode, Detail, Layer, MaterialData, Parallax, PlanarSpace, Triplanar, UvTransform, VertexColors},
 		ops::{import_model, import_texture},
 	},
 	components::{DirectionalLight, Model, PointLight, Projection},
@@ -643,6 +643,112 @@ fn a_detail_is_seen_from_near_only() {
 }
 
 #[test]
+fn a_height_map_moves_the_picture_as_depth_does() {
+	let mut mesh = None;
+	let Some(mut spheres) = Spheres::with(|assets| {
+		mesh = Some(import_obj(
+			assets.project,
+			assets.registry,
+			assets.sources,
+			"square",
+			SQUARE,
+		));
+		let four = four_colors(assets);
+		// Half way down everywhere.
+		let half = assets.color("half", TextureUsage::Data, [128, 128, 128, 255]);
+		let white = assets.color("white", TextureUsage::Data, [255; 4]);
+		let with = |height_texture, distance, rotation| MaterialData {
+			parallax: Some(Parallax {
+				height_texture,
+				depth: 0.2,
+				distance,
+				..Parallax::default()
+			}),
+			uv: UvTransform {
+				rotation,
+				..UvTransform::default()
+			},
+			..glow(four)
+		};
+		let moved = |x, y, rotation| MaterialData {
+			uv: UvTransform {
+				offset: [x, y],
+				rotation,
+				..UvTransform::default()
+			},
+			..glow(four)
+		};
+		vec![
+			glow(four),
+			with(half, 0.0, 0.0),
+			with(white, 0.0, 0.0),
+			with(half, 4.0, 0.0),
+			// Seen from 45 degrees, what is 0.1 deeper is 0.1 to the side that
+			// is away from the eye: to the left, and down (v goes down too).
+			moved(-0.1, 0.0, 0.0),
+			moved(0.0, 0.1, 0.0),
+			with(half, 0.0, 90.0),
+			moved(0.0, 0.1, 90.0),
+		]
+	}) else {
+		return;
+	};
+	spheres.as_it_is();
+	let mesh = mesh.expect("the square");
+	// Turned to the left the eye looks from its right, turned down from above.
+	let (left, down) = (
+		Quat::from_rotation_y(-std::f32::consts::FRAC_PI_4),
+		Quat::from_rotation_x(std::f32::consts::FRAC_PI_4),
+	);
+	spheres.through_a_long_lens(30.0, 0.07);
+	let mut frames = 12;
+	let mut picture = |material: usize, orientation: Quat| {
+		let model = Model {
+			mesh,
+			material: material_id(material),
+		};
+		let place = Transform {
+			orientation,
+			..Transform::default()
+		};
+		let entity = spheres.scene.world.world_mut().spawn((model, place)).id();
+		let picture = spheres.image((SIZE, SIZE), frames);
+		frames = 4;
+		spheres.scene.world.world_mut().despawn(entity);
+		picture
+	};
+	// The share of the pixels that are of another color.
+	let other = |a: &Image, b: &Image| {
+		let count = a
+			.iter()
+			.zip(b)
+			.filter(|(a, b)| (0..3).any(|c| a[c].abs_diff(b[c]) > 60));
+		count.count() as f32 / a.len() as f32
+	};
+	for (turn, moved) in [(left, 4), (down, 5)] {
+		let [flat, deep, white, far, moved] = [0, 1, 2, 3, moved].map(|material| picture(material, turn));
+		assert!(other(&flat, &deep) > 0.04, "it moves: {}", other(&flat, &deep));
+		assert!(other(&deep, &moved) < 0.012, "as it should: {}", other(&deep, &moved));
+		assert!(
+			other(&flat, &white) < 0.002,
+			"white is the surface: {}",
+			other(&flat, &white)
+		);
+		assert!(
+			other(&flat, &far) < 0.002,
+			"it is flat far away: {}",
+			other(&flat, &far)
+		);
+	}
+	let [deep, moved] = [6, 7].map(|material| picture(material, left));
+	assert!(
+		other(&deep, &moved) < 0.012,
+		"with turned textures: {}",
+		other(&deep, &moved)
+	);
+}
+
+#[test]
 fn the_colors_of_the_vertices_tint_or_mix() {
 	let Some(pictures) = squares_of(PAINTED, |_| {
 		let colored = |r: f32, g: f32, b: f32| MaterialData {
@@ -933,6 +1039,16 @@ fn noise(u: f32, v: f32, cells: i32) -> f32 {
 	sum / 0.9375
 }
 
+/// How high a wall of 3 by 6 bricks is at a point, 0 (the mortar) to 1.
+fn bricks(u: f32, v: f32) -> f32 {
+	let row = (v * 6.0).floor();
+	let x = (u * 3.0 + if row.rem_euclid(2.0) > 0.5 { 0.5 } else { 0.0 }).rem_euclid(1.0);
+	let y = (v * 6.0).rem_euclid(1.0);
+	let edge = (x.min(1.0 - x) * 2.0).min(y.min(1.0 - y));
+	let up = ((edge - 0.05) / 0.09).clamp(0.0, 1.0);
+	up * up * (3.0 - 2.0 * up) * 0.85 + 0.15 * noise(u, v, 12)
+}
+
 /// The normal map of a height, `depth` the height of 1 in sides of the picture.
 fn normal_of(height: impl Fn(f32, f32) -> f32, size: u32, depth: f32) -> impl Fn(u32, u32) -> [u8; 4] {
 	move |x, y| {
@@ -1060,6 +1176,64 @@ fn write_texture_pictures() {
 		pictures.push(spheres.image(size, if at == 0 { 16 } else { 6 }));
 	}
 	write_sheet(&picture_name("textures"), size, &pictures);
+}
+
+/// A wall of bricks from the side: without its height map and with it.
+#[test]
+#[ignore = "writes a picture of the depth of a height map to target/tmp"]
+fn write_depth_pictures() {
+	let mut wall = None;
+	let Some(mut spheres) = Spheres::with(|assets| {
+		wall = Some(import_obj(
+			assets.project,
+			assets.registry,
+			assets.sources,
+			"wall",
+			SQUARE,
+		));
+		let size = 512;
+		let place = |x: u32, y: u32| (x as f32 / size as f32, y as f32 / size as f32);
+		let color = assets.texture("bricks", size, TextureUsage::Color, |x, y| {
+			let (u, v) = place(x, y);
+			let brick = ((bricks(u, v) - 0.3) * 4.0).clamp(0.0, 1.0);
+			let shade = 0.65 + 0.35 * noise(u, v, 9);
+			let mix = |mortar: f32, stone: f32| ((mortar + (stone - mortar) * brick) * shade) as u8;
+			[mix(170.0, 190.0), mix(165.0, 92.0), mix(155.0, 70.0), 255]
+		});
+		let height = assets.texture("bricks_height", size, TextureUsage::Data, |x, y| {
+			let (u, v) = place(x, y);
+			[(bricks(u, v) * 255.0) as u8; 4]
+		});
+		let bumps = normal_of(bricks, size, 0.05);
+		let normal_texture = assets.texture("bricks_normal", size, TextureUsage::Normal, bumps);
+		let flat = MaterialData {
+			base_color_texture: color,
+			normal_texture,
+			roughness: 0.85,
+			..MaterialData::default()
+		};
+		let deep = MaterialData {
+			parallax: Some(Parallax {
+				height_texture: height,
+				..Parallax::default()
+			}),
+			..flat.clone()
+		};
+		vec![flat, deep]
+	}) else {
+		return;
+	};
+	let size = (640, 448);
+	let wall = wall.expect("the wall");
+	spheres.sun(Vec3::new(-0.5, -0.6, -0.6), 3.0);
+	let mut pictures = Vec::new();
+	for at in 0..2 {
+		let place = DVec3::new(at as f64 * 20.0, 0.0, 0.0);
+		spheres.spawn(wall, at, place, 1.0);
+		spheres.scene.look(place + DVec3::new(0.95, 0.1, 0.65), 0.95, -0.05);
+		pictures.push(spheres.image(size, if at == 0 { 16 } else { 6 }));
+	}
+	write_sheet(&picture_name("depth"), size, &pictures);
 }
 
 /// Without and with `zenith.ao` before the light.

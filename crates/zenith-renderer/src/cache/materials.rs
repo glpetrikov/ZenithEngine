@@ -66,6 +66,8 @@ pub struct MaterialUniform {
 	pub second_color: [f32; 4],
 	/// Of the layer: the roughness, the metallic, how hard the border is.
 	pub second_surface: [f32; 4],
+	/// How deep the height map goes, the most steps, how far it is flat.
+	pub parallax: [f32; 4],
 }
 
 /// The matrix of the uv, as two rows, and its columns, each of length 1.
@@ -154,6 +156,14 @@ impl MaterialUniform {
 			second_uv,
 			second_color,
 			second_surface,
+			parallax: data.parallax.map_or([0.0; 4], |parallax| {
+				[
+					parallax.depth.max(0.0),
+					parallax.steps.clamp(4, 256) as f32,
+					parallax.distance.max(0.0),
+					0.0,
+				]
+			}),
 		}
 	}
 }
@@ -171,10 +181,12 @@ pub enum TextureSlot {
 	SecondColor,
 	SecondNormal,
 	SecondOrm,
+	/// The heights of a parallax.
+	Height,
 }
 
 impl TextureSlot {
-	pub const ALL: [Self; 7] = [
+	pub const ALL: [Self; 8] = [
 		Self::BaseColor,
 		Self::Normal,
 		Self::Orm,
@@ -182,6 +194,7 @@ impl TextureSlot {
 		Self::SecondColor,
 		Self::SecondNormal,
 		Self::SecondOrm,
+		Self::Height,
 	];
 
 	/// The texture of `data` in this slot.
@@ -205,6 +218,10 @@ impl TextureSlot {
 				Some(layer) => layer.orm_texture,
 				None => None,
 			},
+			Self::Height => match &data.parallax {
+				Some(parallax) => parallax.height_texture,
+				None => None,
+			},
 		}
 	}
 
@@ -224,6 +241,7 @@ impl TextureSlot {
 			Self::SecondColor => "second base color",
 			Self::SecondNormal => "second normal",
 			Self::SecondOrm => "second occlusion, roughness and metallic",
+			Self::Height => "height",
 		}
 	}
 }
@@ -231,9 +249,15 @@ impl TextureSlot {
 /// Materials with every part alone, with every two of them, and with all.
 #[cfg(test)]
 pub(crate) fn examples() -> Vec<MaterialData> {
-	use crate::assets::json::{Detail, Layer, PlanarSpace, Triplanar, VertexColors};
+	use crate::assets::json::{Detail, Layer, Parallax, Triplanar};
 	const TEXTURE: Option<AssetId> = Some(AssetId::from_bytes([1; 16]));
-	let parts: [fn(&mut MaterialData); 8] = [
+	let parts: [fn(&mut MaterialData); 9] = [
+		|data| {
+			data.parallax = Some(Parallax {
+				height_texture: TEXTURE,
+				..Parallax::default()
+			});
+		},
 		|data| data.normal_texture = TEXTURE,
 		|data| data.orm_texture = TEXTURE,
 		|data| data.emissive_texture = TEXTURE,
@@ -273,6 +297,10 @@ pub fn features(data: &MaterialData) -> Vec<(&'static str, bool)> {
 	// The two have the same textures.
 	let detail = data.detail.is_some() && !layer;
 	let normal_map = data.normal_texture.is_some();
+	let bumps = normal_map || detail || layer;
+	let triplanar = data.triplanar.is_some();
+	// A height map is looked at along the uv.
+	let parallax = data.parallax.is_some_and(|parallax| parallax.height_texture.is_some()) && !triplanar;
 	[
 		("normal_map", normal_map),
 		("orm_map", data.orm_texture.is_some()),
@@ -280,8 +308,10 @@ pub fn features(data: &MaterialData) -> Vec<(&'static str, bool)> {
 		("vertex_color", data.vertex_colors == VertexColors::Multiply),
 		("detail", detail),
 		("layer", layer),
-		("bumps", normal_map || detail || layer),
-		("triplanar", data.triplanar.is_some()),
+		("bumps", bumps),
+		("tangents", (bumps || parallax) && !triplanar),
+		("parallax", parallax),
+		("triplanar", triplanar),
 		(
 			"object_planes",
 			data.triplanar.is_some_and(|planes| planes.space == PlanarSpace::Object),
@@ -492,13 +522,13 @@ mod tests {
 			}),
 			..MaterialData::default()
 		};
-		assert_eq!(features(&data), [("detail", true), ("bumps", true)]);
+		assert_eq!(features(&data), [("detail", true), ("bumps", true), ("tangents", true)]);
 		assert_eq!(TextureSlot::SecondColor.of(&data), first);
 		data.layer = Some(Layer {
 			base_color_texture: second,
 			..Layer::default()
 		});
-		assert_eq!(features(&data), [("layer", true), ("bumps", true)]);
+		assert_eq!(features(&data), [("layer", true), ("bumps", true), ("tangents", true)]);
 		assert_eq!(TextureSlot::SecondColor.of(&data), second);
 	}
 

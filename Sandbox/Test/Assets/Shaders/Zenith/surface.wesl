@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/surface 2
+// zenith-shader: Zenith/surface 3
 // The material (group 1) and what its textures say about a point.
 //
 // A material is compiled with the parts it uses, and pays for no other. The
@@ -10,7 +10,9 @@
 // - `layer`: a second surface where the red of the vertices says so;
 // - `triplanar`: the textures are laid on from three sides, by the place in
 //   space, and the uv of the mesh is not used;
-// - `bumps`: one of these has a normal map.
+// - `parallax`: the textures are read where the eye meets a map of heights;
+// - `bumps`: one of these has a normal map;
+// - `tangents`: one of these needs the tangents of the mesh.
 //
 // A normal map is read as a slope: how the surface goes up along two
 // directions that lie in it. Slopes can be added and mixed, normals cannot.
@@ -34,6 +36,9 @@ import package::Zenith::common::Material;
 @group(1) @binding(12) var second_normal_sampler: sampler;
 @group(1) @binding(13) var second_orm_texture: texture_2d<f32>;
 @group(1) @binding(14) var second_orm_sampler: sampler;
+// White is the surface, black is the deepest.
+@group(1) @binding(15) var height_texture: texture_2d<f32>;
+@group(1) @binding(16) var height_sampler: sampler;
 
 const MASKED: u32 = 1u;
 const DOUBLE_SIDED: u32 = 2u;
@@ -55,10 +60,11 @@ struct Place {
 	uv: vec2<f32>,
 	// The normal of the mesh.
 	normal: vec3<f32>,
-	// From the camera, in meters.
+	// To the camera, and how far it is in meters.
+	view: vec3<f32>,
 	distance: f32,
-	@if(bumps && !triplanar) tangent: vec3<f32>,
-	@if(bumps && !triplanar) bitangent: vec3<f32>,
+	@if(tangents) tangent: vec3<f32>,
+	@if(tangents) bitangent: vec3<f32>,
 	@if(vertex_color || layer) color: vec4<f32>,
 	// The place in the space of the planes in meters, how it changes from a pixel to
 	// the next, and the axes of that space in the world.
@@ -90,8 +96,11 @@ fn is_cut(uv: vec2<f32>) -> bool {
 // Where the textures are read.
 struct Look {
 	@if(!triplanar) uv: vec2<f32>,
-	@if(bumps && !triplanar) tangent: vec3<f32>,
-	@if(bumps && !triplanar) bitangent: vec3<f32>,
+	// How the uv change from a pixel to the next, without the jumps of the depth.
+	@if(parallax) uv_dx: vec2<f32>,
+	@if(parallax) uv_dy: vec2<f32>,
+	@if(tangents) tangent: vec3<f32>,
+	@if(tangents) bitangent: vec3<f32>,
 	// The place in units of the textures, how it changes, how much each side counts,
 	// and which way it looks.
 	@if(triplanar) place: vec3<f32>,
@@ -102,12 +111,71 @@ struct Look {
 	@if(triplanar) axes: mat3x3<f32>,
 }
 
+// How much of a thing is seen that is gone `end` meters from the camera (0: it is
+// everywhere).
+@if(detail || parallax)
+fn nearness(distance: f32, end: f32) -> f32 {
+	return select(1.0, 1.0 - smoothstep(end * 0.5, end, distance), end > 0.0);
+}
+
+@if(parallax)
+fn depth_at(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> f32 {
+	return 1.0 - textureSampleGrad(height_texture, height_sampler, uv, dx, dy).r;
+}
+
+// Where the eye meets the surface of the height map: down along the ray in even
+// steps until it is under the surface, then the place between the last two.
+@if(parallax)
+fn sunk_uv(place: Place, dx: vec2<f32>, dy: vec2<f32>) -> vec2<f32> {
+	let facing = dot(place.view, place.normal);
+	let depth = material.parallax.x * nearness(place.distance, material.parallax.z);
+	if (facing <= 0.0 || depth <= 0.0) {
+		return place.uv;
+	}
+	// How the uv change on the way to the bottom. At a flat angle it would be far.
+	let across = vec2<f32>(-dot(place.view, normalize(place.tangent)), dot(place.view, normalize(place.bitangent)));
+	let mesh_way = across * (depth / max(facing, 0.15));
+	let way = material.uv_turn.xy * mesh_way.x + material.uv_turn.zw * mesh_way.y;
+	let steps = ceil(material.parallax.y * mix(1.0, 0.25, facing));
+	var above = 0.0;
+	var above_gap = depth_at(place.uv, dx, dy);
+	for (var i = 1.0; i <= steps; i += 1.0) {
+		let ray = i / steps;
+		let gap = depth_at(place.uv + way * ray, dx, dy) - ray;
+		if (gap > 0.0) {
+			above = ray;
+			above_gap = gap;
+			continue;
+		}
+		var under = ray;
+		var under_gap = gap;
+		for (var j = 0; j < 3; j++) {
+			let middle = mix(above, under, above_gap / max(above_gap - under_gap, 1e-5));
+			let middle_gap = depth_at(place.uv + way * middle, dx, dy) - middle;
+			if (middle_gap > 0.0) {
+				above = middle;
+				above_gap = middle_gap;
+			} else {
+				under = middle;
+				under_gap = middle_gap;
+			}
+		}
+		return place.uv + way * mix(above, under, above_gap / max(above_gap - under_gap, 1e-5));
+	}
+	return place.uv + way;
+}
+
 fn look_at(place: Place) -> Look {
 	var at: Look;
 	@if(!triplanar) {
 		at.uv = place.uv;
 	}
-	@if(bumps && !triplanar) {
+	@if(parallax) {
+		at.uv_dx = dpdx(place.uv);
+		at.uv_dy = dpdy(place.uv);
+		at.uv = sunk_uv(place, at.uv_dx, at.uv_dy);
+	}
+	@if(tangents) {
 		at.tangent = place.tangent;
 		at.bitangent = place.bitangent;
 	}
@@ -179,7 +247,10 @@ fn read_map(map: texture_2d<f32>, map_sampler: sampler, at: Look, scale: vec2<f3
 		let s = read_sides(map, map_sampler, at, scale);
 		return s.x * at.weights.x + s.y * at.weights.y + s.z * at.weights.z;
 	}
-	@if(!triplanar) {
+	@if(parallax) {
+		return textureSampleGrad(map, map_sampler, at.uv * scale, at.uv_dx * scale, at.uv_dy * scale);
+	}
+	@if(!triplanar && !parallax) {
 		return textureSample(map, map_sampler, at.uv * scale);
 	}
 }
@@ -206,19 +277,13 @@ fn read_slope(map: texture_2d<f32>, map_sampler: sampler, at: Look, scale: vec2<
 		);
 	}
 	@if(!triplanar) {
-		let up = rise(textureSample(map, map_sampler, at.uv * scale));
+		let up = rise(read_map(map, map_sampler, at, scale));
 		// The picture may be turned on the mesh. Its v goes down.
 		let down = vec2<f32>(up.x, -up.y);
 		return at.tangent * dot(down, material.uv_turn.xy) - at.bitangent * dot(down, material.uv_turn.zw);
 	}
 }
 
-// How much of the detail is seen.
-@if(detail)
-fn nearness(distance: f32) -> f32 {
-	let end = material.second_uv.w;
-	return select(1.0, 1.0 - smoothstep(end * 0.5, end, distance), end > 0.0);
-}
 
 fn surface_at(place: Place) -> Surface {
 	let at = look_at(place);
@@ -250,7 +315,7 @@ fn surface_at(place: Place) -> Surface {
 		let color = read_map(second_texture, second_sampler, at, more);
 		let bump = read_slope(second_normal_texture, second_normal_sampler, at, more) * material.second_uv.z;
 		@if(detail) {
-			let near = nearness(place.distance);
+			let near = nearness(place.distance, material.second_uv.w);
 			// The middle gray of a picture is 0.214 of the light.
 			let shade = mix(vec3<f32>(1.0), color.rgb * (1.0 / 0.21404), material.second_color.w * near);
 			s.albedo = vec4<f32>(clamp(s.albedo.rgb * shade, vec3<f32>(0.0), vec3<f32>(1.0)), s.albedo.a);

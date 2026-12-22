@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/standard 15
+// zenith-shader: Zenith/standard 16
 // The standard material, as drawn by `zenith.opaque` and `zenith.transparent`.
 //
 // Group 0: what the pass was given (camera, lights, scene, environment,
@@ -38,7 +38,7 @@ struct Vertex {
 	@location(0) position: vec3<f32>,
 	@location(1) uv: vec2<f32>,
 	@location(2) normal: vec3<f32>,
-	@if(bumps && !triplanar) @location(3) tangent: vec4<f32>,
+	@if(tangents) @location(3) tangent: vec4<f32>,
 	@if(vertex_color || layer) @location(4) color: vec4<f32>,
 }
 
@@ -57,8 +57,8 @@ struct VertexOutput {
 	@location(0) uv: vec2<f32>,
 	@location(1) normal: vec3<f32>,
 	@location(2) world: vec3<f32>,
-	@if(bumps && !triplanar) @location(3) tangent: vec3<f32>,
-	@if(bumps && !triplanar) @location(4) bitangent: vec3<f32>,
+	@if(tangents) @location(3) tangent: vec3<f32>,
+	@if(tangents) @location(4) bitangent: vec3<f32>,
 	@if(vertex_color || layer) @location(5) color: vec4<f32>,
 	// The place in the space of the thing in meters, and the axes of that space.
 	@if(object_planes) @location(6) planar: vec3<f32>,
@@ -87,7 +87,7 @@ fn vs_main(vertex: Vertex, instance: Instance) -> VertexOutput {
 		out.axis_y = model[1].xyz / max(size.y, 1e-9);
 		out.axis_z = model[2].xyz / max(size.z, 1e-9);
 	}
-	@if(bumps && !triplanar) {
+	@if(tangents) {
 		let place = mat3x3<f32>(model[0].xyz, model[1].xyz, model[2].xyz);
 		out.tangent = normalize(place * vertex.tangent.xyz);
 		out.bitangent = normalize(place * (cross(vertex.normal, vertex.tangent.xyz) * vertex.tangent.w));
@@ -280,8 +280,9 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
 	var place: Place;
 	place.uv = in.uv;
 	place.normal = normalize(in.normal);
+	place.view = normalize(-in.world);
 	place.distance = length(in.world);
-	@if(bumps && !triplanar) {
+	@if(tangents) {
 		place.tangent = in.tangent;
 		place.bitangent = in.bitangent;
 	}
@@ -313,7 +314,7 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
 	}
 	let ready = facets(
 		surface.normal,
-		normalize(-in.world),
+		place.view,
 		surface.albedo.rgb,
 		surface.metallic,
 		surface.roughness,

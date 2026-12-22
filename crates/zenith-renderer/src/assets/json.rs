@@ -170,6 +170,38 @@ impl Default for Detail {
 	}
 }
 
+/// Depth from a map of heights: the surface seems to go in, though the mesh is
+/// flat.
+///
+/// For the walls and floors that are seen from the side; the outline of the
+/// mesh stays, and so do its shadows. Not with a [`Triplanar`].
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Parallax {
+	/// White is the surface, black is the deepest. Nothing happens without it.
+	pub height_texture: Option<AssetId>,
+	/// How deep black is, in sides of the picture: 0.05 on a texture of 2
+	/// meters is 10 centimeters.
+	pub depth: f32,
+	/// The most looks at the map for a pixel, at a flat angle. Seen from the
+	/// front it takes a quarter of them.
+	pub steps: u32,
+	/// It is flat this many meters from the camera; it gets flatter over the
+	/// second half of the way. 0: nowhere.
+	pub distance: f32,
+}
+
+impl Default for Parallax {
+	fn default() -> Self {
+		Self {
+			height_texture: None,
+			depth: 0.05,
+			steps: 32,
+			distance: 20.0,
+		}
+	}
+}
+
 /// A second surface over the first, where the red of the colors of the
 /// vertices says so: moss on a stone, sand on a floor.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -245,6 +277,7 @@ pub struct MaterialData {
 	/// How the textures lie on the mesh. Not used with `triplanar`.
 	pub uv: UvTransform,
 	pub triplanar: Option<Triplanar>,
+	pub parallax: Option<Parallax>,
 	pub detail: Option<Detail>,
 	/// It has the textures of `detail`: a material with both has no detail.
 	pub layer: Option<Layer>,
@@ -287,6 +320,7 @@ impl MaterialData {
 			specular: 1.0,
 			uv: UvTransform::default(),
 			triplanar: None,
+			parallax: None,
 			detail: None,
 			layer: None,
 			vertex_colors: VertexColors::Unused,

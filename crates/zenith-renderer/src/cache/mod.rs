@@ -353,6 +353,12 @@ impl GpuCache {
 				label(registry, id)
 			);
 		}
+		if data.triplanar.is_some() && data.parallax.is_some() {
+			zenith_log::warn!(
+				"{}: a material that is laid on from three sides has no depth from a height map",
+				label(registry, id)
+			);
+		}
 		for texture in TextureSlot::ALL.into_iter().filter_map(|slot| slot.of(&data)) {
 			self.users.entry(texture).or_default().insert(id);
 			Self::mark(&mut self.textures, texture, self.now);

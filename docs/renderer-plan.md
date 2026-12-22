@@ -1730,13 +1730,20 @@ virtual geometry.
   angle is not read. The world is counted in steps of 1024 m from the camera, so
   it is as sharp 1000 km away, and `tiles` goes in steps of 1/1024 for that. The
   alpha of the texture cuts no holes here, only `base_color` does.
+- **`parallax`**: depth from a map of heights (white is the surface). The shader
+  goes down the ray of the eye in steps (`steps` at a flat angle, a quarter of
+  them from the front), finds the crossing between the last two, and reads every
+  texture there. `depth` is in sides of the picture, and the wall gets flat at
+  `distance` meters, where nothing is marched. The mesh stays flat: its outline,
+  its shadows and the depth that other passes see do not change, and holes of a
+  masked material stay where they are. Not together with `triplanar` (a warning).
 - **`detail`**: a color (middle gray changes nothing) and a normal map that repeat
   `scale` times as often and are gone at `distance` meters. Bumps are read as
   slopes and added, so none hides the other.
 - **`layer`**: a second surface (color, normal, ORM) where the red of the colors
   of the vertices says so, with a `sharpness`. It has the texture slots of the
   detail: a material with both has the layer, with a warning. This keeps a
-  material at 7 textures of the 16 a shader may read.
+  material at 8 textures of the 16 a shader may read (the scene has 5).
 - **`vertex_colors`**: `multiply` tints the base color with them (the imports of
   glTF and `.obj` set it if the mesh has some), `unused` leaves them to the layer.
 - The roughness in the G-buffer of the pre-pass is the number of the material,
