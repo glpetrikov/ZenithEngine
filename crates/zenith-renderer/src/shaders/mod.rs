@@ -36,6 +36,8 @@ pub const LIGHT_CULL: &str = "Zenith/light_cull";
 pub const FXAA: &str = "Zenith/fxaa";
 /// Morphological anti-aliasing.
 pub const SMAA: &str = "Zenith/smaa";
+/// Conservative morphological anti-aliasing (with a compute step).
+pub const CMAA2: &str = "Zenith/cmaa2";
 /// Motion blur.
 pub const MOTION_BLUR: &str = "Zenith/motion_blur";
 /// Bokeh (the blur of a lens).
@@ -77,7 +79,7 @@ pub const MIPMAP_SOURCE: &str = include_str!("mipmap.wesl");
 pub const MAGENTA: &str = "Zenith/magenta";
 
 /// The engine's copies, by name.
-pub const ENGINE: [(&str, &str); 29] = [
+pub const ENGINE: [(&str, &str); 30] = [
 	(COMMON, include_str!("common.wesl")),
 	(STANDARD, include_str!("standard.wesl")),
 	(TONEMAP, include_str!("tonemap.wesl")),
@@ -94,6 +96,7 @@ pub const ENGINE: [(&str, &str); 29] = [
 	(BLOOM, include_str!("bloom.wesl")),
 	(FXAA, include_str!("fxaa.wesl")),
 	(SMAA, include_str!("smaa.wesl")),
+	(CMAA2, include_str!("cmaa2.wesl")),
 	(TAA, include_str!("taa.wesl")),
 	(AO, include_str!("ao.wesl")),
 	(COLOR_GRADE, include_str!("color_grade.wesl")),

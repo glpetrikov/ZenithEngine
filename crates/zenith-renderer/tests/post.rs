@@ -343,13 +343,13 @@ fn with_aa(desc: &mut GraphDesc, pass: &str) {
 }
 
 #[test]
-fn fxaa_and_smaa_change_the_edges_and_leave_the_rest() {
+fn anti_aliasing_changes_the_edges_and_leaves_the_rest() {
 	let Some(mut scene) = lit_scene() else {
 		return;
 	};
 	scene.render_frames(4);
 	let plain = scene.image();
-	for pass in ["zenith.fxaa", "zenith.smaa"] {
+	for pass in ["zenith.fxaa", "zenith.smaa", "zenith.cmaa2"] {
 		edit_graph(&mut scene, |desc| with_aa(desc, pass));
 		scene.render_frames(4);
 		let smooth = scene.image();
@@ -366,6 +366,107 @@ fn fxaa_and_smaa_change_the_edges_and_leave_the_rest() {
 		// The top rows are the plain sky: no edge, no change.
 		assert_eq!(plain[..common::SIZE as usize], smooth[..common::SIZE as usize]);
 	}
+}
+
+/// Beams at several slants before the sky, without multisampling, `size` pixels
+/// square.
+fn beams(size: u32) -> Option<Scene> {
+	use zenith_components::Transform;
+	use zenith_renderer::{RenderSettings, components::Model};
+	let mut scene = Scene::new()?;
+	scene.world.world_mut().resource_mut::<RenderSettings>().msaa = 1;
+	scene.resize((size, size));
+	for (i, turn) in (0..).zip([0.08_f32, 0.3, -0.15, 0.6, 1.45, 0.0]) {
+		let model = Model {
+			mesh: scene.cube,
+			material: scene.material,
+		};
+		let transform = Transform {
+			position: DVec3::new(0.0, f64::from(i).mul_add(0.7, -1.75), 0.0),
+			scale: DVec3::new(2.4, 0.12, 0.1),
+			orientation: glam::Quat::from_rotation_z(turn),
+		};
+		scene.world.world_mut().spawn((model, transform));
+	}
+	Some(scene)
+}
+
+#[test]
+fn cmaa2_brings_slanted_edges_closer_to_the_true_picture() {
+	const SMALL: u32 = 128;
+	const TIMES: u32 = 8;
+	let (Some(mut scene), Some(mut fine)) = (beams(SMALL), beams(SMALL * TIMES)) else {
+		return;
+	};
+	for scene in [&mut scene, &mut fine] {
+		edit_graph(scene, |desc| set_param(desc, TONEMAP, "operator", "none"));
+		scene.render_frames(6);
+	}
+	// The true picture: the mean of 64 samples a pixel.
+	let fine = fine.image();
+	let truth: Vec<[f32; 3]> = (0..SMALL * SMALL)
+		.map(|i| {
+			let (x, y) = (i % SMALL * TIMES, i / SMALL * TIMES);
+			let mut sum = [0.0; 3];
+			for at in 0..TIMES * TIMES {
+				let p = fine[((y + at / TIMES) * SMALL * TIMES + x + at % TIMES) as usize];
+				for channel in 0..3 {
+					sum[channel] += f32::from(p[channel]);
+				}
+			}
+			#[allow(clippy::cast_precision_loss)] // a small number
+			sum.map(|sum| sum / (TIMES * TIMES) as f32)
+		})
+		.collect();
+	let error = |image: &[[u8; 4]]| {
+		image
+			.iter()
+			.zip(&truth)
+			.flat_map(|(p, truth)| (0..3).map(|i| (f32::from(p[i]) - truth[i]).powi(2)))
+			.sum::<f32>()
+	};
+	let plain = scene.image();
+	edit_graph(&mut scene, |desc| with_aa(desc, "zenith.cmaa2"));
+	scene.render_frames(4);
+	let smooth = scene.image();
+	assert!(
+		error(&smooth) < error(&plain) * 0.6,
+		"the error of the edges: {} without, {} with",
+		error(&plain),
+		error(&smooth)
+	);
+	// The last beam lies straight: there is no step in it, and none is made.
+	// These columns are clear of the ones that cross it.
+	let row = |y: u32| (y * SMALL + 76) as usize..(y * SMALL + 96) as usize;
+	let mut rows = 0;
+	for y in 0..22 {
+		assert_eq!(plain[row(y)], smooth[row(y)], "row {y} of a straight beam");
+		rows += usize::from(plain[row(y)][0][2] < 128);
+	}
+	assert!((4..10).contains(&rows), "the beam is there: {rows} rows");
+}
+
+#[test]
+#[ignore = "writes pictures of slanted beams with every anti-aliasing to target/tmp"]
+fn write_beam_pictures() {
+	let mut pictures = Vec::new();
+	for pass in [None, Some("zenith.fxaa"), Some("zenith.smaa"), Some("zenith.cmaa2")] {
+		let Some(mut scene) = beams(128) else {
+			return;
+		};
+		if let Some(pass) = pass {
+			edit_graph(&mut scene, |desc| with_aa(desc, pass));
+		}
+		scene.render_frames(6);
+		// Four times as large, to see the pixels.
+		let image = scene.image();
+		pictures.push(
+			(0..512 * 512)
+				.map(|i| image[i / 512 / 4 * 128 + i % 512 / 4])
+				.collect::<Vec<_>>(),
+		);
+	}
+	common::write_sheet("beams", (512, 512), &pictures);
 }
 
 #[test]

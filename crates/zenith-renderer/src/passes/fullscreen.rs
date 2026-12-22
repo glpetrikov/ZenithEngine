@@ -188,8 +188,17 @@ impl Steps {
 	/// # Errors
 	/// Returns `Err` if a slot drawn into is not bound.
 	pub fn run(&self, ctx: &mut ExecContext<'_>, label: &str) -> ZResult<()> {
+		self.run_range(ctx, label, 0..self.0.len())
+	}
+
+	/// Records some of the steps, for a pass that does something else between
+	/// them.
+	///
+	/// # Errors
+	/// Returns `Err` if a slot drawn into is not bound.
+	pub fn run_range(&self, ctx: &mut ExecContext<'_>, label: &str, range: std::ops::Range<usize>) -> ZResult<()> {
 		let cache = ctx.cache;
-		for step in &self.0 {
+		for step in self.0.get(range).unwrap_or_default() {
 			let mut pass = match &step.target {
 				Target::Slot(slot) => ctx
 					.begin_render_pass(label, &[(slot, wgpu::Color::BLACK)], None)

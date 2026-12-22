@@ -523,6 +523,7 @@ together.
 | `zenith.bloom` | `hdr` (read, write) | `hdr` (pass-through) | `threshold`, `knee`, `intensity`, `levels`, `radius`, `flare_intensity`, `ghosts`, `streak_intensity`, `star_intensity`, `star_rays`, `star_length`, `star_rotation`, ... |
 | `zenith.fxaa` | `hdr` (read) | `color` (creates, HDR) | `threshold`, `min_threshold`, `subpixel` |
 | `zenith.smaa` | `hdr` (read) | `color` (creates, HDR) | `threshold`, `max_steps` |
+| `zenith.cmaa2` | `hdr` (read) | `color` (creates, HDR) | `threshold`, `max_length`, `sharp` |
 | `zenith.taa` | `hdr`, `velocity`, `depth` (read) | `color` (creates, HDR, history) | `feedback`, `sharpness`, `samples`, `jitter_scale` |
 | `zenith.ao` | `hdr`, `depth`, `normal` (read) | `color` (HDR), `ao` (`R8Unorm`) | `radius`, `falloff`, `intensity`, `power`, `slices`, `steps` |
 | `zenith.fog` | `hdr`, `depth` (read) | `color` (HDR) | `color`, `density`, `height_falloff`, `base_height`, `start_distance`, `max_opacity`, `sky_fog`, `sky_distance`, `sky_color`, `sky_intensity`, `sky_blur` |
@@ -1257,7 +1258,7 @@ number of shadowed lights is a budget, not a limit of the shader.
 | SSAA (a render scale above 1) | **done** (the setting `render_scale`, 50 to 200 percent) |
 | FXAA | done, stage 14.3 (the cheap one for the web) |
 | SMAA (1x and T2x) | done (1x, areas calculated in the shader), stage 14.3 |
-| CMAA2 | not done (SMAA covers it) |
+| CMAA2 | done (`zenith.cmaa2`), stage 14.3. The shapes are found in a compute shader and drawn as strips with adding blending, where the original writes them into linked lists |
 | TAA (jitter, velocity, history, clamp and sharpen) | done, stage 14.3 |
 
 **Post-processing** (all as nodes of the graph, in this order in the default
@@ -1352,7 +1353,7 @@ clustered (one more dimension) without touching the passes that read it.
 | SSAA | draws bigger, shrinks | very high | a "render scale" above 1 does it |
 | FXAA | one post pass on the picture | tiny | blurs; the web fallback |
 | SMAA (1x, T2x) | finds edge shapes, blends | small | sharper than FXAA |
-| CMAA2 | compute edge pass | small | |
+| CMAA2 | compute edge pass | small | touches only the steps of slanted lines: text and textures stay sharper than with SMAA |
 | **TAA** | jitter per frame and a history | small, needs velocity | blurs a bit, ghosting; fixed with a sharpen and a clamp |
 | Upscalers (TSR style, FSR 2/3) | TAA at a lower resolution, scaled up | gains time | a later node; DLSS/XeSS are vendor SDKs and not reachable from `wgpu` |
 | Geometric / specular AA | widens roughness by the variance of the normal | free | always on in the shader |

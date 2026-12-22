@@ -7,6 +7,7 @@ pub mod ao;
 pub mod auto_exposure;
 pub mod bloom;
 pub mod bokeh;
+pub mod cmaa2;
 pub mod color_grade;
 pub mod contact_shadows;
 pub mod depth_prepass;
@@ -70,6 +71,7 @@ pub fn register(passes: &mut PassRegistry) {
 	passes.register::<fog::Fog>();
 	passes.register::<fxaa::Fxaa>();
 	passes.register::<smaa::Smaa>();
+	passes.register::<cmaa2::Cmaa2>();
 	passes.register::<taa::Taa>();
 	passes.register::<output::Output>();
 	passes.register::<editor::Grid>();
