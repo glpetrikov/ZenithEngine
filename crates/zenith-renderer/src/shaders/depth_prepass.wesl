@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/depth_prepass 3
+// zenith-shader: Zenith/depth_prepass 4
 // The depth pre-pass and the thin G-buffer: the depth of the opaque meshes,
 // and on the side the normal, the velocity and the number of the entity of
 // each pixel. The passes that shade the meshes then run once for each pixel.
@@ -54,14 +54,16 @@ fn vs_main(vertex: Vertex, instance: Instance) -> VertexOutput {
 	let model = mat4x4<f32>(instance.model_0, instance.model_1, instance.model_2, instance.model_3);
 	let prev = mat4x4<f32>(instance.prev_0, instance.prev_1, instance.prev_2, instance.prev_3);
 	let normal_matrix = mat3x3<f32>(instance.normal_0.xyz, instance.normal_1.xyz, instance.normal_2.xyz);
-	let position = vec4<f32>(vertex.position, 1.0);
+
 	let world = world_position(model, vertex.position);
 	var out: VertexOutput;
 	out.clip = clip_position(camera.view_proj, world);
 	out.uv = vertex.uv;
 	out.normal = (camera.view * vec4<f32>(normalize(normal_matrix * vertex.normal), 0.0)).xyz;
 	out.now = out.clip;
-	out.before = camera.prev_view_proj * prev * position;
+	// The same steps as for this frame: what stands still gets the same number,
+	// to the last bit.
+	out.before = clip_position(camera.prev_view_proj, world_position(prev, vertex.position));
 	out.id = u32(instance.normal_0.w);
 	return out;
 }

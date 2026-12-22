@@ -21,6 +21,7 @@ pub mod extract;
 pub mod graph;
 pub mod passes;
 pub mod pick;
+pub mod places;
 pub mod prepare;
 pub mod render;
 pub mod renderer;

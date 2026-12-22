@@ -41,6 +41,15 @@ final grade) is part of the plan.
   node the flat ambient light of `input_lights` is left out unless
   `flat_ambient` is on. Params: `diffuse`, `specular`, `max_brightness`,
   `flat_ambient`.
+- **Large worlds (stage 13a).** A `Transform` is relative to the parent
+  (`ChildOf`), and the place of a child is put together from its parents in
+  `f64` (`places.rs`); the position of the camera is taken off in `f64` too,
+  and only then it becomes `f32`. The last frame is kept the same way, so a
+  still thing has a velocity of exactly zero at any distance. What moves in
+  ticks (physics) can have a `PreviousTransform`, written before each tick, and
+  the resource `TickAlpha` (0 to 1) says how far between the two ticks the frame
+  is. The importer warns about a mesh that reaches more than 4 km from its
+  origin.
 - **Passes.** `input_meshes`, `input_sprites`, `shadow`, `opaque`, `sky`,
   `transparent`, `sprites`, `tonemap` (`operator`: aces, reinhard, agx, neutral, none; `exposure`;
   `vignette`; reads the optional `exposure` data of `auto_exposure`),

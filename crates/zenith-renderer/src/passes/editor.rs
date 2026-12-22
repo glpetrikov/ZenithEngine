@@ -411,10 +411,7 @@ impl RenderPass for Outline {
 					continue;
 				};
 				let (min, max) = (Vec3::from(gpu.bounds.0), Vec3::from(gpu.bounds.1));
-				boxes.push(
-					box_corners(min, max)
-						.map(|corner| mesh.position + (mesh.rotation * (corner * mesh.scale)).as_dvec3()),
-				);
+				boxes.push(box_corners(min, max).map(|corner| mesh.position + (mesh.linear * corner).as_dvec3()));
 			}
 		}
 		self.lines.prepare(ctx, |_, camera| {

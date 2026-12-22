@@ -240,6 +240,35 @@ fn the_g_buffer_has_the_entity_the_normal_and_the_velocity_of_each_pixel() {
 }
 
 #[test]
+fn a_still_thing_far_from_the_origin_has_no_velocity() {
+	let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+	let Some(mut scene) = Scene::new() else {
+		return;
+	};
+	let far = DVec3::new(1.0e7 + 0.3, 1234.567, -1.0e7 + 0.7);
+	scene.spawn_cube(far);
+	scene.look(far + DVec3::new(0.2, 0.3, 3.1), 0.05, -0.1);
+	with_probe(&mut scene, &["velocity"]);
+	scene.render_frames(30);
+	let velocity = seen("velocity").expect("velocity");
+	for (x, y) in [
+		(SIZE / 2, SIZE / 2),
+		(SIZE / 2 - 9, SIZE / 2 + 7),
+		(SIZE / 2 + 8, SIZE / 2 - 5),
+	] {
+		let still = texel(&scene, &velocity, x, y);
+		assert!(
+			still
+				.as_chunks::<2>()
+				.0
+				.iter()
+				.all(|half| u16::from_le_bytes(*half) << 1 == 0),
+			"at {x}, {y}: {still:?}"
+		);
+	}
+}
+
+#[test]
 fn multisampling_smooths_the_edges_and_keeps_the_middle() {
 	let Some(mut scene) = Scene::new() else {
 		return;

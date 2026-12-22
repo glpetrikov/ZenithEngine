@@ -11,8 +11,8 @@ use bevy_ecs::{
 	resource::Resource,
 	system::{Query, Res, ResMut},
 };
-use glam::{DVec3, Quat, Vec2, Vec3};
-use zenith_components::{IsActive, Transform};
+use glam::{DVec3, Mat3, Quat, Vec2, Vec3};
+use zenith_components::IsActive;
 
 use crate::{
 	assets::AssetId,
@@ -21,6 +21,7 @@ use crate::{
 		Sprite,
 	},
 	graph::{GraphId, ViewKey},
+	places::{Placed, Places},
 	targets::RenderTargetId,
 };
 
@@ -81,8 +82,8 @@ pub struct ExtractedMesh {
 	pub mesh: AssetId,
 	pub material: AssetId,
 	pub position: DVec3,
-	pub rotation: Quat,
-	pub scale: Vec3,
+	/// The turn and the scale.
+	pub linear: Mat3,
 }
 
 /// A sprite of the frame.
@@ -167,23 +168,25 @@ fn active(is_active: Option<&IsActive>) -> bool {
 /// The cameras, and the views of the host, ordered.
 #[allow(clippy::needless_pass_by_value)] // a system takes its parameters by value
 pub fn extract_cameras(
-	cameras: Query<(Entity, &Camera, &Transform, Option<&IsActive>, Option<&Environment>)>,
+	cameras: Query<(Entity, &Camera, Placed, Option<&IsActive>, Option<&Environment>)>,
+	places: Places,
 	extra: Res<ExtraViews>,
 	mut views: ResMut<ExtractedViews>,
 ) {
 	views.0.clear();
-	for (entity, camera, transform, is_active, environment) in &cameras {
+	for (entity, camera, placed, is_active, environment) in &cameras {
 		if !active(is_active) {
 			continue;
 		}
+		let place = places.of(placed);
 		let target = match camera.target {
 			CameraTarget::Window => ViewTarget::Window,
 			CameraTarget::Texture { id, size } => ViewTarget::Texture { id, size: size.into() },
 		};
 		views.0.push(ExtractedView {
 			source: ViewSource::Entity(entity),
-			position: transform.position,
-			rotation: transform.orientation,
+			position: place.position,
+			rotation: place.turn(),
 			projection: camera.projection,
 			target,
 			viewport: camera.viewport,
@@ -197,37 +200,42 @@ pub fn extract_cameras(
 	views.0.sort_by_key(|view| (view.order, view.key()));
 }
 
+#[allow(clippy::needless_pass_by_value)] // a system takes its parameters by value
 pub fn extract_meshes(
-	models: Query<(Entity, &Model, &Transform, Option<&IsActive>)>,
+	models: Query<(Entity, &Model, Placed, Option<&IsActive>)>,
+	places: Places,
 	mut meshes: ResMut<ExtractedMeshes>,
 ) {
 	meshes.0.clear();
-	for (entity, model, transform, is_active) in &models {
+	for (entity, model, placed, is_active) in &models {
 		if active(is_active) {
+			let place = places.of(placed);
 			meshes.0.push(ExtractedMesh {
 				entity,
 				mesh: model.mesh,
 				material: model.material,
-				position: transform.position,
-				rotation: transform.orientation,
-				scale: transform.scale.as_vec3(),
+				position: place.position,
+				linear: place.matrix(),
 			});
 		}
 	}
 }
 
+#[allow(clippy::needless_pass_by_value)] // a system takes its parameters by value
 pub fn extract_sprites(
-	sprites: Query<(Entity, &Sprite, &Transform, Option<&IsActive>)>,
+	sprites: Query<(Entity, &Sprite, Placed, Option<&IsActive>)>,
+	places: Places,
 	mut extracted: ResMut<ExtractedSprites>,
 ) {
 	extracted.0.clear();
-	for (entity, sprite, transform, is_active) in &sprites {
+	for (entity, sprite, placed, is_active) in &sprites {
 		if active(is_active) {
+			let place = places.of(placed);
 			extracted.0.push(ExtractedSprite {
 				entity,
 				texture: sprite.texture,
-				position: transform.position,
-				rotation: transform.orientation,
+				position: place.position,
+				rotation: place.turn(),
 				size: Vec2::from(sprite.size),
 				color: sprite.color,
 				uv_rect: sprite.uv_rect,
@@ -237,31 +245,35 @@ pub fn extract_sprites(
 	}
 }
 
+#[allow(clippy::needless_pass_by_value)] // a system takes its parameters by value
 pub fn extract_lights(
-	directional: Query<(Entity, &DirectionalLight, &Transform, Option<&IsActive>)>,
-	point: Query<(Entity, &PointLight, &Transform, Option<&IsActive>)>,
-	spot: Query<(Entity, &SpotLight, &Transform, Option<&IsActive>)>,
+	directional: Query<(Entity, &DirectionalLight, Placed, Option<&IsActive>)>,
+	point: Query<(Entity, &PointLight, Placed, Option<&IsActive>)>,
+	spot: Query<(Entity, &SpotLight, Placed, Option<&IsActive>)>,
+	places: Places,
 	mut lights: ResMut<ExtractedLights>,
 ) {
 	lights.directional.clear();
 	lights.point.clear();
 	lights.spot.clear();
-	for (entity, light, transform, is_active) in &directional {
+	for (entity, light, placed, is_active) in &directional {
 		if active(is_active) {
+			let place = places.of(placed);
 			lights.directional.push(ExtractedDirectionalLight {
 				entity,
-				direction: transform.orientation * Vec3::NEG_Z,
+				direction: place.turn() * Vec3::NEG_Z,
 				color: light.color,
 				illuminance: light.illuminance,
 				shadows: light.shadows,
 			});
 		}
 	}
-	for (entity, light, transform, is_active) in &point {
+	for (entity, light, placed, is_active) in &point {
 		if active(is_active) {
+			let place = places.of(placed);
 			lights.point.push(ExtractedPointLight {
 				entity,
-				position: transform.position,
+				position: place.position,
 				color: light.color,
 				intensity: light.intensity,
 				range: light.range,
@@ -269,12 +281,13 @@ pub fn extract_lights(
 			});
 		}
 	}
-	for (entity, light, transform, is_active) in &spot {
+	for (entity, light, placed, is_active) in &spot {
 		if active(is_active) {
+			let place = places.of(placed);
 			lights.spot.push(ExtractedSpotLight {
 				entity,
-				position: transform.position,
-				direction: transform.orientation * Vec3::NEG_Z,
+				position: place.position,
+				direction: place.turn() * Vec3::NEG_Z,
 				color: light.color,
 				intensity: light.intensity,
 				range: light.range,

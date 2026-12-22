@@ -4,7 +4,7 @@
 // A test that cannot go on has to stop: panicking is how it fails.
 #![allow(clippy::expect_used)]
 
-use bevy_ecs::{schedule::Schedule, world::World};
+use bevy_ecs::{hierarchy::ChildOf, schedule::Schedule, world::World};
 use glam::{DVec3, Quat, Vec3};
 use zenith_components::{IsActive, Transform};
 use zenith_renderer::{
@@ -18,6 +18,7 @@ use zenith_renderer::{
 		ViewTarget, extract_cameras, extract_lights, extract_meshes, extract_sprites,
 	},
 	install,
+	places::{PreviousTransform, TickAlpha},
 	prepare::{DrawLists, MeshBatch, PreparedViews},
 	targets::RenderTargets,
 	wgpu,
@@ -175,6 +176,53 @@ fn extract_copies_what_is_active_and_orders_the_views() {
 		"turned a quarter down, the light shines down: {}",
 		lights.directional[0].direction
 	);
+}
+
+#[test]
+fn a_child_of_a_child_stays_with_its_parent_far_away() {
+	let (mut world, mut schedule) = extract_world();
+	let far = DVec3::new(1.0e6, 500.0, -1.0e6);
+	let ship = world
+		.spawn(Transform {
+			position: far,
+			orientation: Quat::from_rotation_y(0.7),
+			..Transform::default()
+		})
+		.id();
+	// A thing without a place of its own between the two.
+	let group = world.spawn(ChildOf(ship)).id();
+	let arm = world.spawn((at(3.0, 0.0, 0.0), ChildOf(group))).id();
+	let hand = world.spawn((model(1, 2), at(0.0, 0.5, 0.0), ChildOf(arm))).id();
+	let eye = world.spawn((camera(0), at(0.0, 2.0, 0.0), ChildOf(ship))).id();
+
+	let mut first = None;
+	for step in 0..200 {
+		// It flies on by a millimeter a frame.
+		let position = far + DVec3::new(f64::from(step) * 0.001, 0.0, 0.0);
+		world.get_mut::<Transform>(ship).expect("the ship").position = position;
+		schedule.run(&mut world);
+		let mesh = &world.resource::<ExtractedMeshes>().0[0];
+		let view = &world.resource::<ExtractedViews>().0[0];
+		assert_eq!((mesh.entity, view.source), (hand, ViewSource::Entity(eye)));
+		// What the camera sees of its own ship does not change.
+		let seen = mesh.position - view.position;
+		let first = *first.get_or_insert(seen);
+		assert!((seen - first).length() < 1e-8, "frame {step}: {seen}, not {first}");
+		let arm = Quat::from_rotation_y(0.7).as_dquat() * DVec3::new(3.0, 0.5, 0.0);
+		assert!((mesh.position - position - arm).length() < 1e-6, "{}", mesh.position);
+	}
+}
+
+#[test]
+fn a_thing_that_moves_in_ticks_is_drawn_between_them() {
+	let (mut world, mut schedule) = extract_world();
+	world.spawn((model(1, 2), at(2.0, 0.0, 0.0), PreviousTransform(at(1.0, 0.0, 0.0))));
+	let x = |world: &World| world.resource::<ExtractedMeshes>().0[0].position.x;
+	schedule.run(&mut world);
+	assert_eq!(x(&world), 2.0, "nobody says how far the tick is: where it is now");
+	world.insert_resource(TickAlpha(0.25));
+	schedule.run(&mut world);
+	assert_eq!(x(&world), 1.25);
 }
 
 #[test]

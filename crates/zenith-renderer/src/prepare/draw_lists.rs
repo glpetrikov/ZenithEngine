@@ -69,14 +69,17 @@ impl InstanceData {
 		],
 	};
 
-	/// Model space to world space, relative to the camera.
-	pub fn model_matrix(mesh: &ExtractedMesh, camera: DVec3) -> Mat4 {
-		Mat4::from_scale_rotation_translation(mesh.scale, mesh.rotation, (mesh.position - camera).as_vec3())
+	/// Model space to world space, relative to the camera: the subtraction is
+	/// in `f64`, the rest is small enough for `f32`.
+	pub fn model_matrix(place: Standing, camera: DVec3) -> Mat4 {
+		Mat4::from_mat3_translation(place.linear, (place.position - camera).as_vec3())
 	}
 
-	/// `prev`: the model matrix the frame before (relative to the camera then).
-	pub fn of(mesh: &ExtractedMesh, camera: DVec3, prev: Option<Mat4>) -> Self {
-		let model = Self::model_matrix(mesh, camera);
+	/// `prev`: where the model was the frame before, if it was there.
+	/// `prev_camera`: where the camera was.
+	pub fn of(mesh: &ExtractedMesh, camera: DVec3, prev: Option<Standing>, prev_camera: DVec3) -> Self {
+		let now = Standing::of(mesh);
+		let model = Self::model_matrix(now, camera);
 		let linear = Mat3::from_mat4(model);
 		// A scale of zero has no inverse: the mesh is a flat thing anyway.
 		let normal = if linear.determinant().abs() > f32::EPSILON {
@@ -95,7 +98,25 @@ impl InstanceData {
 				column(normal.y_axis),
 				column(normal.z_axis),
 			],
-			prev_model: prev.unwrap_or(model).to_cols_array_2d(),
+			// Relative to the camera of that frame. A model that is new stood
+			// still: only the camera moved.
+			prev_model: Self::model_matrix(prev.unwrap_or(now), prev_camera).to_cols_array_2d(),
+		}
+	}
+}
+
+/// Where a model stands in the world.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Standing {
+	pub position: DVec3,
+	pub linear: Mat3,
+}
+
+impl Standing {
+	pub const fn of(mesh: &ExtractedMesh) -> Self {
+		Self {
+			position: mesh.position,
+			linear: mesh.linear,
 		}
 	}
 }
@@ -140,9 +161,9 @@ pub struct ViewDrawLists {
 #[derive(Resource, Default)]
 pub struct DrawLists {
 	views: HashMap<ViewKey, ViewDrawLists>,
-	/// The model matrix of every model drawn the frame before, by view (each
-	/// relative to the camera of that frame).
-	models: HashMap<ViewKey, HashMap<Entity, Mat4>>,
+	/// Where every model stood the frame before, in the world and in `f64`:
+	/// each view takes off the place its own camera had then.
+	models: HashMap<Entity, Standing>,
 	instances: Option<wgpu::Buffer>,
 	capacity: u64,
 	spheres: Option<wgpu::Buffer>,
@@ -198,8 +219,7 @@ struct Gathered<'a> {
 	/// For each instance: the sphere around it (the center relative to the
 	/// camera, the radius; a radius below 0: no bounds yet, never culled).
 	spheres: &'a mut Vec<[f32; 4]>,
-	before: Option<&'a HashMap<Entity, Mat4>>,
-	now: &'a mut HashMap<Entity, Mat4>,
+	before: &'a HashMap<Entity, Standing>,
 }
 
 /// Sorts and batches the meshes of every prepared view.
@@ -217,15 +237,15 @@ pub fn prepare_draw_lists(
 	lists.views.clear();
 	lists.sphere_data = Arc::default();
 	let limits = settings.as_deref().map_or_else(Limits::default, Limits::of);
-	let mut last = std::mem::take(&mut lists.models);
+	let now = meshes.0.iter().map(|mesh| (mesh.entity, Standing::of(mesh))).collect();
+	let before = std::mem::replace(&mut lists.models, now);
 	let mut instances = Vec::new();
 	let mut spheres = Vec::new();
 	for view in &views.0 {
 		let Some(prepared) = prepared.get(view.key()) else {
 			continue;
 		};
-		let before = last.remove(&prepared.key);
-		let mut now = HashMap::new();
+
 		let view_lists = build(
 			&meshes.0,
 			prepared,
@@ -234,8 +254,7 @@ pub fn prepare_draw_lists(
 			&mut Gathered {
 				instances: &mut instances,
 				spheres: &mut spheres,
-				before: before.as_ref(),
-				now: &mut now,
+				before: &before,
 			},
 		);
 		if let Some(stats) = &stats {
@@ -245,7 +264,6 @@ pub fn prepare_draw_lists(
 			});
 		}
 		lists.views.insert(prepared.key, view_lists);
-		lists.models.insert(prepared.key, now);
 	}
 	if let Some(stats) = &stats {
 		let keys: Vec<ViewKey> = lists.views.keys().copied().collect();
@@ -291,6 +309,8 @@ pub fn prepare_draw_lists(
 struct Seen<'a> {
 	frustum: Frustum,
 	camera: DVec3,
+	/// Where the camera was the frame before.
+	prev_camera: DVec3,
 	cache: &'a GpuCache,
 	limits: Limits,
 	/// The slope of the field of view (the projection's y scale); 0 for an
@@ -329,6 +349,7 @@ fn build(
 	let seen = Seen {
 		frustum: Frustum::from_view_proj(Mat4::from_cols_array_2d(&view.uniform.view_proj)),
 		camera: view.position,
+		prev_camera: view.prev_position,
 		cache,
 		limits,
 		// An orthographic matrix has 1 in the corner, a perspective one 0.
@@ -371,7 +392,7 @@ fn is_seen(mesh: &ExtractedMesh, seen: &Seen<'_>) -> bool {
 	let Some(gpu) = seen.cache.mesh(mesh.mesh) else {
 		return true;
 	};
-	let model = InstanceData::model_matrix(mesh, seen.camera);
+	let model = InstanceData::model_matrix(Standing::of(mesh), seen.camera);
 	let (center, half) = transformed_box(model, gpu.bounds);
 	// A box that is not a number (a scale of NaN) is drawn: the GPU decides.
 	if !(center.is_finite() && half.is_finite()) {
@@ -404,10 +425,11 @@ fn batch(sorted: &[&ExtractedMesh], seen: &Seen<'_>, gathered: &mut Gathered<'_>
 		let instance = InstanceData::of(
 			mesh,
 			seen.camera,
-			gathered.before.and_then(|before| before.get(&mesh.entity).copied()),
+			gathered.before.get(&mesh.entity).copied(),
+			seen.prev_camera,
 		);
 		let model = Mat4::from_cols_array_2d(&instance.model);
-		gathered.now.insert(mesh.entity, model);
+
 		gathered.instances.push(instance);
 		gathered
 			.spheres
@@ -434,7 +456,6 @@ fn batch(sorted: &[&ExtractedMesh], seen: &Seen<'_>, gathered: &mut Gathered<'_>
 #[cfg(test)]
 mod tests {
 	use bevy_ecs::entity::Entity;
-	use glam::Quat;
 
 	use super::*;
 
@@ -444,8 +465,7 @@ mod tests {
 			mesh: AssetId::from_bytes([1; 16]),
 			material: AssetId::from_bytes([2; 16]),
 			position,
-			rotation: Quat::IDENTITY,
-			scale,
+			linear: Mat3::from_diagonal(scale),
 		}
 	}
 
@@ -457,20 +477,48 @@ mod tests {
 			&mesh_at(DVec3::new(far + 2.0, 0.0, 0.0), Vec3::ONE),
 			DVec3::new(far, 0.0, 0.0),
 			None,
+			DVec3::new(far, 0.0, 0.0),
 		);
 		assert_eq!(instance.model[3][..3], [2.0, 0.0, 0.0]);
 	}
 
 	#[test]
+	fn the_last_frame_is_relative_to_the_camera_of_the_last_frame() {
+		let far = DVec3::new(1.0e7, 0.0, -1.0e7);
+		let mesh = mesh_at(far + DVec3::new(0.1, 0.2, 0.3), Vec3::ONE);
+		let (camera, step) = (far, DVec3::new(0.001, 0.0, 0.0));
+		// Still, seen by a camera that is still: not a bit differs.
+		let still = InstanceData::of(&mesh, camera, Some(Standing::of(&mesh)), camera);
+		assert_eq!(still.model, still.prev_model);
+		// The camera made a small step: the model has not moved, the picture
+		// has. That is so for a model that is new, too.
+		for prev in [Some(Standing::of(&mesh)), None] {
+			let seen = InstanceData::of(&mesh, camera + step, prev, camera);
+			let moved = seen.model[3][0] - seen.prev_model[3][0];
+			assert!((moved + 0.001).abs() < 1e-7, "{moved}");
+		}
+	}
+
+	#[test]
 	fn a_scaled_instance_has_the_inverse_transpose_for_its_normals() {
-		let instance = InstanceData::of(&mesh_at(DVec3::ZERO, Vec3::new(2.0, 1.0, 1.0)), DVec3::ZERO, None);
+		let instance = InstanceData::of(
+			&mesh_at(DVec3::ZERO, Vec3::new(2.0, 1.0, 1.0)),
+			DVec3::ZERO,
+			None,
+			DVec3::ZERO,
+		);
 		assert_eq!(instance.normal[0][0], 0.5);
 		assert_eq!(instance.normal[1][1], 1.0);
 	}
 
 	#[test]
 	fn a_flat_scale_does_not_make_nan() {
-		let instance = InstanceData::of(&mesh_at(DVec3::ZERO, Vec3::new(0.0, 1.0, 1.0)), DVec3::ZERO, None);
+		let instance = InstanceData::of(
+			&mesh_at(DVec3::ZERO, Vec3::new(0.0, 1.0, 1.0)),
+			DVec3::ZERO,
+			None,
+			DVec3::ZERO,
+		);
 		assert!(instance.normal.iter().flatten().all(|value| value.is_finite()));
 	}
 }
