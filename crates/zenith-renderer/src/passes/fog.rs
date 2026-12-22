@@ -1,11 +1,16 @@
 //! `zenith.fog`: exponential height fog, thickest at a base height and thinner
 //! above it, on the HDR picture and the depth.
+//!
+//! The fog has a color of its own, or the color of the sky in the direction of
+//! each pixel (`sky_color`): far things melt into the sky behind them, and the
+//! fog follows the sky when that changes.
 
 use zenith_error::{ZResult, ZenithError};
 
 use super::{
 	fullscreen::{In, StepDesc, Steps, Target},
-	inputs::CameraData,
+	inputs::{CameraData, EnvironmentData},
+	sky::default_sky,
 };
 use crate::{
 	graph::{
@@ -27,6 +32,11 @@ pub struct Fog {
 	max_opacity: f32,
 	sky_amount: f32,
 	sky_distance: f32,
+	sky_color: f32,
+	sky_intensity: f32,
+	sky_blur: f32,
+	/// The sky of a view with no picture.
+	default_sky: Option<wgpu::TextureView>,
 	steps: Steps,
 }
 
@@ -41,6 +51,10 @@ impl Default for Fog {
 			max_opacity: 1.0,
 			sky_amount: 0.5,
 			sky_distance: 2000.0,
+			sky_color: 0.0,
+			sky_intensity: 1.0,
+			sky_blur: 0.4,
+			default_sky: None,
 			steps: Steps::default(),
 		}
 	}
@@ -88,6 +102,21 @@ impl RenderPass for Fog {
 					.range(1.0, 100_000.0)
 					.tooltip("How far away the sky is taken to be"),
 			)
+			.param(
+				ParamDesc::float("sky_color", 0.0)
+					.range(0.0, 1.0)
+					.tooltip("0: the fog has its color. 1: it has the color of the sky behind it"),
+			)
+			.param(
+				ParamDesc::float("sky_intensity", 1.0)
+					.range(0.0, 16.0)
+					.tooltip("The strength of the color of the sky: as in the sky node"),
+			)
+			.param(
+				ParamDesc::float("sky_blur", 0.4)
+					.range(0.0, 1.0)
+					.tooltip("How blurred the sky is in the fog: 0 shows its clouds, 1 only a few soft colors"),
+			)
 	}
 
 	fn set_params(&mut self, params: &ParamMap) -> ZResult<()> {
@@ -100,6 +129,9 @@ impl RenderPass for Fog {
 		self.max_opacity = params.float("max_opacity").unwrap_or(1.0).clamp(0.0, 1.0);
 		self.sky_amount = params.float("sky_fog").unwrap_or(0.5).clamp(0.0, 1.0);
 		self.sky_distance = params.float("sky_distance").unwrap_or(2000.0).max(1.0);
+		self.sky_color = params.float("sky_color").unwrap_or(0.0).clamp(0.0, 1.0);
+		self.sky_intensity = params.float("sky_intensity").unwrap_or(1.0).max(0.0);
+		self.sky_blur = params.float("sky_blur").unwrap_or(0.4).clamp(0.0, 1.0);
 		Ok(())
 	}
 
@@ -107,10 +139,12 @@ impl RenderPass for Fog {
 		if ctx.cache.named_shader(shaders::FOG).is_none() {
 			return Err(ZenithError::Other(format!("no shader {}", shaders::FOG)));
 		}
+		self.default_sky = Some(default_sky(ctx.device, ctx.queue, 1.0));
 		Ok(())
 	}
 
-	#[allow(clippy::cast_possible_truncation)] // the height of the camera, to the precision of a shader
+	// The height of the camera, to the precision of a shader; a few mip levels.
+	#[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
 	fn prepare(&mut self, ctx: &mut PrepareContext<'_>) -> PassAction {
 		self.steps.clear();
 		let (Some(hdr), Some(depth), Some(camera)) = (
@@ -125,11 +159,31 @@ impl RenderPass for Fog {
 			.get_resource::<PreparedViews>()
 			.and_then(|views| views.get(ctx.view.key))
 			.map_or(0.0, |view| view.position.y as f32);
+		// The sky, its strength and the mip level it is read at. While it is
+		// not loaded the fog has its own color.
+		let environment = ctx.data::<EnvironmentData>("environment").cloned();
+		let sky = environment.filter(|_| self.sky_color > 0.0).and_then(|environment| {
+			let picture = match (environment.texture, &self.default_sky) {
+				(Some(texture), _) => texture,
+				(None, Some(sky)) if environment.default_sky => return Some((sky.clone(), environment.intensity, 0.0)),
+				_ => return None,
+			};
+			// The last level that is of use has two rows: the sky and the
+			// ground.
+			let last = environment.mip_levels.saturating_sub(3) as f32;
+			Some((picture, environment.intensity, (self.sky_blur * last).round()))
+		});
+		let (sky, sky_numbers) = match sky {
+			Some((sky, intensity, level)) => (sky, [self.sky_color, intensity * self.sky_intensity, level, 0.0]),
+			// Something has to be bound.
+			None => (hdr.clone(), [0.0; 4]),
+		};
 		let [r, g, b] = self.color;
 		let numbers = [
 			[r, g, b, self.max_opacity],
 			[self.density, self.height_falloff, self.base_height, camera_height],
 			[self.start_distance, self.sky_amount, self.sky_distance, 0.0],
+			sky_numbers,
 		];
 		let mut steps = std::mem::take(&mut self.steps);
 		let ok = steps.add(
@@ -138,7 +192,12 @@ impl RenderPass for Fog {
 				shader: shaders::FOG,
 				entry: "fs_main",
 				format: FORMAT,
-				inputs: &[In::Color(&hdr), In::Depth(&depth), In::Uniform(&camera.buffer)],
+				inputs: &[
+					In::Color(&hdr),
+					In::Depth(&depth),
+					In::Uniform(&camera.buffer),
+					In::Color(&sky),
+				],
 				params: &numbers,
 				additive: false,
 			},

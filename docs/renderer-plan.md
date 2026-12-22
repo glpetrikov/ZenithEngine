@@ -525,7 +525,7 @@ together.
 | `zenith.smaa` | `hdr` (read) | `color` (creates, HDR) | `threshold`, `max_steps` |
 | `zenith.taa` | `hdr`, `velocity`, `depth` (read) | `color` (creates, HDR, history) | `feedback`, `sharpness`, `samples`, `jitter_scale` |
 | `zenith.ao` | `hdr`, `depth`, `normal` (read) | `color` (HDR), `ao` (`R8Unorm`) | `radius`, `falloff`, `intensity`, `power`, `slices`, `steps` |
-| `zenith.fog` | `hdr`, `depth` (read) | `color` (HDR) | `color`, `density`, `height_falloff`, `base_height`, `start_distance`, `max_opacity`, `sky_fog`, `sky_distance` |
+| `zenith.fog` | `hdr`, `depth` (read) | `color` (HDR) | `color`, `density`, `height_falloff`, `base_height`, `start_distance`, `max_opacity`, `sky_fog`, `sky_distance`, `sky_color`, `sky_intensity`, `sky_blur` |
 | `zenith.color_grade` | `hdr` (read) | `color` (HDR) | `exposure`, `temperature`, `tint`, `contrast`, `saturation`, `gain`, `lift`, `gamma`, `lut`, `lut_size`, `lut_strength` |
 | `zenith.light_shadows` | `camera`, `lights`, `meshes` | `light_shadows` (creates, `Depth`, `FromParam("size")`, with a `LightShadowInfo` note) | `size`, `spot_size`, `point_size`, `filter`, `samples`, `softness`, `light_size`, `near`, `bias`, `normal_bias` |
 | `zenith.contact_shadows` | `camera`, `lights`, `depth` (read) | `contact_shadows` (`R8Unorm`, with a `ContactShadowInfo` note) | `length`, `thickness`, `bias`, `samples`, `intensity`, `distance` |
@@ -1265,7 +1265,7 @@ graph):
 
 | Effect | Notes | State |
 | --- | --- | --- |
-| Fog | exponential height fog, a color (the sky as the color is not done) | done, stage 14.4 |
+| Fog | exponential height fog with a color of its own or the color of the sky behind it (`sky_color`, with a blur), so far things melt into the sky | done, stage 14.4 |
 | Bloom | downsample and upsample chain (no big blur), a threshold and an intensity | done, stage 14.2 |
 | Automatic exposure | a histogram of the scene luminance, eye adaptation over time | done, stage 14.1 |
 | Depth of field | circle of confusion from depth, near and far blur, a bokeh gather | planned early, stage 15, section 25 |

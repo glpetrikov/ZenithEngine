@@ -443,6 +443,126 @@ fn fog_thickens_with_the_distance() {
 	assert_eq!(plain[..size], fogged[..size]);
 }
 
+/// The sky of the view: a picture of the sample project, or the default one.
+fn set_sky(scene: &mut Scene, picture: bool) {
+	use zenith_renderer::{assets::AssetRegistry, extract::ExtraViews};
+	let registry = scene.world.world().resource::<AssetRegistry>();
+	let sky = picture.then(|| (common::id_of(registry, "Assets://Sky/pure-sky.zenithtexture"), 1.0));
+	scene.world.world_mut().resource_mut::<ExtraViews>().0[0].environment = sky;
+}
+
+/// Puts a fog in front of the tone mapper, with the depth of the G-buffer.
+fn with_fog(desc: &mut GraphDesc, params: &[(&str, serde_json::Value)]) {
+	let id = insert_post(desc, "zenith.fog", "hdr", "color", params);
+	feed(desc, id, false);
+}
+
+#[test]
+fn things_in_a_thick_fog_of_the_color_of_the_sky_cannot_be_told_from_the_sky() {
+	for (picture, yaw) in [(false, 0.0), (true, 0.0), (true, 2.0)] {
+		let (Some(mut empty), Some(mut walled)) = (Scene::new(), Scene::new()) else {
+			return;
+		};
+		// A room around the camera: every pixel is a wall.
+		for (at, size) in [
+			(DVec3::new(0.0, 0.0, -20.0), DVec3::new(80.0, 80.0, 1.0)),
+			(DVec3::new(0.0, 0.0, 28.0), DVec3::new(80.0, 80.0, 1.0)),
+			(DVec3::new(-24.0, 0.0, 4.0), DVec3::new(1.0, 80.0, 80.0)),
+			(DVec3::new(24.0, 0.0, 4.0), DVec3::new(1.0, 80.0, 80.0)),
+		] {
+			walled.spawn_box(at, size);
+		}
+		let fog = |share: f64| {
+			vec![
+				("density", serde_json::json!(2.0)),
+				("height_falloff", 0.0.into()),
+				("sky_color", share.into()),
+				("sky_blur", 0.0.into()),
+			]
+		};
+		for scene in [&mut empty, &mut walled] {
+			set_sky(scene, picture);
+			scene.look(DVec3::new(0.0, 0.0, 4.0), yaw, 0.0);
+			edit_graph(scene, |desc| set_param(desc, TONEMAP, "operator", "none"));
+			scene.render_frames(30);
+		}
+		let sky = empty.image();
+		let bare = walled.image();
+		edit_graph(&mut walled, |desc| with_fog(desc, &fog(1.0)));
+		walled.render_frames(4);
+		let foggy = walled.image();
+		let size = common::SIZE as usize;
+		// The upper half looks at the sky.
+		let half = size / 2 * size;
+		let worst = |a: &[[u8; 4]], b: &[[u8; 4]]| {
+			a.iter()
+				.zip(b)
+				.flat_map(|(a, b)| (0..3).map(|i| a[i].abs_diff(b[i])))
+				.max()
+				.expect("pixels")
+		};
+		assert!(
+			worst(&bare[..half], &sky[..half]) > 40,
+			"{picture}, {yaw}: there are walls"
+		);
+		let off = worst(&foggy[..half], &sky[..half]);
+		assert!(off <= 3, "{picture}, {yaw}: the fog is {off} levels off the sky");
+		// The lower half has the color at the horizon, not that of the ground.
+		let horizon = &sky[half - size..half];
+		let off = worst(&foggy[half + size..half + 2 * size], horizon);
+		assert!(off <= 6, "{picture}, {yaw}: under the horizon it is {off} levels off");
+		// With a share of 0 it is the color of the fog, whatever the sky is.
+		edit_graph(&mut walled, |desc| {
+			let old = desc
+				.nodes
+				.iter()
+				.find(|node| node.pass == "zenith.fog")
+				.map(|node| node.id);
+			desc.remove_node(old.expect("the fog"));
+			with_fog(desc, &fog(0.0));
+		});
+		walled.render_frames(4);
+		let plain = walled.image();
+		assert!(worst(&plain[..half], &[plain[0]].repeat(half)) <= 1, "one color");
+	}
+}
+
+#[test]
+#[ignore = "writes the pictures of the fog with the color of the sky to target/tmp"]
+fn write_sky_fog_pictures() {
+	let mut pictures = Vec::new();
+	for (picture, share) in [(false, 0.0), (false, 1.0), (true, 0.0), (true, 1.0)] {
+		let Some(mut scene) = Scene::new() else {
+			return;
+		};
+		scene.resize((512, 384));
+		set_sky(&mut scene, picture);
+		scene.spawn_box(DVec3::new(0.0, -1.0, -500.0), DVec3::new(2000.0, 1.0, 2000.0));
+		// Rows of towers that go away to the horizon.
+		for row in 0..12_i32 {
+			for column in -6..=6_i32 {
+				let height = f64::from((row * 14 + column * 10).rem_euclid(18) + 6);
+				let at = DVec3::new(f64::from(column * 16), 0.0, f64::from(-14 - row * 22));
+				scene.spawn_box(at, DVec3::new(4.0, height, 4.0));
+			}
+		}
+		scene.look(DVec3::new(3.0, 5.0, 8.0), 0.3, -0.02);
+		edit_graph(&mut scene, |desc| {
+			with_fog(
+				desc,
+				&[
+					("density", 0.02.into()),
+					("height_falloff", 0.03.into()),
+					("sky_color", share.into()),
+				],
+			);
+		});
+		scene.render_frames(30);
+		pictures.push(scene.image());
+	}
+	common::write_sheet("sky_fog", (512, 384), &pictures);
+}
+
 #[test]
 #[ignore = "writes the pictures of the ambient occlusion and the fog to target/tmp"]
 fn write_ao_and_fog_pictures() {
