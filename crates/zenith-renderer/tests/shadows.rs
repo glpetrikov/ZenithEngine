@@ -8,7 +8,13 @@ mod common;
 use common::{SIZE, Scene, edit_graph, set_param, write_sheet};
 use glam::{DVec3, EulerRot, Quat, Vec3};
 use zenith_components::Transform;
+use zenith_filesystem::ZPath;
 use zenith_renderer::{
+	assets::{
+		AssetId,
+		json::{BlendMode, MaterialData},
+		ops,
+	},
 	components::{DirectionalLight, PointLight, SpotLight},
 	graph::NodeId,
 };
@@ -370,6 +376,122 @@ fn a_light_that_does_not_fit_in_the_atlas_shines_without_a_shadow() {
 	assert!(lamp_shade(&mut scene).iter().all(|darker| *darker == 0));
 	small_maps(&mut scene);
 	assert!(lamp_shade(&mut scene)[MIDDLE] > 30, "with smaller maps it fits");
+}
+
+/// A scene with a material that is a grate: 4 x 4 square holes in every face of
+/// a cube, each half as wide as its cell, cut by the alpha of the texture.
+fn grate_scene() -> Option<(Scene, AssetId)> {
+	let mut grate = None;
+	let scene = Scene::with_own_assets(|project, registry, sources| {
+		let picture = image::RgbaImage::from_fn(64, 64, |x, y| {
+			let hole = |at: u32| (4..12).contains(&(at % 16));
+			image::Rgba([120, 130, 140, if hole(x) && hole(y) { 0 } else { 255 }])
+		});
+		let file = sources.join("grate.png");
+		picture.save(&file).expect("write the picture");
+		let folder = ZPath::new("Assets://").expect("a path");
+		let texture = ops::import_texture(project, registry, &file, &folder, None).expect("import it");
+		let id = AssetId::generate().expect("an id");
+		let material = MaterialData {
+			base_color_texture: Some(texture.id),
+			blend: BlendMode::Mask,
+			double_sided: true,
+			..MaterialData::new(id)
+		};
+		project
+			.write(
+				&ZPath::new("Assets://Grate.zenithmaterial").expect("a path"),
+				material.to_text().expect("write it").as_bytes(),
+			)
+			.expect("write the material");
+		grate = Some(id);
+	})?;
+	Some((scene, grate?))
+}
+
+#[test]
+fn a_grate_casts_the_shadow_of_a_grate_and_not_of_a_board() {
+	enum Lit {
+		Sun,
+		Lamp,
+		Spot,
+	}
+	for lit in [Lit::Sun, Lit::Lamp, Lit::Spot] {
+		for solid in [false, true] {
+			let Some((mut scene, grate)) = grate_scene() else {
+				return;
+			};
+			small_maps(&mut scene);
+			scene.spawn_box(DVec3::new(0.0, 0.0, -1.1), DVec3::new(20.0, 20.0, 0.2));
+			let material = if solid { scene.material } else { grate };
+			// Behind the camera. A lamp makes the shadow 2.5 times larger. The
+			// middle row of the picture goes through holes.
+			let side = if matches!(lit, Lit::Sun) { 4.0 } else { 1.6 };
+			scene.spawn_box_of(material, DVec3::new(0.0, side / 8.0, 2.0), DVec3::new(side, side, 0.02));
+			scene.look(DVec3::new(0.0, 0.0, 1.5), 0.0, 0.0);
+			let lamp = DVec3::new(0.0, 0.0, 4.0);
+			match lit {
+				Lit::Sun => spawn_sun(&mut scene, 0.0, 0.0),
+				Lit::Lamp => spawn_lamp(&mut scene, lamp, None),
+				Lit::Spot => spawn_lamp(&mut scene, lamp, Some(Vec3::NEG_Z)),
+			}
+			scene.render_frames(4);
+			set_lamp_shadows(&mut scene, true);
+			set_shadows(&mut scene, true);
+			scene.render_frames(4);
+			let shaded = scene.image();
+			set_lamp_shadows(&mut scene, false);
+			set_shadows(&mut scene, false);
+			scene.render_frames(4);
+			let row = (SIZE / 2 * SIZE) as usize..((SIZE / 2 + 1) * SIZE) as usize;
+			let loss: Vec<i32> = scene.image()[row.clone()]
+				.iter()
+				.zip(&shaded[row])
+				.map(|(lit, shaded)| brightness(*lit) - brightness(*shaded))
+				.collect();
+			let dark = loss.iter().filter(|loss| **loss > 30).count();
+			let light = loss.iter().filter(|loss| loss.abs() <= 3).count();
+			if solid {
+				assert_eq!(dark, loss.len(), "a board shades all of the row: {loss:?}");
+			} else {
+				// Half of the row is bars and half is holes, in turns.
+				let quarter = loss.len() / 4;
+				assert!(dark >= quarter && light >= quarter, "bars and holes: {loss:?}");
+				let edges = loss.windows(2).filter(|w| (w[0] > 15) != (w[1] > 15)).count();
+				assert!((3..=8).contains(&edges), "{edges} edges of bars: {loss:?}");
+			}
+		}
+	}
+}
+
+#[test]
+#[ignore = "writes pictures of the shadow of a grate to target/tmp"]
+fn write_grate_shadow_pictures() {
+	let mut pictures = Vec::new();
+	for lamp in [false, true] {
+		let Some((mut scene, grate)) = grate_scene() else {
+			return;
+		};
+		scene.resize((512, 384));
+		scene.spawn_box(DVec3::new(0.0, -0.5, 0.0), DVec3::new(60.0, 1.0, 60.0));
+		scene.spawn_box_of(grate, DVec3::new(-0.6, 1.0, 0.0), DVec3::new(2.0, 2.0, 0.04));
+		scene.spawn_box(DVec3::new(1.6, 0.5, 0.0), DVec3::ONE);
+		scene.look(DVec3::new(0.0, 2.2, 5.0), 0.0, -0.3);
+		if lamp {
+			spawn_lamp(&mut scene, DVec3::new(-0.6, 2.6, -2.0), None);
+			set_lamp_shadows(&mut scene, true);
+		} else {
+			spawn_sun(&mut scene, 2.7, -0.7);
+		}
+		edit_graph(&mut scene, |desc| {
+			set_param(desc, SHADOW, "size", 4096);
+			// In the small atlas of the tests a point light has no room.
+			set_param(desc, LIGHT_SHADOWS, "size", 4096);
+		});
+		scene.render_frames(10);
+		pictures.push(scene.image());
+	}
+	write_sheet("grate_shadows", (512, 384), &pictures);
 }
 
 #[test]

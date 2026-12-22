@@ -5,7 +5,7 @@
 // A test that cannot go on has to stop: panicking is how it fails.
 #![allow(clippy::expect_used, clippy::panic, dead_code)]
 
-use std::sync::Arc;
+use std::{path::Path, sync::Arc};
 
 use bevy_ecs::schedule::Schedule;
 use glam::{DVec3, Quat};
@@ -93,7 +93,12 @@ pub struct Scene {
 	pub material: AssetId,
 	/// A material that blends.
 	pub glass: AssetId,
+	/// The project of a scene that has its own, until the test ends.
+	folder: Option<tempfile::TempDir>,
 }
+
+/// The sample project.
+const SAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../Sandbox/Test");
 
 impl Scene {
 	pub fn new() -> Option<Self> {
@@ -101,9 +106,36 @@ impl Scene {
 			eprintln!("no adapter: skipped");
 			return None;
 		};
-		let project =
-			Project::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../../Sandbox/Test")).expect("open the sample");
+		let project = Project::open(SAMPLE).expect("open the sample");
 		let registry = AssetRegistry::scan(&project).expect("scan its assets");
+		Some(Self::of(&device, queue, project, registry))
+	}
+
+	/// The same with a project in a temporary folder, which has the cube of the
+	/// sample and what `fill` adds. `fill` gets a folder for its sources, too.
+	pub fn with_own_assets(fill: impl FnOnce(&Project, &mut AssetRegistry, &Path)) -> Option<Self> {
+		let Some((device, queue)) = device() else {
+			eprintln!("no adapter: skipped");
+			return None;
+		};
+		let folder = tempfile::tempdir().expect("a temporary folder");
+		let root = folder.path().join("Game");
+		let project = Project::create(&root).expect("make a project");
+		let cube = root.join("Assets/Models/Cube");
+		std::fs::create_dir_all(&cube).expect("a folder for the cube");
+		for file in std::fs::read_dir(Path::new(SAMPLE).join("Assets/Models/Cube")).expect("the cube") {
+			let file = file.expect("a file").path();
+			std::fs::copy(&file, cube.join(file.file_name().expect("a name"))).expect("copy it");
+		}
+		let mut registry = AssetRegistry::scan(&project).expect("scan its assets");
+		fill(&project, &mut registry, folder.path());
+		registry.rescan(&project).expect("scan them again");
+		let mut scene = Self::of(&device, queue, project, registry);
+		scene.folder = Some(folder);
+		Some(scene)
+	}
+
+	fn of(device: &wgpu::Device, queue: wgpu::Queue, project: Project, registry: AssetRegistry) -> Self {
 		let cube = id_of(&registry, "Assets://Models/Cube/cube.zenithmodel");
 		let material = id_of(&registry, "Assets://Models/Cube/Brick.zenithmaterial");
 		let glass = id_of(&registry, "Assets://Models/Cube/Glass.zenithmaterial");
@@ -117,7 +149,7 @@ impl Scene {
 		let target = world
 			.world_mut()
 			.resource_mut::<RenderTargets>()
-			.create(&device, (SIZE, SIZE), FORMAT);
+			.create(device, (SIZE, SIZE), FORMAT);
 		world.world_mut().insert_resource(ProjectRes(Arc::new(project)));
 		world.world_mut().insert_resource(registry);
 		world.world_mut().resource_mut::<ExtraViews>().0.push(ExtractedView {
@@ -139,6 +171,7 @@ impl Scene {
 			cube,
 			material,
 			glass,
+			folder: None,
 		};
 		// The tests run side by side, each with a device of its own: maps of
 		// the size of a game would fill the memory of the GPU.
@@ -149,7 +182,7 @@ impl Scene {
 				}
 			}
 		});
-		Some(scene)
+		scene
 	}
 
 	pub fn spawn_cube(&mut self, position: DVec3) {
@@ -158,9 +191,14 @@ impl Scene {
 
 	/// A cube stretched to `scale`.
 	pub fn spawn_box(&mut self, position: DVec3, scale: DVec3) {
+		self.spawn_box_of(self.material, position, scale);
+	}
+
+	/// A cube of `material` stretched to `scale`.
+	pub fn spawn_box_of(&mut self, material: AssetId, position: DVec3, scale: DVec3) {
 		let model = Model {
 			mesh: self.cube,
-			material: self.material,
+			material,
 		};
 		let transform = Transform {
 			position,
@@ -172,16 +210,7 @@ impl Scene {
 
 	/// A cube of glass (it blends) stretched to `scale`.
 	pub fn spawn_glass(&mut self, position: DVec3, scale: DVec3) {
-		let model = Model {
-			mesh: self.cube,
-			material: self.glass,
-		};
-		let transform = Transform {
-			position,
-			scale,
-			..Transform::default()
-		};
-		self.world.world_mut().spawn((model, transform));
+		self.spawn_box_of(self.glass, position, scale);
 	}
 
 	/// Frames until the assets have loaded (the cache loads a few a frame).

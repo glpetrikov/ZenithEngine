@@ -9,6 +9,7 @@ use zenith_error::{ZResult, ZenithError};
 
 use super::inputs::MeshesData;
 use crate::{
+	assets::{AssetId, json::BlendMode},
 	cache::{GpuMesh, LayoutId, PipelineId, PipelineKey},
 	graph::{ExecContext, InitContext, PrepareContext},
 	prepare::{InstanceData, culling::Frustum},
@@ -115,7 +116,9 @@ fn lit_ranges(
 }
 
 struct Item {
-	mesh: crate::assets::AssetId,
+	mesh: AssetId,
+	/// The material, if its texture cuts holes in the mesh.
+	masked: Option<AssetId>,
 	instances: std::ops::Range<u32>,
 }
 
@@ -131,6 +134,8 @@ pub struct Casters {
 	layout: Option<LayoutId>,
 	// The pass of one view is prepared and recorded before the next view's.
 	pipeline: Option<PipelineId>,
+	/// The one that leaves out the holes of a masked material.
+	masked_pipeline: Option<PipelineId>,
 	group: Option<wgpu::BindGroup>,
 	tiles: Vec<DrawnTile>,
 }
@@ -166,6 +171,7 @@ impl Casters {
 	#[allow(clippy::cast_possible_truncation)] // a few squares of 256 bytes
 	pub fn prepare(&mut self, ctx: &mut PrepareContext<'_>, views: &[CasterView]) -> Option<u32> {
 		self.pipeline = None;
+		self.masked_pipeline = None;
 		self.group = None;
 		self.tiles.clear();
 		let meshes = ctx.data::<MeshesData>("meshes").cloned()?;
@@ -222,6 +228,12 @@ impl Casters {
 			..PipelineKey::new(shader, DEPTH_FORMAT)
 		};
 		self.pipeline = Some(ctx.cache.pipeline(&key));
+		self.masked_pipeline = Some(ctx.cache.pipeline(&PipelineKey {
+			vertex_entry: "vs_masked",
+			fragment_entry: Some("fs_masked"),
+			layouts: vec![layout_id, ctx.cache.material_layout()],
+			..key
+		}));
 
 		let mut cast = vec![false; meshes.spheres.len()];
 		for (view, offset) in views.iter().zip((0..).step_by(stride as usize)) {
@@ -234,6 +246,12 @@ impl Casters {
 				if ctx.cache.mesh(batch.mesh).is_none() {
 					continue;
 				}
+				// A material that is not loaded yet is drawn solid.
+				let masked = ctx
+					.cache
+					.material(batch.material)
+					.is_some_and(|material| material.blend == BlendMode::Mask)
+					.then_some(batch.material);
 				for instances in lit_ranges(&frustum, view.reach, &meshes.spheres, &batch.instances) {
 					let range = instances.start as usize..instances.end as usize;
 					if let Some(cast) = cast.get_mut(range) {
@@ -241,6 +259,7 @@ impl Casters {
 					}
 					items.push(Item {
 						mesh: batch.mesh,
+						masked,
 						instances,
 					});
 				}
@@ -267,14 +286,16 @@ impl Casters {
 		let mut pass = ctx
 			.begin_render_pass(label, &[], Some(slot))
 			.ok_or_else(|| ZenithError::Other(format!("{label}: the map is not bound")))?;
-		let (Some(pipeline), Some(group), Some(instances)) = (
+		let (Some(pipeline), Some(masked_pipeline), Some(group), Some(instances)) = (
 			self.pipeline.and_then(|id| cache.get_pipeline(id)),
+			self.masked_pipeline.and_then(|id| cache.get_pipeline(id)),
 			&self.group,
 			instances,
 		) else {
 			return Ok(());
 		};
 		pass.set_pipeline(pipeline);
+		let mut masked = false;
 		pass.set_vertex_buffer(1, instances.slice(..));
 		for tile in &self.tiles {
 			let ([x, y], side) = (tile.view.at, tile.view.side);
@@ -285,6 +306,14 @@ impl Casters {
 				let Some(mesh) = cache.mesh(item.mesh) else {
 					continue;
 				};
+				let material = item.masked.and_then(|material| cache.material(material));
+				if material.is_some() != masked {
+					masked = material.is_some();
+					pass.set_pipeline(if masked { masked_pipeline } else { pipeline });
+				}
+				if let Some(material) = material {
+					pass.set_bind_group(1, &material.bind_group, &[]);
+				}
 				mesh.bind(&mut pass, 0);
 				for submesh in &mesh.submeshes {
 					pass.draw_indexed(submesh.indices.clone(), submesh.base_vertex, item.instances.clone());
