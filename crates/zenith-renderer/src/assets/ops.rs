@@ -14,7 +14,7 @@ use super::{
 	AssetId, AssetKind, AssetRegistry, container,
 	import::{
 		gltf,
-		image::{self, TextureImport, TextureUsage},
+		image::{self, Channel, Filter, TextureImport, TextureUsage, Wrap},
 		mesh::{self, ModelImport},
 		obj, split,
 	},
@@ -78,13 +78,76 @@ pub fn import_texture(
 		return Err(already_exists(&path));
 	}
 	let bytes = read_source(source)?;
-	let mut writes = Writes::new(project);
-	writes.texture(
-		registry,
+	let settings = TextureImport::for_usage(usage.unwrap_or_else(|| TextureUsage::guess(name)), extension);
+	Writes::new(project).texture(registry, path, &bytes, &settings)
+}
+
+/// The pictures of an ORM texture, each on its own: gray, or with what it says
+/// in its red.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct OrmSources<'a> {
+	pub occlusion: Option<&'a Path>,
+	pub roughness: Option<&'a Path>,
+	pub metallic: Option<&'a Path>,
+}
+
+/// Packs up to three pictures into one texture for
+/// [`MaterialData::orm_texture`]: `<folder>/<name>.zenithtexture`.
+///
+/// The occlusion goes into red, the roughness into green, the metallic into
+/// blue. What is missing is white, so the number of the material counts alone
+/// there.
+///
+/// # Errors
+/// As [`import_texture`]; `ImageDecodeFailed` if there is no picture at all.
+pub fn import_orm(
+	project: &Project,
+	registry: &mut AssetRegistry,
+	sources: OrmSources<'_>,
+	folder: &ZPath,
+	name: &str,
+) -> ZResult<Imported> {
+	let path = destination(folder, name, AssetKind::Texture)?;
+	if project.exists(&path)? {
+		return Err(already_exists(&path));
+	}
+	let read = |source: Option<&Path>| source.map(read_source).transpose();
+	let bytes = [
+		read(sources.occlusion)?,
+		read(sources.roughness)?,
+		read(sources.metallic)?,
+	];
+	let packed = image::pack(
+		bytes
+			.each_ref()
+			.map(|bytes| bytes.as_deref().map(|source| Channel { source, channel: 0 })),
+	)?;
+	let settings = TextureImport::for_usage(TextureUsage::Data, "png");
+	Writes::new(project).texture(registry, path, &packed, &settings)
+}
+
+/// How the texture at `path` is read.
+///
+/// # Errors
+/// `InvalidAsset` if it is not a texture, or an error of the project.
+pub fn texture_settings(project: &Project, path: &ZPath) -> ZResult<TextureImport> {
+	Ok(container::read(&project.read_bytes(path)?, AssetKind::Texture)?.settings)
+}
+
+/// Changes how the texture at `path` is read; its id and its picture stay. (Its
+/// `source_format` is that of the picture, whatever `settings` says.)
+///
+/// # Errors
+/// As [`texture_settings`].
+pub fn set_texture_settings(project: &Project, path: &ZPath, settings: &TextureImport) -> ZResult<()> {
+	let texture: container::Container<TextureImport> = container::read(&project.read_bytes(path)?, AssetKind::Texture)?;
+	let settings = TextureImport {
+		source_format: texture.settings.source_format,
+		..settings.clone()
+	};
+	project.write(
 		path,
-		&bytes,
-		extension,
-		usage.unwrap_or_else(|| TextureUsage::guess(name)),
+		&container::write(AssetKind::Texture, texture.id, &settings, &texture.source)?,
 	)
 }
 
@@ -135,20 +198,17 @@ impl<'a> Writes<'a> {
 		Ok(Imported { id, kind, path })
 	}
 
-	/// A texture asset of the picture `bytes` (whose format `extension`
-	/// names) at `path`.
+	/// A texture asset of the picture `bytes` at `path`.
 	fn texture(
 		&mut self,
 		registry: &mut AssetRegistry,
 		path: ZPath,
 		bytes: &[u8],
-		extension: &str,
-		usage: TextureUsage,
+		settings: &TextureImport,
 	) -> ZResult<Imported> {
 		image::check(bytes)?;
-		let settings = TextureImport::for_usage(usage, extension);
 		let id = AssetId::generate()?;
-		let file = container::write(AssetKind::Texture, id, &settings, bytes)?;
+		let file = container::write(AssetKind::Texture, id, settings, bytes)?;
 		self.write(registry, path, AssetKind::Texture, id, &file)
 	}
 
@@ -305,12 +365,47 @@ fn import_obj(
 		} else {
 			&material.name
 		};
+		// The PBR lines that exporters add to an `.mtl`.
+		let beside = textures.beside;
+		let line = |key: &str| {
+			let file = mtl_file(material.unknown_param.get(key)?);
+			let found = beside.join(file).is_file();
+			if !found {
+				zenith_log::warn!("{stem}: the {key} of the material {name} is not there and is left out: {file}");
+			}
+			found.then_some(file)
+		};
+		let orm_texture = textures.orm(writes, registry, line("map_Pr"), line("map_Pm"), name, &mut made)?;
+		let emissive_texture = textures.get(writes, registry, line("map_Ke"), TextureUsage::Color, &mut made)?;
+		let number = |key: &str| {
+			let value = material.unknown_param.get(key)?;
+			value.trim().parse::<f32>().ok()
+		};
+		// Next to a map some exporters write a 0, which would put it out.
+		let of_map = |map: Option<AssetId>, value: f32| {
+			if map.is_some() && value <= 0.0 { 1.0 } else { value }
+		};
+		let (rough_map, metal_map) = (line("map_Pr").and(orm_texture), line("map_Pm").and(orm_texture));
+		let emissive = material.emissive.unwrap_or_default();
+		let dark = emissive.iter().all(|value| *value <= 0.0);
 		let imported = writes.material(registry, folder, name, &fallback, |data| {
 			let [r, g, b] = material.diffuse.unwrap_or([1.0; 3]);
 			MaterialData {
 				base_color: [r, g, b, material.dissolve.unwrap_or(1.0)],
 				base_color_texture,
 				normal_texture,
+				roughness: of_map(
+					rough_map,
+					number("Pr").unwrap_or_else(|| if rough_map.is_some() { 1.0 } else { data.roughness }),
+				),
+				metallic: of_map(metal_map, number("Pm").unwrap_or(0.0)),
+				orm_texture,
+				emissive: if dark && emissive_texture.is_some() {
+					[1.0; 3]
+				} else {
+					emissive
+				},
+				emissive_texture,
 				..data
 			}
 		})?;
@@ -357,6 +452,7 @@ fn import_gltf(
 		beside,
 		model: &model,
 		ids: HashMap::new(),
+		packed: HashMap::new(),
 		claimed: HashMap::new(),
 	};
 	let mut material_ids = Vec::new();
@@ -376,14 +472,7 @@ fn import_gltf(
 			TextureUsage::Normal,
 			&mut made,
 		)?;
-		let surface = GltfSurface::of(&material);
-		let orm_texture = textures.get(
-			writes,
-			registry,
-			pbr.metallic_roughness_texture().map(|info| info.texture()),
-			TextureUsage::Data,
-			&mut made,
-		)?;
+		let (orm_texture, occlusion_strength) = textures.orm(writes, registry, &material, &mut made)?;
 		let emissive_texture = textures.get(
 			writes,
 			registry,
@@ -405,7 +494,7 @@ fn import_gltf(
 				metallic: pbr.metallic_factor(),
 				roughness: pbr.roughness_factor(),
 				orm_texture,
-				occlusion_strength: surface.occlusion_strength,
+				occlusion_strength,
 				emissive: material.emissive_factor(),
 				emissive_intensity: material.emissive_strength().unwrap_or(1.0),
 				emissive_texture,
@@ -442,23 +531,31 @@ fn import_gltf(
 	Ok(made)
 }
 
-/// What of a glTF material needs a second look.
-struct GltfSurface {
-	/// 0 unless the occlusion is in the red of the picture of the roughness:
-	/// that channel says nothing then.
-	occlusion_strength: f32,
+/// The file a line of an `.mtl` names, after its options (`-bm 1 wall.png`).
+fn mtl_file(value: &str) -> &str {
+	let value = value.trim();
+	if value.starts_with('-') {
+		value.split_whitespace().next_back().unwrap_or(value)
+	} else {
+		value
+	}
 }
 
-impl GltfSurface {
-	fn of(material: &::gltf::Material<'_>) -> Self {
-		let rough = material.pbr_metallic_roughness().metallic_roughness_texture();
-		let picture = rough.map(|info| info.texture().source().index());
-		let occlusion = material
-			.occlusion_texture()
-			.filter(|info| picture == Some(info.texture().source().index()));
-		Self {
-			occlusion_strength: occlusion.map_or(0.0, |info| info.strength()),
-		}
+/// How a picture of a glTF is read: as its sampler says.
+fn gltf_settings(texture: &::gltf::Texture<'_>, usage: TextureUsage, extension: &str) -> TextureImport {
+	use ::gltf::texture::{MagFilter, WrappingMode};
+	let sampler = texture.sampler();
+	TextureImport {
+		filter: match sampler.mag_filter() {
+			Some(MagFilter::Nearest) => Filter::Nearest,
+			_ => Filter::Linear,
+		},
+		wrap: match sampler.wrap_s() {
+			WrappingMode::Repeat => Wrap::Repeat,
+			WrappingMode::ClampToEdge => Wrap::Clamp,
+			WrappingMode::MirroredRepeat => Wrap::Mirror,
+		},
+		..TextureImport::for_usage(usage, extension)
 	}
 }
 
@@ -487,6 +584,9 @@ struct GltfTextures<'a> {
 	model: &'a gltf::Source,
 	/// By the index of the picture.
 	ids: HashMap<usize, AssetId>,
+	/// The ORM textures put together, by the pictures of the occlusion and of
+	/// the roughness and metallic.
+	packed: HashMap<(usize, Option<usize>), AssetId>,
 	/// The texture paths this import gave out, and the picture each is of.
 	claimed: HashMap<ZPath, String>,
 }
@@ -500,9 +600,10 @@ impl GltfTextures<'_> {
 		usage: TextureUsage,
 		made: &mut Vec<Imported>,
 	) -> ZResult<Option<AssetId>> {
-		let Some(image) = texture.map(|texture| texture.source()) else {
+		let Some(texture) = texture else {
 			return Ok(None);
 		};
+		let image = texture.source();
 		if let Some(id) = self.ids.get(&image.index()) {
 			return Ok(Some(*id));
 		}
@@ -529,13 +630,84 @@ impl GltfTextures<'_> {
 			imported
 		} else {
 			let (bytes, extension) = gltf::image_bytes(self.model, &image, self.beside)?;
-			writes.texture(registry, path.clone(), &bytes, &extension, usage)?
+			let settings = gltf_settings(&texture, usage, &extension);
+			writes.texture(registry, path.clone(), &bytes, &settings)?
 		};
 		self.claimed.insert(path, key);
 		self.ids.insert(image.index(), imported.id);
 		let id = imported.id;
 		made.push(imported);
 		Ok(Some(id))
+	}
+
+	/// The ORM texture of `material`, and how much of its occlusion counts. A
+	/// glTF may have the occlusion in a picture of its own: the two are packed
+	/// into one then.
+	fn orm(
+		&mut self,
+		writes: &mut Writes<'_>,
+		registry: &mut AssetRegistry,
+		material: &::gltf::Material<'_>,
+		made: &mut Vec<Imported>,
+	) -> ZResult<(Option<AssetId>, f32)> {
+		let rough = material
+			.pbr_metallic_roughness()
+			.metallic_roughness_texture()
+			.map(|info| info.texture());
+		let occlusion = material.occlusion_texture().filter(|info| {
+			let usable = info.tex_coord() == 0;
+			if !usable {
+				zenith_log::warn!(
+					"{}: the occlusion map of the material {} is for a second set of uv, which is not read: it is left \
+					 out",
+					self.stem,
+					material.name().unwrap_or_default()
+				);
+			}
+			usable
+		});
+		let Some(occlusion) = occlusion else {
+			// The red of the picture says nothing.
+			let strength = if rough.is_some() { 0.0 } else { 1.0 };
+			return Ok((self.get(writes, registry, rough, TextureUsage::Data, made)?, strength));
+		};
+		let (strength, occlusion) = (occlusion.strength(), occlusion.texture());
+		let pictures = (
+			occlusion.source().index(),
+			rough.as_ref().map(|rough| rough.source().index()),
+		);
+		if pictures.1 == Some(pictures.0) {
+			return Ok((self.get(writes, registry, rough, TextureUsage::Data, made)?, strength));
+		}
+		if let Some(id) = self.packed.get(&pictures) {
+			return Ok((Some(*id), strength));
+		}
+		let name = pictures.1.map_or_else(
+			|| format!("{}-orm{}", self.stem, pictures.0),
+			|rough| format!("{}-orm{}-{rough}", self.stem, pictures.0),
+		);
+		let path = destination(self.folder, &name, AssetKind::Texture)?;
+		let imported = if let Some(imported) = existing(writes.project, &path, AssetKind::Texture)? {
+			imported
+		} else {
+			let bytes = |texture: &::gltf::Texture<'_>| {
+				gltf::image_bytes(self.model, &texture.source(), self.beside).map(|(bytes, _)| bytes)
+			};
+			let red = bytes(&occlusion)?;
+			let rest = rough.as_ref().map(bytes).transpose()?;
+			let of_rest = |channel| rest.as_deref().map(|source| Channel { source, channel });
+			let red = Channel {
+				source: &red,
+				channel: 0,
+			};
+			let packed = image::pack([Some(red), of_rest(1), of_rest(2)])?;
+			let settings = gltf_settings(rough.as_ref().unwrap_or(&occlusion), TextureUsage::Data, "png");
+			writes.texture(registry, path, &packed, &settings)?
+		};
+		self.packed.insert(pictures, imported.id);
+		let id = imported.id;
+		made.push(imported);
+		Ok((Some(id), strength))
 	}
 }
 
@@ -579,10 +751,48 @@ impl Textures<'_> {
 		let imported = if let Some(imported) = existing(writes.project, &path, AssetKind::Texture)? {
 			imported
 		} else {
-			writes.texture(registry, path.clone(), &read_source(&file)?, extension, usage)?
+			let settings = TextureImport::for_usage(usage, extension);
+			writes.texture(registry, path.clone(), &read_source(&file)?, &settings)?
 		};
 		self.claimed.insert(path, name.to_string());
 		self.ids.insert(name.to_string(), imported.id);
+		let id = imported.id;
+		made.push(imported);
+		Ok(Some(id))
+	}
+
+	/// The pictures of the roughness and the metallic of `material` in one.
+	fn orm(
+		&mut self,
+		writes: &mut Writes<'_>,
+		registry: &mut AssetRegistry,
+		roughness: Option<&str>,
+		metallic: Option<&str>,
+		material: &str,
+		made: &mut Vec<Imported>,
+	) -> ZResult<Option<AssetId>> {
+		let key = format!("{}|{}", roughness.unwrap_or_default(), metallic.unwrap_or_default());
+		if key == "|" {
+			return Ok(None);
+		}
+		if let Some(id) = self.ids.get(&key) {
+			return Ok(Some(*id));
+		}
+		let path = destination(self.folder, &format!("{material}-orm"), AssetKind::Texture)?;
+		let imported = if let Some(imported) = existing(writes.project, &path, AssetKind::Texture)? {
+			imported
+		} else {
+			let read = |name: Option<&str>| name.map(|name| read_source(&self.beside.join(name))).transpose();
+			let pictures = [None, read(roughness)?, read(metallic)?];
+			let packed = image::pack(
+				pictures
+					.each_ref()
+					.map(|bytes| bytes.as_deref().map(|source| Channel { source, channel: 0 })),
+			)?;
+			let settings = TextureImport::for_usage(TextureUsage::Data, "png");
+			writes.texture(registry, path, &packed, &settings)?
+		};
+		self.ids.insert(key, imported.id);
 		let id = imported.id;
 		made.push(imported);
 		Ok(Some(id))
@@ -1269,6 +1479,148 @@ mod tests {
 		let mesh = load::mesh(project, &registry, model)?;
 		assert_eq!(mesh.submeshes.first().and_then(|m| m.material), Some(material));
 		assert_eq!(load::image(project, &registry, texture)?.width, 2);
+		Ok(())
+	}
+
+	/// Imports the square with this material, whose pictures are `red.png` (0),
+	/// `orm.png` (1) and `ao.png` (2). The textures made, and the material.
+	fn import_surface(material: &str) -> ZResult<(Vec<String>, Vec<[u8; 4]>, MaterialData)> {
+		let (_dir, project, sources) = setup()?;
+		std::fs::write(sources.join("square.bin"), square_buffer(&[]))?;
+		for (name, color) in [("orm.png", [9, 100, 200, 255]), ("ao.png", [50, 60, 70, 255])] {
+			let picture = ::image::RgbaImage::from_pixel(1, 1, ::image::Rgba(color));
+			let saved = picture.save(sources.join(name));
+			assert!(saved.is_ok(), "{saved:?}");
+		}
+		let images = r#"{ "uri": "red.png" }, { "uri": "orm.png" }, { "uri": "ao.png" }"#;
+		let text = square_gltf("square.bin", 0, images, material).replace(
+			r#""textures": [{ "source": 0 }]"#,
+			r#""samplers": [{ "magFilter": 9728, "wrapS": 33071, "wrapT": 33071 }],
+			"textures": [{ "source": 0 }, { "source": 1, "sampler": 0 }, { "source": 2 }]"#,
+		);
+		std::fs::write(sources.join("square.gltf"), text)?;
+		let mut registry = AssetRegistry::scan(&project)?;
+		let made = import_model(
+			&project,
+			&mut registry,
+			&sources.join("square.gltf"),
+			&path("Assets://G"),
+		)?;
+		let (mut names, mut colors) = (Vec::new(), Vec::new());
+		for texture in made.iter().filter(|m| m.kind == AssetKind::Texture) {
+			names.push(texture.path.to_string());
+			let image = load::image(&project, &registry, texture.id)?;
+			let image::Pixels::Rgba8(pixels) = image.pixels else {
+				continue;
+			};
+			colors.extend(pixels.first_chunk::<4>().copied());
+			let settings = texture_settings(&project, &texture.path)?;
+			if texture.path.to_string().contains("orm") {
+				assert_eq!(settings.usage, TextureUsage::Data);
+				if pixels.first() != Some(&50) || pixels.get(1) != Some(&255) {
+					assert_eq!(
+						(settings.filter, settings.wrap),
+						(Filter::Nearest, Wrap::Clamp),
+						"its sampler"
+					);
+				}
+			}
+		}
+		let material = made.iter().find(|m| m.kind == AssetKind::Material).map(|m| m.id);
+		let data = load::material(&project, &registry, material.unwrap_or(AssetId::from_bytes([0; 16])))?;
+		assert_eq!(
+			data.orm_texture,
+			made.iter().find(|m| m.path.to_string().contains("orm")).map(|m| m.id)
+		);
+		Ok((names, colors, data))
+	}
+
+	#[test]
+	fn the_occlusion_of_a_gltf_is_packed_with_the_roughness() -> ZResult<()> {
+		let rough = r#""pbrMetallicRoughness": { "metallicRoughnessTexture": { "index": 1 } }"#;
+		let one = format!(r#"{{ {rough}, "occlusionTexture": {{ "index": 1, "strength": 0.5 }} }}"#);
+		let (names, colors, data) = import_surface(&one)?;
+		assert_eq!(names, ["Assets://G/orm.zenithtexture"], "they are one already");
+		assert_eq!(colors, [[9, 100, 200, 255]]);
+		assert!((data.occlusion_strength - 0.5).abs() < f32::EPSILON);
+
+		let two = format!(r#"{{ {rough}, "occlusionTexture": {{ "index": 2 }} }}"#);
+		let (names, colors, data) = import_surface(&two)?;
+		assert_eq!(names, ["Assets://G/square-orm2-1.zenithtexture"]);
+		assert_eq!(colors, [[50, 100, 200, 255]]);
+		assert!((data.occlusion_strength - 1.0).abs() < f32::EPSILON);
+
+		let (_, _, data) = import_surface(&format!("{{ {rough} }}"))?;
+		assert!(data.occlusion_strength.abs() < f32::EPSILON, "the red says nothing");
+
+		let (_, colors, _) = import_surface(r#"{ "occlusionTexture": { "index": 2 } }"#)?;
+		assert_eq!(colors, [[50, 255, 255, 255]], "nor do the green and the blue here");
+		Ok(())
+	}
+
+	#[test]
+	fn a_gltf_can_glow_and_have_an_index_of_refraction() -> ZResult<()> {
+		let (_, _, data) = import_surface(
+			r#"{ "emissiveFactor": [1, 0.5, 0], "emissiveTexture": { "index": 0 }, "extensions": {
+			"KHR_materials_emissive_strength": { "emissiveStrength": 5 },
+			"KHR_materials_ior": { "ior": 1.33 },
+			"KHR_materials_specular": { "specularFactor": 0.25 } } }"#,
+		)?;
+		assert_eq!(data.emissive, [1.0, 0.5, 0.0]);
+		assert!(data.emissive_texture.is_some());
+		assert_eq!([data.emissive_intensity, data.ior, data.specular], [5.0, 1.33, 0.25]);
+		Ok(())
+	}
+
+	#[test]
+	fn the_pbr_lines_of_an_mtl_are_read() -> ZResult<()> {
+		let (_dir, project, sources) = setup()?;
+		std::fs::write(
+			sources.join("square.mtl"),
+			"newmtl red\nKd 1 0 0\nmap_Pr -bm 1 red.png\nmap_Pm flat-normal.png\nPr 0.5\nPm 0\nKe 0 2 0\n\
+			 map_Ke lost.png\n",
+		)?;
+		let mut registry = AssetRegistry::scan(&project)?;
+		let made = import_model(
+			&project,
+			&mut registry,
+			&sources.join("square.obj"),
+			&path("Assets://S"),
+		)?;
+		let names: Vec<_> = made.iter().map(|m| m.path.to_string()).collect();
+		assert_eq!(names[0], "Assets://S/red-orm.zenithtexture");
+		let data = load::material(&project, &registry, made[1].id)?;
+		assert_eq!(data.orm_texture, Some(made[0].id));
+		assert_eq!([data.roughness, data.metallic], [0.5, 1.0]);
+		assert_eq!(data.emissive, [0.0, 2.0, 0.0]);
+		assert_eq!(data.emissive_texture, None, "a lost map does not stop the import");
+		Ok(())
+	}
+
+	#[test]
+	fn three_pictures_become_an_orm_texture_and_its_settings_can_be_changed() -> ZResult<()> {
+		let (_dir, project, sources) = setup()?;
+		let mut registry = AssetRegistry::scan(&project)?;
+		let red = sources.join("red.png");
+		let only_roughness = OrmSources {
+			roughness: Some(&red),
+			..OrmSources::default()
+		};
+		let folder = path("Assets://T");
+		let made = import_orm(&project, &mut registry, only_roughness, &folder, "wall")?;
+		assert_eq!(made.path, path("Assets://T/wall.zenithtexture"));
+		assert!(import_orm(&project, &mut registry, only_roughness, &folder, "wall").is_err());
+		assert!(import_orm(&project, &mut registry, OrmSources::default(), &folder, "none").is_err());
+
+		let mut settings = texture_settings(&project, &made.path)?;
+		assert_eq!(settings.usage, TextureUsage::Data);
+		settings.wrap = Wrap::Mirror;
+		settings.source_format = "nonsense".into();
+		set_texture_settings(&project, &made.path, &settings)?;
+		let changed = texture_settings(&project, &made.path)?;
+		assert_eq!((changed.wrap, changed.source_format.as_str()), (Wrap::Mirror, "png"));
+		assert_eq!(read_id(&project, &made.path, AssetKind::Texture)?, made.id);
+		assert_eq!(load::image(&project, &registry, made.id)?.width, 2);
 		Ok(())
 	}
 

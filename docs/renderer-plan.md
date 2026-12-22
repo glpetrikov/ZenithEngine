@@ -1706,6 +1706,15 @@ virtual geometry.
   emissive (with an intensity). `ior` and `specular` say how much a surface that
   is no metal mirrors. The slot says if a picture is sRGB, not the texture: one
   imported as the wrong kind is read right too.
+- **Maps of numbers in one texture**: `ops::import_orm` packs separate pictures
+  (occlusion, roughness, metallic; each may be missing, then it is white) into
+  one. The importers do it on their own: a glTF whose occlusion is in another
+  picture than its roughness, an `.mtl` with `map_Pr` and `map_Pm`.
+- **How a picture is read** is a setting of the texture (`TextureImport`:
+  `usage`, `mipmaps`, `filter`, `wrap`, `flip_green` for a normal map made for
+  Direct3D). It is guessed from the last word of the file name (`wall_roughness`
+  is data, `rough_wall_color` is a color), taken from the sampler of a glTF, and
+  changed with `ops::set_texture_settings`, which keeps the id.
 - **What a material does not use costs nothing**: the shader is compiled with
   the parts it uses (WESL conditions, `cache::materials::features`), and the bind
   group is the same for all, with textures of one pixel in the empty slots.
