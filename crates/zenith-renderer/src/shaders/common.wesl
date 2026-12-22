@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/common 12
+// zenith-shader: Zenith/common 13
 // The structs the passes that draw meshes agree on with the shaders: the
 // camera, the lights and the scene (group 0) and the material (group 1). Their
 // Rust twins are `CameraUniform`, `LightsUniform`, `SceneUniform` and
@@ -31,6 +31,9 @@ struct Camera {
 	// The jitter of temporal anti-aliasing in clip space: xy of this frame, zw of
 	// the last. `view_proj` has it already; the others do not.
 	jitter: vec4<f32>,
+	// xyz: the place of the camera in the world, less whole steps of 1024 meters. A
+	// pattern that repeats in them lies still in the world.
+	origin: vec4<f32>,
 }
 
 struct DirectionalLight {
@@ -129,4 +132,21 @@ struct Material {
 	emissive: vec4<f32>,
 	// x: how strong the normal map is, y: how strong the occlusion.
 	maps: vec4<f32>,
+	// The uv of the mesh to that of the textures: two rows, xy the matrix, z the
+	// offset.
+	uv_u: vec4<f32>,
+	uv_v: vec4<f32>,
+	// The columns of that matrix, each of length 1: how it turns a normal map.
+	uv_turn: vec4<f32>,
+	// Textures laid on from three sides. x: how often they repeat in a meter, y: how
+	// narrow the border between two sides is.
+	planar: vec4<f32>,
+	// The second set of textures, of the detail or of the layer. xy: how often it
+	// repeats where the first does once, z: how strong its normal map is, w: how
+	// far from the camera a detail is gone (0: nowhere).
+	second_uv: vec4<f32>,
+	// The base color of the layer. Of the detail: w how strong its color is.
+	second_color: vec4<f32>,
+	// Of the layer. x: the roughness, y: the metallic, z: how hard the border is.
+	second_surface: vec4<f32>,
 }

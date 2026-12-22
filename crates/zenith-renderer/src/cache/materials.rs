@@ -24,9 +24,12 @@
 use wgpu::util::DeviceExt;
 
 use super::textures::GpuTexture;
-use crate::assets::{
-	AssetId,
-	json::{BlendMode, MaterialData},
+use crate::{
+	assets::{
+		AssetId,
+		json::{BlendMode, MaterialData, PlanarSpace, UvTransform, VertexColors},
+	},
+	prepare::ORIGIN_STEP,
 };
 
 /// The group of the material in the passes that draw meshes.
@@ -47,6 +50,41 @@ pub struct MaterialUniform {
 	pub emissive: [f32; 4],
 	/// The strength of the normal map and that of the occlusion.
 	pub maps: [f32; 4],
+	/// The uv of the mesh to that of the textures: two rows, the matrix and the
+	/// offset.
+	pub uv_rows: [[f32; 4]; 2],
+	/// The two columns of that matrix, each of length 1.
+	pub uv_turn: [f32; 4],
+	/// How often the textures repeat in a meter, and how narrow the border
+	/// between two sides is ([`Triplanar`](crate::assets::json::Triplanar)).
+	pub planar: [f32; 4],
+	/// Of the detail or the layer: how often it repeats, how strong its normal
+	/// map is, how far from the camera a detail is gone.
+	pub second_uv: [f32; 4],
+	/// The base color of the layer, or (`w`) how strong the color of the detail
+	/// is.
+	pub second_color: [f32; 4],
+	/// Of the layer: the roughness, the metallic, how hard the border is.
+	pub second_surface: [f32; 4],
+}
+
+/// The matrix of the uv, as two rows, and its columns, each of length 1.
+fn uv_matrix(uv: &UvTransform) -> ([[f32; 4]; 2], [f32; 4]) {
+	let (sin, cos) = uv.rotation.to_radians().sin_cos();
+	let [x, y] = uv.scale;
+	let rows = [
+		[cos * x, sin * y, uv.offset[0], 0.0],
+		[-sin * x, cos * y, uv.offset[1], 0.0],
+	];
+	let [x, y] = [x, y].map(|scale| if scale < 0.0 { -1.0 } else { 1.0 });
+	(rows, [cos * x, -sin * x, sin * y, cos * y])
+}
+
+/// `tiles` as a number that goes up in the steps a pattern of the world needs,
+/// to go on where the shaders count anew ([`ORIGIN_STEP`]).
+fn whole_tiles(tiles: f32) -> f32 {
+	let step = ORIGIN_STEP as f32;
+	(tiles * step).round().max(1.0) / step
 }
 
 impl MaterialUniform {
@@ -54,20 +92,68 @@ impl MaterialUniform {
 	pub const MASKED: u32 = 1;
 	/// The back of a face is lit as a side of its own.
 	pub const DOUBLE_SIDED: u32 = 2;
+	/// The textures are laid on by the place in space, not by the uv: the alpha
+	/// of the texture does not cut holes.
+	pub const PLANAR: u32 = 4;
 
 	pub fn of(data: &MaterialData) -> Self {
 		let masked = data.blend == BlendMode::Mask;
 		let [r, g, b] = data.emissive.map(|channel| channel * data.emissive_intensity);
 		// The Fresnel of a border to air.
 		let border = (data.ior.max(1.0) - 1.0) / (data.ior.max(1.0) + 1.0);
+		let mut flags = 0;
+		for (flag, on) in [
+			(Self::MASKED, masked),
+			(Self::DOUBLE_SIDED, data.double_sided),
+			(Self::PLANAR, data.triplanar.is_some()),
+		] {
+			flags |= if on { flag } else { 0 };
+		}
+		let (uv_rows, uv_turn) = uv_matrix(&data.uv);
+		let tiles = data.triplanar.map(|planes| whole_tiles(planes.tiles));
+		let (mut second_uv, mut second_color, mut second_surface) = ([1.0, 1.0, 1.0, 0.0], [1.0; 4], [0.0; 4]);
+		match (&data.layer, &data.detail) {
+			(Some(layer), _) => {
+				second_uv = [layer.scale[0], layer.scale[1], layer.normal_scale, 0.0];
+				second_color = layer.base_color;
+				second_surface = [layer.roughness, layer.metallic, layer.sharpness.max(1.0), 0.0];
+			}
+			(None, Some(detail)) => {
+				second_uv = [
+					detail.scale[0],
+					detail.scale[1],
+					detail.normal_scale,
+					detail.distance.max(0.0),
+				];
+				// Without a picture of its own it has bumps only.
+				second_color[3] = detail.base_color_texture.map_or(0.0, |_| detail.strength);
+			}
+			(None, None) => {}
+		}
+		if let Some(tiles) = tiles {
+			for scale in &mut second_uv[..2] {
+				*scale = whole_tiles(tiles * *scale) / tiles;
+			}
+		}
 		Self {
 			base_color: data.base_color,
 			roughness: data.roughness,
 			metallic: data.metallic,
 			alpha_cutoff: if masked { data.alpha_cutoff } else { 0.0 },
-			flags: if masked { Self::MASKED } else { 0 } | if data.double_sided { Self::DOUBLE_SIDED } else { 0 },
+			flags,
 			emissive: [r, g, b, (border * border * data.specular).clamp(0.0, 1.0)],
 			maps: [data.normal_scale, data.occlusion_strength.clamp(0.0, 1.0), 0.0, 0.0],
+			uv_rows,
+			uv_turn,
+			planar: [
+				tiles.unwrap_or(1.0),
+				data.triplanar.map_or(1.0, |planes| planes.sharpness.max(1.0)),
+				0.0,
+				0.0,
+			],
+			second_uv,
+			second_color,
+			second_surface,
 		}
 	}
 }
@@ -81,10 +167,22 @@ pub enum TextureSlot {
 	/// The occlusion in red, the roughness in green, the metallic in blue.
 	Orm,
 	Emissive,
+	/// The three of the layer, or of the detail (which has no third).
+	SecondColor,
+	SecondNormal,
+	SecondOrm,
 }
 
 impl TextureSlot {
-	pub const ALL: [Self; 4] = [Self::BaseColor, Self::Normal, Self::Orm, Self::Emissive];
+	pub const ALL: [Self; 7] = [
+		Self::BaseColor,
+		Self::Normal,
+		Self::Orm,
+		Self::Emissive,
+		Self::SecondColor,
+		Self::SecondNormal,
+		Self::SecondOrm,
+	];
 
 	/// The texture of `data` in this slot.
 	pub const fn of(self, data: &MaterialData) -> Option<AssetId> {
@@ -93,13 +191,27 @@ impl TextureSlot {
 			Self::Normal => data.normal_texture,
 			Self::Orm => data.orm_texture,
 			Self::Emissive => data.emissive_texture,
+			Self::SecondColor => match (&data.layer, &data.detail) {
+				(Some(layer), _) => layer.base_color_texture,
+				(None, Some(detail)) => detail.base_color_texture,
+				(None, None) => None,
+			},
+			Self::SecondNormal => match (&data.layer, &data.detail) {
+				(Some(layer), _) => layer.normal_texture,
+				(None, Some(detail)) => detail.normal_texture,
+				(None, None) => None,
+			},
+			Self::SecondOrm => match &data.layer {
+				Some(layer) => layer.orm_texture,
+				None => None,
+			},
 		}
 	}
 
 	/// Are the pixels of it sRGB colors? The slot says so, not the texture: one
 	/// that was imported as the other kind is read right too.
 	pub const fn is_srgb(self) -> bool {
-		matches!(self, Self::BaseColor | Self::Emissive)
+		matches!(self, Self::BaseColor | Self::Emissive | Self::SecondColor)
 	}
 
 	/// The name of it, for a message.
@@ -109,13 +221,46 @@ impl TextureSlot {
 			Self::Normal => "normal",
 			Self::Orm => "occlusion, roughness and metallic",
 			Self::Emissive => "emissive",
+			Self::SecondColor => "second base color",
+			Self::SecondNormal => "second normal",
+			Self::SecondOrm => "second occlusion, roughness and metallic",
 		}
 	}
 }
 
-/// The conditions a material can ask for.
+/// Materials with every part alone, with every two of them, and with all.
 #[cfg(test)]
-pub(crate) const FEATURES: [&str; 3] = ["normal_map", "orm_map", "emissive_map"];
+pub(crate) fn examples() -> Vec<MaterialData> {
+	use crate::assets::json::{Detail, Layer, PlanarSpace, Triplanar, VertexColors};
+	const TEXTURE: Option<AssetId> = Some(AssetId::from_bytes([1; 16]));
+	let parts: [fn(&mut MaterialData); 8] = [
+		|data| data.normal_texture = TEXTURE,
+		|data| data.orm_texture = TEXTURE,
+		|data| data.emissive_texture = TEXTURE,
+		|data| data.vertex_colors = VertexColors::Multiply,
+		|data| data.detail = Some(Detail::default()),
+		|data| data.layer = Some(Layer::default()),
+		|data| data.triplanar = Some(Triplanar::default()),
+		|data| {
+			data.triplanar = Some(Triplanar {
+				space: PlanarSpace::Object,
+				..Triplanar::default()
+			});
+		},
+	];
+	let mut out = vec![MaterialData::default(); parts.len() * parts.len() + 1];
+	for (at, data) in out.iter_mut().enumerate() {
+		if let Some(first) = parts.get(at / parts.len()) {
+			first(data);
+			parts[at % parts.len()](data);
+		} else {
+			for part in &parts {
+				part(data);
+			}
+		}
+	}
+	out
+}
 
 /// The shaders that are compiled with them.
 #[cfg(test)]
@@ -124,10 +269,23 @@ pub(crate) const MATERIAL_SHADERS: [&str; 1] = [crate::shaders::STANDARD];
 /// The conditions (`@if(...)`) the shader of `data` is compiled with: the parts
 /// it uses.
 pub fn features(data: &MaterialData) -> Vec<(&'static str, bool)> {
+	let layer = data.layer.is_some();
+	// The two have the same textures.
+	let detail = data.detail.is_some() && !layer;
+	let normal_map = data.normal_texture.is_some();
 	[
-		("normal_map", data.normal_texture.is_some()),
+		("normal_map", normal_map),
 		("orm_map", data.orm_texture.is_some()),
 		("emissive_map", data.emissive_texture.is_some()),
+		("vertex_color", data.vertex_colors == VertexColors::Multiply),
+		("detail", detail),
+		("layer", layer),
+		("bumps", normal_map || detail || layer),
+		("triplanar", data.triplanar.is_some()),
+		(
+			"object_planes",
+			data.triplanar.is_some_and(|planes| planes.space == PlanarSpace::Object),
+		),
 	]
 	.into_iter()
 	.filter(|&(_, used)| used)
@@ -268,6 +426,80 @@ mod tests {
 			..MaterialData::default()
 		});
 		assert_eq!(lamp.emissive, [4.0, 2.0, 0.0, 0.0]);
+	}
+
+	#[test]
+	fn the_uv_are_scaled_then_turned_then_moved() {
+		let uniform = MaterialUniform::of(&MaterialData {
+			uv: UvTransform {
+				scale: [2.0, 3.0],
+				offset: [0.5, 0.25],
+				rotation: 90.0,
+			},
+			..MaterialData::default()
+		});
+		let at = |u: f32, v: f32| {
+			uniform
+				.uv_rows
+				.map(|[x, y, offset, _]| x.mul_add(u, y.mul_add(v, offset)))
+		};
+		// Counter-clockwise, and v goes down: the right goes up.
+		for (found, wanted) in [
+			(at(0.0, 0.0), [0.5, 0.25]),
+			(at(1.0, 0.0), [0.5, -1.75]),
+			(at(0.0, 1.0), [3.5, 0.25]),
+		] {
+			let off = (found[0] - wanted[0]).abs() + (found[1] - wanted[1]).abs();
+			assert!(off < 1e-5, "{found:?}, not {wanted:?}");
+		}
+		let plain = MaterialUniform::of(&MaterialData::default());
+		assert_eq!(plain.uv_rows, [[1.0, 0.0, 0.0, 0.0], [-0.0, 1.0, 0.0, 0.0]]);
+		assert_eq!(plain.uv_turn, [1.0, -0.0, 0.0, 1.0]);
+	}
+
+	#[test]
+	fn a_pattern_of_the_world_goes_on_past_a_kilometer() {
+		use crate::assets::json::{Detail, Triplanar};
+		let uniform = MaterialUniform::of(&MaterialData {
+			triplanar: Some(Triplanar {
+				tiles: 0.3,
+				..Triplanar::default()
+			}),
+			detail: Some(Detail {
+				scale: [7.7, 5.0],
+				..Detail::default()
+			}),
+			..MaterialData::default()
+		});
+		let whole = |tiles: f32| {
+			let steps = tiles * 1024.0;
+			(steps - steps.round()).abs() < 1e-3
+		};
+		let tiles = uniform.planar[0];
+		assert!((tiles - 0.3).abs() < 1e-3 && whole(tiles), "{tiles}");
+		let detail = tiles * uniform.second_uv[0];
+		assert!((detail - 2.31).abs() < 5e-3 && whole(detail), "{detail}");
+	}
+
+	#[test]
+	fn a_layer_takes_the_place_of_a_detail() {
+		use crate::assets::json::{Detail, Layer};
+		let [first, second] = [1, 2].map(|byte| Some(AssetId::from_bytes([byte; 16])));
+		let mut data = MaterialData {
+			detail: Some(Detail {
+				base_color_texture: first,
+				..Detail::default()
+			}),
+			..MaterialData::default()
+		};
+		assert_eq!(features(&data), [("detail", true), ("bumps", true)]);
+		assert_eq!(TextureSlot::SecondColor.of(&data), first);
+		data.layer = Some(Layer {
+			base_color_texture: second,
+			..Layer::default()
+		});
+		assert_eq!(features(&data), [("layer", true), ("bumps", true)]);
+		assert_eq!(TextureSlot::SecondColor.of(&data), second);
 	}
 
 	#[test]

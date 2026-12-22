@@ -347,6 +347,12 @@ impl GpuCache {
 
 	fn make_material(&mut self, project: &Project, registry: &AssetRegistry, id: AssetId) -> ZResult<GpuMaterial> {
 		let data = load::material(project, registry, id)?;
+		if data.layer.is_some() && data.detail.is_some() {
+			zenith_log::warn!(
+				"{}: a material with a layer has no detail (they use the same textures)",
+				label(registry, id)
+			);
+		}
 		for texture in TextureSlot::ALL.into_iter().filter_map(|slot| slot.of(&data)) {
 			self.users.entry(texture).or_default().insert(id);
 			Self::mark(&mut self.textures, texture, self.now);

@@ -44,7 +44,14 @@ pub struct CameraUniform {
 	/// is no jitter. `view_proj` already has it; `prev_view_proj` and
 	/// `inv_view_proj` do not.
 	pub jitter: [f32; 4],
+	/// The place of the camera in the world, less whole kilometers of 1024
+	/// meters ([`ORIGIN_STEP`]): for patterns that lie still in the world.
+	pub origin: [f32; 4],
 }
+
+/// The place of the camera is counted in the shaders from a corner of
+/// a grid of this many meters.
+pub const ORIGIN_STEP: f64 = 1024.0;
 
 impl CameraUniform {
 	/// The uniform with the picture moved by `jitter` (clip space, x and y)
@@ -107,7 +114,9 @@ pub fn camera_uniform(view: &ExtractedView, size: (u32, u32), prev_view_proj: Op
 	let view_matrix = Mat4::from_quat(view.rotation.inverse());
 	let proj = view.projection.reversed_matrix(size);
 	let view_proj = proj * view_matrix;
+	let origin = view.position.to_array().map(|at| at.rem_euclid(ORIGIN_STEP) as f32);
 	CameraUniform {
+		origin: [origin[0], origin[1], origin[2], 0.0],
 		view: view_matrix.to_cols_array_2d(),
 		proj: proj.to_cols_array_2d(),
 		view_proj: view_proj.to_cols_array_2d(),

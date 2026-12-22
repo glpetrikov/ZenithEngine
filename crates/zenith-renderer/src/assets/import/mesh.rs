@@ -57,6 +57,8 @@ pub struct Vertex {
 	/// direction: `cross(normal, tangent) * w` goes up the picture (as glTF has
 	/// it).
 	pub tangent: [f32; 4],
+	/// Linear RGBA, white where the source has none.
+	pub color: [u8; 4],
 }
 
 /// What a source says about the vertices of a mesh, a list for each thing.
@@ -68,6 +70,7 @@ pub(crate) struct Attributes {
 	/// As many as there are positions, like the lists below.
 	pub normals: Option<Vec<Vec3>>,
 	pub tangents: Option<Vec<Vec4>>,
+	pub colors: Option<Vec<[u8; 4]>>,
 }
 
 fn face_normal([a, b, c]: [Vec3; 3]) -> Vec3 {
@@ -82,6 +85,7 @@ impl Attributes {
 		let mut made: HashMap<(u32, [u32; 3]), u32> = HashMap::new();
 		let mut flat = Self::default();
 		let mut normals = Vec::new();
+		let mut colors = Vec::new();
 		for triangle in indices.as_chunks_mut::<3>().0 {
 			let corners = triangle.map(|i| self.positions.get(i as usize).copied().unwrap_or_default());
 			// Plus zero: -0 and 0 are the same direction.
@@ -93,11 +97,13 @@ impl Attributes {
 					flat.positions.push(self.positions.get(at).copied().unwrap_or_default());
 					flat.uvs.push(self.uvs.get(at).copied().unwrap_or_default());
 					normals.push(normal);
+					colors.extend(self.colors.as_ref().and_then(|colors| colors.get(at)));
 					u32::try_from(normals.len() - 1).unwrap_or(u32::MAX)
 				});
 			}
 		}
 		flat.normals = Some(normals);
+		flat.colors = self.colors.is_some().then_some(colors);
 		flat
 	}
 }
@@ -167,6 +173,7 @@ pub(crate) fn build_vertices(attributes: &Attributes, indices: &[u32]) -> Vec<Ve
 		uvs,
 		normals,
 		tangents: given,
+		colors,
 	} = attributes;
 	let count = positions.len();
 	let uv = |i: usize| uvs.get(i).copied().unwrap_or(Vec2::ZERO);
@@ -231,6 +238,10 @@ pub(crate) fn build_vertices(attributes: &Attributes, indices: &[u32]) -> Vec<Ve
 				uv: uv(i).to_array(),
 				normal: normal.to_array(),
 				tangent: tangent.to_array(),
+				color: colors
+					.as_ref()
+					.and_then(|colors| colors.get(i).copied())
+					.unwrap_or([255; 4]),
 			}
 		})
 		.collect()

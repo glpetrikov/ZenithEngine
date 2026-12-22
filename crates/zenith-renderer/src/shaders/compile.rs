@@ -95,14 +95,16 @@ mod tests {
 		}
 	}
 
-	/// The conditions of the materials: each alone, and all of them together.
+	/// The conditions of the materials: each part alone, every two of them, and
+	/// all together.
 	#[test]
 	fn every_part_of_a_material_compiles() {
+		use crate::cache::materials::{MATERIAL_SHADERS, examples, features};
 		let sources = ShaderSources::engine();
-		let all = crate::cache::materials::FEATURES.map(|name| (name.to_string(), true));
-		let sets = all.iter().map(|one| vec![one.clone()]).chain([all.to_vec()]);
+		let sets: std::collections::BTreeSet<Vec<_>> = examples().iter().map(features).collect();
 		for set in sets {
-			for shader in crate::cache::materials::MATERIAL_SHADERS {
+			let set: Vec<_> = set.into_iter().map(|(name, on)| (name.to_string(), on)).collect();
+			for shader in MATERIAL_SHADERS {
 				compile(shader, &sources, &set).unwrap_or_else(|e| panic!("{set:?}: {e}"));
 			}
 		}

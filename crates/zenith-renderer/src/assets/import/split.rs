@@ -72,7 +72,7 @@ fn between(a: [f32; 3], b: [f32; 3], t: f32) -> Vec3 {
 
 /// The point where the edge from `a` to `b` goes through a plane across `axis`.
 /// The same for the two directions of the edge, to the last bit.
-#[allow(clippy::cast_possible_truncation)] // a share of an edge
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a share of an edge, a color
 fn crossing(a: &Corner, b: &Corner, axis: usize, plane: f64) -> Corner {
 	let (a, b) = if a.position.to_array() <= b.position.to_array() {
 		(a, b)
@@ -95,6 +95,10 @@ fn crossing(a: &Corner, b: &Corner, axis: usize, plane: f64) -> Corner {
 			normal: between(from.normal, to.normal, t).normalize_or_zero().to_array(),
 			// The two ends are of one triangle: its texture is mirrored or not.
 			tangent: along.extend(from_along.w).to_array(),
+			color: std::array::from_fn(|c| {
+				let [a, b] = [from, to].map(|vertex| f32::from(vertex.color[c]));
+				(b - a).mul_add(t, a).round() as u8
+			}),
 		},
 	}
 }

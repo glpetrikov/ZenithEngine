@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/depth_prepass 4
+// zenith-shader: Zenith/depth_prepass 5
 // The depth pre-pass and the thin G-buffer: the depth of the opaque meshes,
 // and on the side the normal, the velocity and the number of the entity of
 // each pixel. The passes that shade the meshes then run once for each pixel.
@@ -13,12 +13,10 @@
 // two channels, the roughness in the third. The velocity is how far the pixel
 // moved on the screen since the last frame, in 0..1 units of the picture.
 
-import package::Zenith::common::{Camera, Material, world_position, clip_position};
+import package::Zenith::common::{Camera, world_position, clip_position};
+import package::Zenith::surface::{material, placed_uv, is_cut};
 
 @group(0) @binding(0) var<uniform> camera: Camera;
-@group(1) @binding(0) var<uniform> material: Material;
-@group(1) @binding(1) var base_texture: texture_2d<f32>;
-@group(1) @binding(2) var base_sampler: sampler;
 
 struct Vertex {
 	@location(0) position: vec3<f32>,
@@ -58,7 +56,7 @@ fn vs_main(vertex: Vertex, instance: Instance) -> VertexOutput {
 	let world = world_position(model, vertex.position);
 	var out: VertexOutput;
 	out.clip = clip_position(camera.view_proj, world);
-	out.uv = vertex.uv;
+	out.uv = placed_uv(vertex.uv);
 	out.normal = (camera.view * vec4<f32>(normalize(normal_matrix * vertex.normal), 0.0)).xyz;
 	out.now = out.clip;
 	// The same steps as for this frame: what stands still gets the same number,
@@ -68,16 +66,9 @@ fn vs_main(vertex: Vertex, instance: Instance) -> VertexOutput {
 	return out;
 }
 
-const MASKED: u32 = 1u;
-
-// The same test as `standard.wesl` makes, at the same level of the texture, so
-// the two passes keep the same pixels.
 fn alpha_test(uv: vec2<f32>) {
-	if ((material.flags & MASKED) != 0u) {
-		let alpha = material.base_color.a * textureSampleLevel(base_texture, base_sampler, uv, 0.0).a;
-		if (alpha < material.alpha_cutoff) {
-			discard;
-		}
+	if (is_cut(uv)) {
+		discard;
 	}
 }
 

@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/standard 14
+// zenith-shader: Zenith/standard 15
 // The standard material, as drawn by `zenith.opaque` and `zenith.transparent`.
 //
 // Group 0: what the pass was given (camera, lights, scene, environment,
@@ -15,7 +15,7 @@ import package::Zenith::common::{
 	Camera, Lights, GpuLight, Scene, ShadowTile, GRID_X, GRID_Y, GRID_Z, world_position, clip_position,
 };
 import package::Zenith::brdf::{PI, Facets, facets, reflected, environment_brdf, widened, main_direction, mirror_occlusion};
-import package::Zenith::surface::{material, DOUBLE_SIDED, Place, Surface, surface_at, is_cut};
+import package::Zenith::surface::{material, DOUBLE_SIDED, Place, Surface, placed_uv, surface_at, is_cut};
 import package::Zenith::shadows::{pixel_noise, sun_tile_light, point_side, light_tile_light};
 
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -38,7 +38,8 @@ struct Vertex {
 	@location(0) position: vec3<f32>,
 	@location(1) uv: vec2<f32>,
 	@location(2) normal: vec3<f32>,
-	@if(normal_map) @location(3) tangent: vec4<f32>,
+	@if(bumps && !triplanar) @location(3) tangent: vec4<f32>,
+	@if(vertex_color || layer) @location(4) color: vec4<f32>,
 }
 
 struct Instance {
@@ -56,8 +57,14 @@ struct VertexOutput {
 	@location(0) uv: vec2<f32>,
 	@location(1) normal: vec3<f32>,
 	@location(2) world: vec3<f32>,
-	@if(normal_map) @location(3) tangent: vec3<f32>,
-	@if(normal_map) @location(4) bitangent: vec3<f32>,
+	@if(bumps && !triplanar) @location(3) tangent: vec3<f32>,
+	@if(bumps && !triplanar) @location(4) bitangent: vec3<f32>,
+	@if(vertex_color || layer) @location(5) color: vec4<f32>,
+	// The place in the space of the thing in meters, and the axes of that space.
+	@if(object_planes) @location(6) planar: vec3<f32>,
+	@if(object_planes) @location(7) @interpolate(flat) axis_x: vec3<f32>,
+	@if(object_planes) @location(8) @interpolate(flat) axis_y: vec3<f32>,
+	@if(object_planes) @location(9) @interpolate(flat) axis_z: vec3<f32>,
 }
 
 @vertex
@@ -67,10 +74,20 @@ fn vs_main(vertex: Vertex, instance: Instance) -> VertexOutput {
 	let world = world_position(model, vertex.position);
 	var out: VertexOutput;
 	out.clip = clip_position(camera.view_proj, world);
-	out.uv = vertex.uv;
+	out.uv = placed_uv(vertex.uv);
 	out.normal = normalize(normal_matrix * vertex.normal);
 	out.world = world.xyz;
-	@if(normal_map) {
+	@if(vertex_color || layer) {
+		out.color = vertex.color;
+	}
+	@if(object_planes) {
+		let size = vec3<f32>(length(model[0].xyz), length(model[1].xyz), length(model[2].xyz));
+		out.planar = vertex.position * size;
+		out.axis_x = model[0].xyz / max(size.x, 1e-9);
+		out.axis_y = model[1].xyz / max(size.y, 1e-9);
+		out.axis_z = model[2].xyz / max(size.z, 1e-9);
+	}
+	@if(bumps && !triplanar) {
 		let place = mat3x3<f32>(model[0].xyz, model[1].xyz, model[2].xyz);
 		out.tangent = normalize(place * vertex.tangent.xyz);
 		out.bitangent = normalize(place * (cross(vertex.normal, vertex.tangent.xyz) * vertex.tangent.w));
@@ -247,7 +264,7 @@ fn ambient(s: Facets, face: vec3<f32>, roughness: f32, occlusion: f32) -> vec3<f
 	let given_back = (s.f0 * share.x + s.f90 * share.y) * s.again;
 	let direction = main_direction(s.normal, s.view, roughness);
 	var reflection = sky_reflection(direction, roughness);
-	@if(normal_map) {
+	@if(bumps) {
 		// A bump may lean so far that it would mirror what is under the surface.
 		let horizon = clamp(1.0 + dot(direction, face), 0.0, 1.0);
 		reflection *= horizon * horizon;
@@ -263,9 +280,25 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
 	var place: Place;
 	place.uv = in.uv;
 	place.normal = normalize(in.normal);
-	@if(normal_map) {
+	place.distance = length(in.world);
+	@if(bumps && !triplanar) {
 		place.tangent = in.tangent;
 		place.bitangent = in.bitangent;
+	}
+	@if(vertex_color || layer) {
+		place.color = in.color;
+	}
+	@if(triplanar && !object_planes) {
+		place.planar = in.world + camera.origin.xyz;
+		place.planar_dx = dpdx(in.world);
+		place.planar_dy = dpdy(in.world);
+		place.axes = mat3x3<f32>(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0);
+	}
+	@if(object_planes) {
+		place.planar = in.planar;
+		place.planar_dx = dpdx(in.planar);
+		place.planar_dy = dpdy(in.planar);
+		place.axes = mat3x3<f32>(in.axis_x, in.axis_y, in.axis_z);
 	}
 	var surface = surface_at(place);
 	var face = place.normal;

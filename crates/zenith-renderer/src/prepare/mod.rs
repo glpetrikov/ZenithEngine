@@ -16,4 +16,4 @@ pub use assets::{ProjectRes, ReloadShaders};
 pub use draw_lists::{DrawLists, InstanceData, MeshBatch, MeshList, ViewDrawLists};
 pub use lights::{GpuLight, LightsUniform};
 pub use sprite_lists::{SpriteBatch, SpriteInstance, SpriteList, SpriteLists};
-pub use views::{CameraUniform, PreparedView, PreparedViews};
+pub use views::{CameraUniform, ORIGIN_STEP, PreparedView, PreparedViews};

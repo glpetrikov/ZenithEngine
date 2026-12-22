@@ -1718,6 +1718,29 @@ virtual geometry.
 - **What a material does not use costs nothing**: the shader is compiled with
   the parts it uses (WESL conditions, `cache::materials::features`), and the bind
   group is the same for all, with textures of one pixel in the empty slots.
+- **How the textures lie** (`uv`): scale, rotation in degrees, offset, in the
+  order of `KHR_texture_transform`, which the glTF import reads (a material has
+  one for all its textures; if a glTF has several, the first counts and there is
+  a warning). It is applied in the vertex shader by one function
+  (`placed_uv`), so the holes of a masked material are the same in the pre-pass,
+  the shadow and the picture.
+- **`triplanar`**: the textures laid on from three sides by the place in space
+  (`space`: `world` goes on from one thing to the next, `object` moves with the
+  thing), `tiles` a meter, `sharpness` of the borders. A side seen at a steep
+  angle is not read. The world is counted in steps of 1024 m from the camera, so
+  it is as sharp 1000 km away, and `tiles` goes in steps of 1/1024 for that. The
+  alpha of the texture cuts no holes here, only `base_color` does.
+- **`detail`**: a color (middle gray changes nothing) and a normal map that repeat
+  `scale` times as often and are gone at `distance` meters. Bumps are read as
+  slopes and added, so none hides the other.
+- **`layer`**: a second surface (color, normal, ORM) where the red of the colors
+  of the vertices says so, with a `sharpness`. It has the texture slots of the
+  detail: a material with both has the layer, with a warning. This keeps a
+  material at 7 textures of the 16 a shader may read.
+- **`vertex_colors`**: `multiply` tints the base color with them (the imports of
+  glTF and `.obj` set it if the mesh has some), `unused` leaves them to the layer.
+- The roughness in the G-buffer of the pre-pass is the number of the material,
+  not its map: the pre-pass reads no textures but for holes.
 - **The tangents are those of the mesh** (from the glTF, or worked out from the
   uv), a `vec4` with the side of the third direction in `w`.
 - **Flat stays flat**: a glTF without normals gets those of its faces, as the

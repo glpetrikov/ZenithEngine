@@ -63,7 +63,16 @@ pub(crate) fn submeshes(source: &[u8], settings: &ModelImport) -> ZResult<Vec<Su
 				.iter()
 				.map(|n| Vec3::from_array(*n))
 				.collect();
+			#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 0 to 255
+			let colors: Vec<[u8; 4]> = mesh
+				.vertex_color
+				.as_chunks::<3>()
+				.0
+				.iter()
+				.map(|&[r, g, b]| [r, g, b, 1.0].map(|channel| (channel.clamp(0.0, 1.0) * 255.0).round() as u8))
+				.collect();
 			let attributes = Attributes {
+				colors: (colors.len() == positions.len()).then_some(colors),
 				normals: (normals.len() == positions.len()).then_some(normals),
 				positions,
 				uvs,

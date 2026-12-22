@@ -1,9 +1,11 @@
-// zenith-shader: Zenith/shadow 4
+// zenith-shader: Zenith/shadow 5
 // The shadow pass: the depth of the meshes seen from the light. A solid mesh
 // has no fragment stage (`vs_main`); one with holes cut by the alpha of its
 // texture is drawn with `vs_masked` and `fs_masked`, which leave them out.
 
-import package::Zenith::common::{Material, world_position, clip_position};
+import package::Zenith::common::{world_position, clip_position};
+// Group 1, of the masked entries only.
+import package::Zenith::surface::{placed_uv, is_cut};
 
 struct Light {
 	view_proj: mat4x4<f32>,
@@ -13,10 +15,6 @@ struct Light {
 
 @group(0) @binding(0) var<uniform> light: Light;
 
-// Of the masked entries only.
-@group(1) @binding(0) var<uniform> material: Material;
-@group(1) @binding(1) var base_texture: texture_2d<f32>;
-@group(1) @binding(2) var base_sampler: sampler;
 
 struct Vertex {
 	@location(0) position: vec3<f32>,
@@ -52,15 +50,13 @@ struct Masked {
 
 @vertex
 fn vs_masked(vertex: Vertex, instance: Instance) -> Masked {
-	return Masked(light_position(vertex.position, instance), vertex.uv);
+	return Masked(light_position(vertex.position, instance), placed_uv(vertex.uv));
 }
 
-// The same test as `depth_prepass.wesl` makes, at the same level of the
-// texture: the shadow has the holes that are seen.
+// The shadow has the holes that are seen.
 @fragment
 fn fs_masked(in: Masked) {
-	let alpha = material.base_color.a * textureSampleLevel(base_texture, base_sampler, in.uv, 0.0).a;
-	if (alpha < material.alpha_cutoff) {
+	if (is_cut(in.uv)) {
 		discard;
 	}
 }

@@ -233,7 +233,9 @@ fn add_mesh(
 				})
 				.collect()
 		});
+		let colors: Option<Vec<[u8; 4]>> = reader.read_colors(0).map(|colors| colors.into_rgba_u8().collect());
 		let mut attributes = Attributes {
+			colors: colors.filter(|colors| colors.len() == positions.len()),
 			normals: normals.filter(|normals| normals.len() == positions.len()),
 			tangents: tangents.filter(|tangents| tangents.len() == positions.len()),
 			positions,

@@ -18,7 +18,7 @@ use super::{
 		mesh::{self, ModelImport},
 		obj, split,
 	},
-	json::{self, BlendMode, MaterialData},
+	json::{self, BlendMode, MaterialData, UvTransform, VertexColors},
 	refuse_lfs_pointer,
 	registry::read_id,
 };
@@ -388,6 +388,9 @@ fn import_obj(
 		let (rough_map, metal_map) = (line("map_Pr").and(orm_texture), line("map_Pm").and(orm_texture));
 		let emissive = material.emissive.unwrap_or_default();
 		let dark = emissive.iter().all(|value| *value <= 0.0);
+		let painted = models
+			.iter()
+			.any(|model| model.mesh.material_id == Some(at) && !model.mesh.vertex_color.is_empty());
 		let imported = writes.material(registry, folder, name, &fallback, |data| {
 			let [r, g, b] = material.diffuse.unwrap_or([1.0; 3]);
 			MaterialData {
@@ -406,6 +409,11 @@ fn import_obj(
 					emissive
 				},
 				emissive_texture,
+				vertex_colors: if painted {
+					VertexColors::Multiply
+				} else {
+					VertexColors::Unused
+				},
 				..data
 			}
 		})?;
@@ -480,6 +488,12 @@ fn import_gltf(
 			TextureUsage::Color,
 			&mut made,
 		)?;
+		let painted = model.document.meshes().any(|mesh| {
+			mesh.primitives().any(|primitive| {
+				primitive.material().index() == material.index()
+					&& primitive.get(&::gltf::Semantic::Colors(0)).is_some()
+			})
+		});
 		let fallback = format!("{stem}-{}", material.index().unwrap_or_default());
 		let imported = writes.material(
 			registry,
@@ -500,6 +514,12 @@ fn import_gltf(
 				emissive_texture,
 				ior: material.ior().unwrap_or(1.5),
 				specular: material.specular().map_or(1.0, |specular| specular.specular_factor()),
+				uv: gltf_uv(stem, &material),
+				vertex_colors: if painted {
+					VertexColors::Multiply
+				} else {
+					VertexColors::Unused
+				},
 				blend: match material.alpha_mode() {
 					::gltf::material::AlphaMode::Opaque => BlendMode::Opaque,
 					::gltf::material::AlphaMode::Mask => BlendMode::Mask,
@@ -539,6 +559,56 @@ fn mtl_file(value: &str) -> &str {
 	} else {
 		value
 	}
+}
+
+/// How the textures of a glTF material lie on the mesh. A glTF can say it for
+/// each of them, a material of the engine once: that of the first texture that
+/// says something counts.
+fn gltf_uv(stem: &str, material: &::gltf::Material<'_>) -> UvTransform {
+	// The library reads it for every texture but the normal map.
+	let key = "KHR_texture_transform";
+	let of_value = |value: &serde_json::Value| {
+		let pair = |key: &str, default: f32| {
+			let list = value.get(key);
+			[0, 1].map(|at| {
+				list.and_then(|list| list.get(at)?.as_f64())
+					.map_or(default, |n| n as f32)
+			})
+		};
+		UvTransform {
+			scale: pair("scale", 1.0),
+			offset: pair("offset", 0.0),
+			rotation: (value.get("rotation").and_then(serde_json::Value::as_f64).unwrap_or(0.0) as f32).to_degrees(),
+		}
+	};
+
+	let of_info = |info: ::gltf::texture::Info<'_>| {
+		info.texture_transform().map_or_default(|given| UvTransform {
+			scale: given.scale(),
+			offset: given.offset(),
+			rotation: given.rotation().to_degrees(),
+		})
+	};
+	let pbr = material.pbr_metallic_roughness();
+	let all = [
+		pbr.base_color_texture().map(of_info),
+		material
+			.normal_texture()
+			.map(|info| info.extension_value(key).map_or_default(of_value)),
+		pbr.metallic_roughness_texture().map(of_info),
+		material.emissive_texture().map(of_info),
+	];
+	let mut all = all.into_iter().flatten();
+	let Some(first) = all.next() else {
+		return UvTransform::default();
+	};
+	if all.any(|other| other != first) {
+		zenith_log::warn!(
+			"{stem}: the textures of the material {} are laid on in different ways; all get that of the first",
+			material.name().unwrap_or_default()
+		);
+	}
+	first
 }
 
 /// How a picture of a glTF is read: as its sampler says.
@@ -1569,6 +1639,48 @@ mod tests {
 		assert_eq!(data.emissive, [1.0, 0.5, 0.0]);
 		assert!(data.emissive_texture.is_some());
 		assert_eq!([data.emissive_intensity, data.ior, data.specular], [5.0, 1.33, 0.25]);
+		Ok(())
+	}
+
+	#[test]
+	fn a_gltf_says_how_its_textures_lie() -> ZResult<()> {
+		let (_, _, data) = import_surface(
+			r#"{ "pbrMetallicRoughness": { "baseColorTexture": { "index": 0, "extensions": {
+			"KHR_texture_transform": { "scale": [2, 3], "offset": [0.5, 0], "rotation": 1.5707963 } } } } }"#,
+		)?;
+		let (_, _, bumps) = import_surface(
+			r#"{ "normalTexture": { "index": 0, "extensions": {
+			"KHR_texture_transform": { "scale": [4, 4] } } } }"#,
+		)?;
+		assert_eq!((bumps.uv.scale, bumps.uv.offset), ([4.0; 2], [0.0; 2]));
+		assert_eq!((data.uv.scale, data.uv.offset), ([2.0, 3.0], [0.5, 0.0]));
+		assert!((data.uv.rotation - 90.0).abs() < 1e-4, "{:?}", data.uv);
+		assert_eq!(data.vertex_colors, VertexColors::Unused, "the mesh has none");
+		Ok(())
+	}
+
+	#[test]
+	fn the_colors_of_the_vertices_come_in() -> ZResult<()> {
+		let (_dir, project, sources) = setup()?;
+		let obj = "mtllib square.mtl\nv 0 0 0 1 0 0\nv 1 0 0 0 0.5 0\nv 1 1 0 0 0 1\nusemtl red\nf 1 2 3\n";
+		std::fs::write(sources.join("painted.obj"), obj)?;
+		let mut registry = AssetRegistry::scan(&project)?;
+		let made = import_model(
+			&project,
+			&mut registry,
+			&sources.join("painted.obj"),
+			&path("Assets://S"),
+		)?;
+		let id = |kind| {
+			made.iter()
+				.find(|m| m.kind == kind)
+				.map_or(AssetId::from_bytes([0; 16]), |m| m.id)
+		};
+		let data = load::material(&project, &registry, id(AssetKind::Material))?;
+		assert_eq!(data.vertex_colors, VertexColors::Multiply);
+		let mesh = load::mesh(&project, &registry, id(AssetKind::Model))?;
+		let colors: Vec<_> = mesh.submeshes[0].vertices.iter().map(|vertex| vertex.color).collect();
+		assert_eq!(colors, [[255, 0, 0, 255], [0, 128, 0, 255], [0, 0, 255, 255]]);
 		Ok(())
 	}
 

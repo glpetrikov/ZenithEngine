@@ -88,7 +88,7 @@ impl Fallbacks {
 			"Zenith Standard Material",
 			&MaterialData::default(),
 			TextureSlot::ALL.map(|slot| match slot {
-				TextureSlot::Normal => &flat_normal,
+				TextureSlot::Normal | TextureSlot::SecondNormal => &flat_normal,
 				_ => &white,
 			}),
 		);
@@ -127,8 +127,8 @@ impl Fallbacks {
 	/// false), or one that cannot be used.
 	pub const fn texture(&self, slot: TextureSlot, lost: bool) -> &GpuTexture {
 		match slot {
-			TextureSlot::BaseColor if lost => &self.checker,
-			TextureSlot::Normal => &self.flat_normal,
+			TextureSlot::BaseColor | TextureSlot::SecondColor if lost => &self.checker,
+			TextureSlot::Normal | TextureSlot::SecondNormal => &self.flat_normal,
 			_ => &self.white,
 		}
 	}
@@ -185,6 +185,7 @@ pub fn cube() -> MeshData {
 		uvs,
 		normals: Some(normals),
 		tangents: None,
+		colors: None,
 	};
 	MeshData {
 		submeshes: vec![SubMesh {

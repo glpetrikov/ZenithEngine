@@ -71,7 +71,143 @@ pub enum BlendMode {
 	Blend,
 }
 
+/// How the uv of a mesh becomes a place in the textures: first the scale, then
+/// the rotation, then the offset (as `KHR_texture_transform` of glTF has it).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UvTransform {
+	/// How often the textures repeat.
+	pub scale: [f32; 2],
+	pub offset: [f32; 2],
+	/// In degrees; the picture turns clockwise.
+	pub rotation: f32,
+}
+
+impl Default for UvTransform {
+	fn default() -> Self {
+		Self {
+			scale: [1.0; 2],
+			offset: [0.0; 2],
+			rotation: 0.0,
+		}
+	}
+}
+
+/// What the colors of the vertices do.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VertexColors {
+	/// Nothing (but for a [`Layer`], which reads their red).
+	#[default]
+	Unused,
+	/// They are multiplied with the base color.
+	Multiply,
+}
+
+/// What the planes of a [`Triplanar`] are fixed to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanarSpace {
+	/// To the world: the pattern goes on from one thing to the next. For what
+	/// stands still.
+	#[default]
+	World,
+	/// To the thing: the pattern moves with it.
+	Object,
+}
+
+/// The textures laid on from three sides, by the place in space, in place of
+/// the uv of the mesh: for rocks and terrain.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Triplanar {
+	pub space: PlanarSpace,
+	/// How often the textures repeat in a meter. In steps of 1/1024.
+	pub tiles: f32,
+	/// How narrow the border between two sides is.
+	pub sharpness: f32,
+}
+
+impl Default for Triplanar {
+	fn default() -> Self {
+		Self {
+			space: PlanarSpace::World,
+			tiles: 1.0,
+			sharpness: 4.0,
+		}
+	}
+}
+
+/// Small detail that is seen from near: textures that repeat more often than
+/// those of the material, on top of them.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Detail {
+	/// Middle gray (the 0.5 of a picture) changes nothing, darker is darker,
+	/// brighter is brighter.
+	pub base_color_texture: Option<AssetId>,
+	pub normal_texture: Option<AssetId>,
+	/// How often it repeats where the textures of the material do once.
+	pub scale: [f32; 2],
+	/// How strong the color is.
+	pub strength: f32,
+	pub normal_scale: f32,
+	/// It is gone this many meters from the camera; it fades over the second
+	/// half of the way. 0: it is everywhere.
+	pub distance: f32,
+}
+
+impl Default for Detail {
+	fn default() -> Self {
+		Self {
+			base_color_texture: None,
+			normal_texture: None,
+			scale: [8.0; 2],
+			strength: 1.0,
+			normal_scale: 1.0,
+			distance: 10.0,
+		}
+	}
+}
+
+/// A second surface over the first, where the red of the colors of the
+/// vertices says so: moss on a stone, sand on a floor.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Layer {
+	pub base_color: [f32; 4],
+	pub base_color_texture: Option<AssetId>,
+	pub normal_texture: Option<AssetId>,
+	pub normal_scale: f32,
+	pub orm_texture: Option<AssetId>,
+	pub roughness: f32,
+	pub metallic: f32,
+	/// How often its textures repeat where those of the material do once.
+	pub scale: [f32; 2],
+	/// How hard the border is. 1: as it was painted.
+	pub sharpness: f32,
+}
+
+impl Default for Layer {
+	fn default() -> Self {
+		Self {
+			base_color: [1.0; 4],
+			base_color_texture: None,
+			normal_texture: None,
+			normal_scale: 1.0,
+			orm_texture: None,
+			roughness: 0.5,
+			metallic: 0.0,
+			scale: [1.0; 2],
+			sharpness: 1.0,
+		}
+	}
+}
+
 /// A material: how a surface looks.
+///
+/// What is an `Option` of a struct is a part of the shader that only the
+/// materials that have it pay for.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MaterialData {
@@ -106,6 +242,13 @@ pub struct MaterialData {
 	pub ior: f32,
 	/// Multiplied with what the surface mirrors, if it is no metal.
 	pub specular: f32,
+	/// How the textures lie on the mesh. Not used with `triplanar`.
+	pub uv: UvTransform,
+	pub triplanar: Option<Triplanar>,
+	pub detail: Option<Detail>,
+	/// It has the textures of `detail`: a material with both has no detail.
+	pub layer: Option<Layer>,
+	pub vertex_colors: VertexColors,
 	pub blend: BlendMode,
 	pub alpha_cutoff: f32,
 	pub double_sided: bool,
@@ -118,8 +261,9 @@ impl Default for MaterialData {
 }
 
 impl MaterialData {
-	/// 2: the maps of the surface (ORM, emissive) and what goes with them.
-	pub const VERSION: u32 = 2;
+	/// 2: the maps of the surface (ORM, emissive) and what goes with them. 3:
+	/// how the textures lie on the mesh, and the parts that are optional.
+	pub const VERSION: u32 = 3;
 
 	/// A plain white material.
 	pub fn new(uuid: AssetId) -> Self {
@@ -141,6 +285,11 @@ impl MaterialData {
 			emissive_texture: None,
 			ior: 1.5,
 			specular: 1.0,
+			uv: UvTransform::default(),
+			triplanar: None,
+			detail: None,
+			layer: None,
+			vertex_colors: VertexColors::Unused,
 			blend: BlendMode::Opaque,
 			alpha_cutoff: 0.5,
 			double_sided: false,
@@ -205,6 +354,25 @@ mod tests {
 		let material = MaterialData::parse(&text)?;
 		assert!((material.metallic - 1.0).abs() < f32::EPSILON);
 		assert_eq!(material.shader, "standard");
+		Ok(())
+	}
+
+	#[test]
+	fn a_part_of_a_material_needs_only_what_is_not_the_default() -> ZResult<()> {
+		let text = format!(
+			"{{ \"uuid\": \"{}\", \"type\": \"material\", \"version\": 3, \"detail\": {{ \"distance\": 5 }}, \
+			 \"triplanar\": {{ \"space\": \"object\" }}, \"uv\": {{ \"scale\": [2, 3] }} }}",
+			id(5)
+		);
+		let material = MaterialData::parse(&text)?;
+		assert_eq!(
+			material.detail.map(|detail| (detail.distance, detail.scale)),
+			Some((5.0, [8.0; 2]))
+		);
+		assert_eq!(material.triplanar.map(|planes| planes.space), Some(PlanarSpace::Object));
+		assert_eq!(material.uv.scale, [2.0, 3.0]);
+		assert_eq!(material.layer, None);
+		assert_eq!(MaterialData::parse(&material.to_text()?)?, material);
 		Ok(())
 	}
 
