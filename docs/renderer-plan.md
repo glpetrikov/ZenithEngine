@@ -527,6 +527,7 @@ together.
 | `zenith.ao` | `hdr`, `depth`, `normal` (read) | `color` (HDR), `ao` (`R8Unorm`) | `radius`, `falloff`, `intensity`, `power`, `slices`, `steps` |
 | `zenith.fog` | `hdr`, `depth` (read) | `color` (HDR) | `color`, `density`, `height_falloff`, `base_height`, `start_distance`, `max_opacity`, `sky_fog`, `sky_distance` |
 | `zenith.color_grade` | `hdr` (read) | `color` (HDR) | `exposure`, `temperature`, `tint`, `contrast`, `saturation`, `gain`, `lift`, `gamma`, `lut`, `lut_size`, `lut_strength` |
+| `zenith.light_shadows` | `camera`, `lights`, `meshes` | `light_shadows` (creates, `Depth`, `FromParam("size")`, with a `LightShadowInfo` note) | `size`, `spot_size`, `point_size`, `filter`, `samples`, `softness`, `near`, `bias`, `normal_bias` |
 | `zenith.motion_blur` | `hdr`, `velocity`, `depth` (read) | `color` (HDR) | `shutter`, `max_blur`, `samples` |
 | `zenith.bokeh` | `hdr`, `depth` (read) | `color` (HDR) | `focus_distance`, `focal_length`, `f_stop`, `sensor_width`, `max_radius`, `samples`, `blades`, `rotation`, `highlights` |
 | `zenith.auto_exposure` | `hdr` (read) | `exposure` (data) | `compensation`, `min_ev`, `max_ev`, `speed_up`, `speed_down`, `low`, `high` |
@@ -1224,8 +1225,8 @@ State: **done**, **planned** (with the stage) or **later**.
 | --- | --- | --- |
 | Directional, one map | orthographic, PCF | done (one cascade) |
 | Cascaded shadow maps | 1 to 4 cascades, each around the sphere of its slice of the view, a blend between cascades, a texel-snapped matrix against shimmering (in `f64`); SDSM fitting as an option | done, stage 18 (`prepare/cascades.rs`); SDSM later |
-| Spot light | one perspective map | planned, stage 18 (the light itself is done: `SpotLight`) |
-| Point light | six faces, in an atlas (no cube arrays on the web) | planned, stage 18 |
+| Spot light | one perspective map | done, stage 18 (`zenith.light_shadows`) |
+| Point light | six faces, in an atlas (no cube arrays on the web) | done, stage 18 (`zenith.light_shadows`) |
 | Soft edge | PCF with a rotated Poisson disk, and PCSS (the radius follows the distance to the blocker); the filter is a setting of the shadow node: `hard` (hardware PCF), `soft` (a disc of PCF looks turned by a noise), `contact_hardening` (PCSS) | done for the sun, stage 18 |
 | Contact shadows | a short screen-space ray march toward the light, over small details | planned, stage 18 |
 | Shadow bias | constant, slope-scaled and normal offset together, and receiver plane bias for the wide kernels; settings of the shadow node | done, stage 18 |

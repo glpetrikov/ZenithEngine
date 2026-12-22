@@ -24,10 +24,16 @@ fn disc_point(i: f32, count: f32, angle: f32) -> vec2<f32> {
 	return vec2<f32>(cos(a), sin(a)) * r;
 }
 
-// A place of a square (0..1) as a place of the map, kept inside of the square.
-fn tile_place(map: texture_depth_2d, rect: vec4<f32>, uv: vec2<f32>) -> vec2<f32> {
+// A place of a square (0..1) kept so far inside that a look there does not
+// touch the square beside it.
+fn inside(map: texture_depth_2d, rect: vec4<f32>, uv: vec2<f32>) -> vec2<f32> {
 	let edge = 0.75 / (vec2<f32>(textureDimensions(map)) * rect.zw);
-	return rect.xy + clamp(uv, edge, vec2<f32>(1.0) - edge) * rect.zw;
+	return clamp(uv, edge, vec2<f32>(1.0) - edge);
+}
+
+// A place of a square (0..1) as a place of the map.
+fn tile_place(map: texture_depth_2d, rect: vec4<f32>, uv: vec2<f32>) -> vec2<f32> {
+	return rect.xy + inside(map, rect, uv) * rect.zw;
 }
 
 // The share of the light that gets to `uv` (a place of the square) past what is
@@ -46,8 +52,8 @@ fn filtered(
 ) -> f32 {
 	var lit = 0.0;
 	for (var i = 0.0; i < count; i += 1.0) {
-		let offset = disc_point(i, count, angle) * radius;
-		lit += textureSampleCompareLevel(map, compare, tile_place(map, rect, uv + offset), depth + dot(slope, offset));
+		let at = inside(map, rect, uv + disc_point(i, count, angle) * radius);
+		lit += textureSampleCompareLevel(map, compare, rect.xy + at * rect.zw, depth + dot(slope, at - uv));
 	}
 	return lit / count;
 }
@@ -68,9 +74,9 @@ fn blocker_gap(
 	var sum = 0.0;
 	var found = 0.0;
 	for (var i = 0.0; i < count; i += 1.0) {
-		let offset = disc_point(i, count, angle) * radius;
-		let stored = textureLoad(map, vec2<i32>(tile_place(map, rect, uv + offset) * size), 0);
-		let gap = stored - (depth + dot(slope, offset));
+		let at = inside(map, rect, uv + disc_point(i, count, angle) * radius);
+		let stored = textureLoad(map, vec2<i32>((rect.xy + at * rect.zw) * size), 0);
+		let gap = stored - (depth + dot(slope, at - uv));
 		if (gap > 0.0) {
 			sum += gap;
 			found += 1.0;
@@ -125,4 +131,63 @@ fn sun_tile_light(
 	// Not less than a texel, or its steps are seen.
 	radius = max(radius, texel);
 	return filtered(map, compare, tile.rect, uv, ndc.z, slope, radius / side, edge.y, angle);
+}
+
+// The side of a point light (its square after the first) that sees `offset`,
+// the way from the light: +X, -X, +Y, -Y, +Z, -Z.
+fn point_side(offset: vec3<f32>) -> u32 {
+	let a = abs(offset);
+	if (a.x >= a.y && a.x >= a.z) {
+		return select(0u, 1u, offset.x < 0.0);
+	}
+	if (a.y >= a.z) {
+		return select(2u, 3u, offset.y < 0.0);
+	}
+	return select(4u, 5u, offset.z < 0.0);
+}
+
+// The light of a point or a spot light on a point, by one of its squares: 1 in
+// the light, 0 in the shadow. `edge` is `light_shadows` of `Scene`, `to_light`
+// the way to the light with its length.
+fn light_tile_light(
+	atlas: texture_depth_2d,
+	compare: sampler_comparison,
+	tile: ShadowTile,
+	edge: vec4<f32>,
+	world: vec3<f32>,
+	normal: vec3<f32>,
+	to_light: vec3<f32>,
+	noise: f32,
+) -> f32 {
+	let distance = max(length(to_light), 1e-4);
+	let facing = clamp(dot(normal, to_light) / distance, 0.0, 1.0);
+	let depth = (tile.view_proj * vec4<f32>(world, 1.0)).w;
+	// A texel gets larger with the distance.
+	let texel = tile.params.y * depth;
+	let away = tile.params.z * (3.0 - 2.0 * facing) + edge.w * texel * sqrt(1.0 - facing * facing);
+	let clip = tile.view_proj * vec4<f32>(world + normal * away, 1.0);
+	if (clip.w <= tile.params.x) {
+		return 1.0;
+	}
+	let ndc = clip.xyz / clip.w;
+	let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+	if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) {
+		return 1.0;
+	}
+	if (edge.y == FILTER_HARD) {
+		return textureSampleCompareLevel(atlas, compare, tile_place(atlas, tile.rect, uv), ndc.z);
+	}
+	// The depth is `near / w`, and over a plane that changes evenly along the
+	// square: the same as for the sun, with the axes of the square at a distance
+	// of 1.
+	let m = tile.view_proj;
+	let row_x = vec3<f32>(m[0].x, m[1].x, m[2].x);
+	let row_y = vec3<f32>(m[0].y, m[1].y, m[2].y);
+	let across = row_x / dot(row_x, row_x);
+	let up = row_y / dot(row_y, row_y);
+	let slope = vec2<f32>(-dot(normal, across), dot(normal, up)) * 2.0 * tile.params.x / (max(facing, 0.1) * distance);
+	// From world units to a share of the square, not less than a texel.
+	let side = 2.0 * length(across) * clip.w;
+	let radius = clamp(max(tile.params.w, texel) / side, 0.0, 0.1);
+	return filtered(atlas, compare, tile.rect, uv, ndc.z, slope, radius, edge.z, noise * 6.2831853);
 }

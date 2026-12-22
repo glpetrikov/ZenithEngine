@@ -13,7 +13,9 @@ use zenith_error::{ZResult, ZenithError};
 
 use super::{
 	inputs::{CameraData, EnvironmentData, IndirectDraws, LightsData, MeshesData},
+	light_shadows::LightShadowInfo,
 	shadow::ShadowInfo,
+	shadow_tiles::ShadowTile,
 };
 use crate::{
 	assets::{AssetId, json::BlendMode},
@@ -26,7 +28,7 @@ use crate::{
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 /// The layout of group 0 of the passes that draw meshes.
-pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 9] {
+pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 11] {
 	let uniform = |binding, size: usize| wgpu::BindGroupLayoutEntry {
 		binding,
 		visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -85,6 +87,17 @@ pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 9] {
 		},
 		storage(7, size_of::<GpuLight>() as u64),
 		storage(8, 4),
+		wgpu::BindGroupLayoutEntry {
+			binding: 9,
+			visibility: wgpu::ShaderStages::FRAGMENT,
+			ty: wgpu::BindingType::Texture {
+				sample_type: wgpu::TextureSampleType::Depth,
+				view_dimension: wgpu::TextureViewDimension::D2,
+				multisampled: false,
+			},
+			count: None,
+		},
+		storage(10, size_of::<ShadowTile>() as u64),
 	]
 }
 
@@ -102,6 +115,9 @@ pub struct SceneUniform {
 	pub cluster: [f32; 4],
 	/// The size of the texture drawn into.
 	pub render: [f32; 4],
+	/// The shadows of the point and spot lights: how many lights the squares
+	/// are for (0: none), the filter, the samples, the bias in texels.
+	pub light_shadows: [f32; 4],
 }
 
 /// The stand-ins for what a graph does not give.
@@ -112,6 +128,7 @@ struct Defaults {
 	/// A storage buffer with no light, and a grid with no list.
 	no_point_lights: wgpu::Buffer,
 	no_grid: wgpu::Buffer,
+	no_tiles: wgpu::Buffer,
 }
 
 /// What a view keeps between frames: its own scene buffer.
@@ -191,7 +208,7 @@ impl SceneBindings {
 		let storage = |label| {
 			ctx.device.create_buffer(&wgpu::BufferDescriptor {
 				label: Some(label),
-				size: size_of::<GpuLight>() as u64,
+				size: size_of::<GpuLight>().max(size_of::<ShadowTile>()) as u64,
 				usage: wgpu::BufferUsages::STORAGE,
 				mapped_at_creation: false,
 			})
@@ -202,6 +219,7 @@ impl SceneBindings {
 			lights,
 			no_point_lights: storage("Zenith No Point Lights"),
 			no_grid: storage("Zenith No Light Grid"),
+			no_tiles: storage("Zenith No Light Shadows"),
 		});
 	}
 
@@ -259,6 +277,16 @@ impl SceneBindings {
 				view.clone()
 			}
 			_ => defaults.shadow.clone(),
+		};
+		let (atlas_view, tiles) = match (
+			ctx.texture("light_shadows").cloned(),
+			ctx.note::<LightShadowInfo>("light_shadows").cloned(),
+		) {
+			(Some(view), Some(info)) => {
+				scene.light_shadows = info.params;
+				(view, info.tiles)
+			}
+			_ => (defaults.shadow.clone(), defaults.no_tiles.clone()),
 		};
 		let device = ctx.device;
 		let scene_buffer = ctx
@@ -331,6 +359,14 @@ impl SceneBindings {
 				wgpu::BindGroupEntry {
 					binding: 8,
 					resource: grid.as_entire_binding(),
+				},
+				wgpu::BindGroupEntry {
+					binding: 9,
+					resource: wgpu::BindingResource::TextureView(&atlas_view),
+				},
+				wgpu::BindGroupEntry {
+					binding: 10,
+					resource: tiles.as_entire_binding(),
 				},
 			],
 		));

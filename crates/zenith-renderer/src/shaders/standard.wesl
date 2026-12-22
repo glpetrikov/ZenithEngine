@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/standard 8
+// zenith-shader: Zenith/standard 9
 // The standard material, as drawn by `zenith.opaque` and `zenith.transparent`.
 //
 // Group 0: what the pass was given (camera, lights, scene, environment,
@@ -12,9 +12,9 @@
 // roughness) is the reflection.
 
 import package::Zenith::common::{
-	Camera, Lights, GpuLight, Scene, Material, GRID_X, GRID_Y, GRID_Z, world_position, clip_position,
+	Camera, Lights, GpuLight, Scene, ShadowTile, Material, GRID_X, GRID_Y, GRID_Z, world_position, clip_position,
 };
-import package::Zenith::shadows::{pixel_noise, sun_tile_light};
+import package::Zenith::shadows::{pixel_noise, sun_tile_light, point_side, light_tile_light};
 
 @group(0) @binding(0) var<uniform> camera: Camera;
 @group(0) @binding(1) var<uniform> lights: Lights;
@@ -25,6 +25,8 @@ import package::Zenith::shadows::{pixel_noise, sun_tile_light};
 @group(0) @binding(6) var shadow_sampler: sampler_comparison;
 @group(0) @binding(7) var<storage, read> point_lights: array<GpuLight>;
 @group(0) @binding(8) var<storage, read> light_grid: array<u32>;
+@group(0) @binding(9) var light_shadow_atlas: texture_depth_2d;
+@group(0) @binding(10) var<storage, read> light_shadow_tiles: array<ShadowTile>;
 
 @group(1) @binding(0) var<uniform> material: Material;
 @group(1) @binding(1) var base_texture: texture_2d<f32>;
@@ -95,11 +97,35 @@ fn perturbed_normal(normal: vec3<f32>, world: vec3<f32>, uv: vec2<f32>) -> vec3<
 	return normalize(frame * tangent_space);
 }
 
+// How much of the light of a point or a spot light gets past the things
+// between.
+fn point_light_shadow(light: GpuLight, world: vec3<f32>, normal: vec3<f32>, noise: f32) -> f32 {
+	if (light.params.y < 0.5 || light.params.y > scene.light_shadows.x) {
+		return 1.0;
+	}
+	let to_light = light.position.xyz - world;
+	var place = (u32(light.params.y) - 1u) * 6u;
+	if (light.color.w < 0.5) {
+		place += point_side(-to_light);
+	}
+	let tile = light_shadow_tiles[place];
+	if (tile.rect.z <= 0.0) {
+		// There was no room for it in the atlas.
+		return 1.0;
+	}
+	return light_tile_light(
+		light_shadow_atlas, shadow_sampler, tile, scene.light_shadows, world, normal, to_light, noise,
+	);
+}
+
 // The light of a point or a spot light on the surface: the diffuse and the
-// specular part, times the color and the way the light fades.
+// specular part, times the color and the way the light fades. `face` is the
+// normal without the normal map.
 fn point_light_color(
 	light: GpuLight,
 	world: vec3<f32>,
+	face: vec3<f32>,
+	noise: f32,
 	normal: vec3<f32>,
 	view_dir: vec3<f32>,
 	diffuse_color: vec3<f32>,
@@ -120,6 +146,10 @@ fn point_light_color(
 		attenuation *= cone * cone;
 	}
 	let n_dot_l = max(dot(normal, to_light), 0.0);
+	if (n_dot_l * attenuation <= 0.0) {
+		return vec3<f32>(0.0);
+	}
+	attenuation *= point_light_shadow(light, world, face, noise);
 	let half_vector = normalize(to_light + view_dir);
 	let specular = specular_color * normalization * pow(max(dot(normal, half_vector), 0.0), shininess);
 	return (diffuse_color / PI + specular) * light.color.rgb * n_dot_l * attenuation;
@@ -196,6 +226,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
 	var color = vec3<f32>(0.0);
 	let noise = pixel_noise(in.clip.xy);
+	let face = normalize(in.normal);
 
 	for (var i = 0u; i < lights.counts.x; i++) {
 		let light = lights.directional[i];
@@ -203,7 +234,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 		let n_dot_l = max(dot(normal, to_light), 0.0);
 		var visibility = 1.0;
 		if (light.color.w > 0.5) {
-			visibility = sun_light(in.world, normalize(in.normal), to_light, noise);
+			visibility = sun_light(in.world, face, to_light, noise);
 		}
 		let half_vector = normalize(to_light + view_dir);
 		let specular = specular_color * normalization * pow(max(dot(normal, half_vector), 0.0), shininess);
@@ -221,14 +252,14 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 				let index = word * 32u + countTrailingZeros(bits);
 				bits &= bits - 1u;
 				color += point_light_color(
-					point_lights[index], in.world, normal, view_dir, diffuse_color, specular_color, shininess, normalization,
+					point_lights[index], in.world, face, noise, normal, view_dir, diffuse_color, specular_color, shininess, normalization,
 				);
 			}
 		}
 	} else {
 		for (var i = 0u; i < lights.counts.y; i++) {
 			color += point_light_color(
-				point_lights[i], in.world, normal, view_dir, diffuse_color, specular_color, shininess, normalization,
+				point_lights[i], in.world, face, noise, normal, view_dir, diffuse_color, specular_color, shininess, normalization,
 			);
 		}
 	}

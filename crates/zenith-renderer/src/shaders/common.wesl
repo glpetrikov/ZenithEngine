@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/common 6
+// zenith-shader: Zenith/common 7
 // The structs the passes that draw meshes agree on with the shaders: the
 // camera, the lights and the scene (group 0) and the material (group 1). Their
 // Rust twins are `CameraUniform`, `LightsUniform`, `SceneUniform` and
@@ -48,7 +48,8 @@ struct GpuLight {
 	color: vec4<f32>,
 	// The way a spot light shines; w is the cosine of its outer angle.
 	direction: vec4<f32>,
-	// x: the cosine of the inner angle of a spot light.
+	// x: the cosine of the inner angle of a spot light, y: the number of a light
+	// that asks for a shadow (its squares are at `(y - 1) * 6`), or 0.
 	params: vec4<f32>,
 }
 
@@ -73,6 +74,9 @@ struct ShadowTile {
 	rect: vec4<f32>,
 	// A cascade of the sun: x the depth of the view where it ends, y the size
 	// of a texel, z half the side, w the length of the depth, in world units.
+	// A point or a spot light: x the near plane, y the size of a texel at a
+	// distance of 1, z how far a surface is moved along its normal, w the radius
+	// of a soft edge, in world units.
 	params: vec4<f32>,
 }
 
@@ -99,6 +103,10 @@ struct Scene {
 	cluster: vec4<f32>,
 	// x, y: the size of the texture drawn into, in pixels.
 	render: vec4<f32>,
+	// The shadows of the point and spot lights. x: how many lights the squares
+	// are for (0: none), y: the filter (0 hard, 1 soft), z: the samples, w: how
+	// far a surface is moved along its normal, in texels.
+	light_shadows: vec4<f32>,
 }
 
 struct Material {

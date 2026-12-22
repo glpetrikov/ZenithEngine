@@ -6,12 +6,17 @@
 mod common;
 
 use common::{SIZE, Scene, edit_graph, set_param, write_sheet};
-use glam::{DVec3, EulerRot, Quat};
+use glam::{DVec3, EulerRot, Quat, Vec3};
 use zenith_components::Transform;
-use zenith_renderer::{components::DirectionalLight, graph::NodeId};
+use zenith_renderer::{
+	components::{DirectionalLight, PointLight, SpotLight},
+	graph::NodeId,
+};
 
 /// The node of the shadow map of the sun in the built-in graph.
 const SHADOW: NodeId = NodeId(8);
+/// The one of the shadows of the point and spot lights.
+const LIGHT_SHADOWS: NodeId = NodeId(20);
 
 fn brightness(pixel: [u8; 4]) -> i32 {
 	i32::from(pixel[0]) + i32::from(pixel[1]) + i32::from(pixel[2])
@@ -205,6 +210,186 @@ fn there_are_shadows_far_away_up_to_the_distance() {
 	};
 	assert!(darkened(&mut scene, 100.0) > 40);
 	assert_eq!(darkened(&mut scene, 30.0), 0, "it is farther than the shadows go");
+}
+
+/// Spawns a point or a spot light (one that shines along `direction`).
+fn spawn_lamp(scene: &mut Scene, position: DVec3, spot: Option<Vec3>) {
+	let world = scene.world.world_mut();
+	let mut transform = Transform {
+		position,
+		..Transform::default()
+	};
+	if let Some(direction) = spot {
+		transform.orientation = Quat::from_rotation_arc(Vec3::NEG_Z, direction.normalize());
+		world.spawn((
+			SpotLight {
+				intensity: 60.0,
+				inner_angle: 0.7,
+				outer_angle: 0.8,
+				..SpotLight::default()
+			},
+			transform,
+		));
+	} else {
+		world.spawn((
+			PointLight {
+				intensity: 60.0,
+				..PointLight::default()
+			},
+			transform,
+		));
+	}
+}
+
+fn set_lamp_shadows(scene: &mut Scene, on: bool) {
+	let world = scene.world.world_mut();
+	for mut light in world.query::<&mut PointLight>().iter_mut(world) {
+		light.shadows = on;
+	}
+	for mut light in world.query::<&mut SpotLight>().iter_mut(world) {
+		light.shadows = on;
+	}
+}
+
+/// How much darker the shadows of the lamps make each pixel.
+fn lamp_shade(scene: &mut Scene) -> Vec<i32> {
+	set_lamp_shadows(scene, false);
+	scene.render_frames(4);
+	let lit = scene.image();
+	set_lamp_shadows(scene, true);
+	scene.render_frames(4);
+	lit.iter()
+		.zip(&scene.image())
+		.map(|(a, b)| brightness(*a) - brightness(*b))
+		.collect()
+}
+
+/// Maps for a point light and two spot lights in the small atlas of the tests.
+fn small_maps(scene: &mut Scene) {
+	edit_graph(scene, |desc| {
+		set_param(desc, LIGHT_SHADOWS, "spot_size", 256);
+		set_param(desc, LIGHT_SHADOWS, "point_size", 256);
+	});
+}
+
+/// The middle of the picture, and a pixel well away from it.
+const MIDDLE: usize = ((SIZE / 2) * SIZE + SIZE / 2) as usize;
+const ASIDE: usize = ((SIZE / 2) * SIZE + 4) as usize;
+
+#[test]
+fn a_box_between_a_lamp_and_a_wall_shades_the_wall_on_every_side_of_the_lamp() {
+	// The camera is at the lamp and a bit to the side, looking at the wall past
+	// a box, for each way a map of a point light looks.
+	for direction in [Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y, Vec3::Z, Vec3::NEG_Z] {
+		for spot in [None, Some(direction)] {
+			let Some(mut scene) = Scene::new() else {
+				return;
+			};
+			let way = direction.as_dvec3();
+			small_maps(&mut scene);
+			let flat = |thin: f64, wide: f64| way.abs() * (thin - wide) + DVec3::splat(wide);
+			scene.spawn_box(way * 5.0, flat(0.2, 12.0));
+			scene.spawn_box(way * 2.0, flat(0.1, 0.6));
+			spawn_lamp(&mut scene, DVec3::ZERO, spot);
+			// Between the box and the wall, so the box itself is not seen.
+			{
+				let mut extra = scene
+					.world
+					.world_mut()
+					.resource_mut::<zenith_renderer::extract::ExtraViews>();
+				extra.0[0].position = way * 2.5;
+				extra.0[0].rotation = Quat::from_rotation_arc(Vec3::NEG_Z, direction);
+			}
+			let shade = lamp_shade(&mut scene);
+			assert!(
+				shade[MIDDLE] > 30,
+				"{direction}, {spot:?}: the wall behind the box, {}",
+				shade[MIDDLE]
+			);
+			assert!(
+				shade[ASIDE].abs() <= 3,
+				"{direction}, {spot:?}: the wall beside it, {}",
+				shade[ASIDE]
+			);
+		}
+	}
+}
+
+#[test]
+fn a_lamp_does_not_make_a_surface_shade_itself() {
+	for spot in [None, Some(Vec3::new(0.3, -1.0, -0.4))] {
+		let Some(mut scene) = Scene::new() else {
+			return;
+		};
+		small_maps(&mut scene);
+		// A corner: the floor and a wall, both lit at a slant.
+		scene.spawn_box(DVec3::new(0.0, -0.5, 0.0), DVec3::new(30.0, 1.0, 30.0));
+		scene.spawn_box(DVec3::new(0.0, 0.0, -4.0), DVec3::new(30.0, 20.0, 1.0));
+		scene.look(DVec3::new(0.0, 3.0, 4.0), 0.0, -0.4);
+		spawn_lamp(&mut scene, DVec3::new(-1.0, 2.0, 0.0), spot);
+		for (filter, softness) in [("hard", 0.0), ("soft", 0.02), ("soft", 0.2)] {
+			edit_graph(&mut scene, |desc| {
+				set_param(desc, LIGHT_SHADOWS, "filter", filter);
+				set_param(desc, LIGHT_SHADOWS, "softness", softness);
+			});
+			let mut shade = lamp_shade(&mut scene);
+			if softness > 0.1 {
+				// A wide blur at the foot of the wall reaches the wall from the
+				// floor and the floor from the wall: a soft dark line there is
+				// right.
+				let foot = 27 * SIZE as usize..33 * SIZE as usize;
+				shade[foot].fill(0);
+			}
+			let (at, worst) = shade
+				.iter()
+				.enumerate()
+				.max_by_key(|(_, darker)| **darker)
+				.expect("pixels");
+			assert!(
+				*worst <= 8,
+				"{spot:?}, {filter} {softness}: darker by {worst} of 765 at {}, {}; {} such pixels",
+				at % SIZE as usize,
+				at / SIZE as usize,
+				shade.iter().filter(|darker| **darker > 8).count()
+			);
+		}
+	}
+}
+
+#[test]
+fn a_light_that_does_not_fit_in_the_atlas_shines_without_a_shadow() {
+	let Some(mut scene) = Scene::new() else {
+		return;
+	};
+	scene.spawn_box(DVec3::new(0.0, 0.0, -5.0), DVec3::new(12.0, 12.0, 0.2));
+	scene.spawn_box(DVec3::new(0.0, 0.0, -2.0), DVec3::new(0.6, 0.6, 0.1));
+	spawn_lamp(&mut scene, DVec3::ZERO, None);
+	scene.look(DVec3::new(0.0, 0.0, -2.5), 0.0, 0.0);
+	// The atlas of the tests is 1024 wide: four such maps, and it needs six.
+	edit_graph(&mut scene, |desc| set_param(desc, LIGHT_SHADOWS, "point_size", 512));
+	assert!(lamp_shade(&mut scene).iter().all(|darker| *darker == 0));
+	small_maps(&mut scene);
+	assert!(lamp_shade(&mut scene)[MIDDLE] > 30, "with smaller maps it fits");
+}
+
+#[test]
+#[ignore = "writes pictures of the shadows of lamps to target/tmp"]
+fn write_lamp_shadow_pictures() {
+	let mut pictures = Vec::new();
+	for spot in [None, Some(Vec3::new(0.2, -0.7, -1.0))] {
+		let Some(mut scene) = yard() else {
+			return;
+		};
+		edit_graph(&mut scene, |desc| {
+			set_param(desc, LIGHT_SHADOWS, "size", 4096);
+			set_param(desc, LIGHT_SHADOWS, "softness", 0.05);
+		});
+		spawn_lamp(&mut scene, DVec3::new(-0.8, 2.6, 0.5), spot);
+		set_lamp_shadows(&mut scene, true);
+		scene.render_frames(5);
+		pictures.push(scene.image());
+	}
+	write_sheet("lamp_shadows", (512, 384), &pictures);
 }
 
 /// A floor with some boxes and a thin pole, seen from the side.

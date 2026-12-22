@@ -60,6 +60,7 @@ fn spawn_lights(scene: &mut Scene, count: usize) {
 				color: [random(&mut state) as f32, random(&mut state) as f32, 1.0],
 				intensity: 6.0,
 				range: 2.5,
+				..PointLight::default()
 			},
 			Transform {
 				position,

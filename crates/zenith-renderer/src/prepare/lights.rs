@@ -37,7 +37,8 @@ pub struct GpuLight {
 	pub color: [f32; 4],
 	/// The way a spot light shines (xyz); w is the cosine of its outer angle.
 	pub direction: [f32; 4],
-	/// x is the cosine of the inner angle of a spot light.
+	/// x is the cosine of the inner angle of a spot light, y the place of a
+	/// light with shadows among those (from 1, the nearest first), or 0.
 	pub params: [f32; 4],
 }
 
@@ -92,6 +93,7 @@ impl LightsUniform {
 				GpuLight {
 					position: [position.x, position.y, position.z, light.range],
 					color: [color.x, color.y, color.z, 0.0],
+					params: [0.0, f32::from(u8::from(light.shadows)), 0.0, 0.0],
 					..GpuLight::zeroed()
 				},
 			));
@@ -106,7 +108,7 @@ impl LightsUniform {
 					position: [position.x, position.y, position.z, light.range],
 					color: [color.x, color.y, color.z, 1.0],
 					direction: [direction.x, direction.y, direction.z, light.outer_angle.cos()],
-					params: [light.inner_angle.cos(), 0.0, 0.0, 0.0],
+					params: [light.inner_angle.cos(), f32::from(u8::from(light.shadows)), 0.0, 0.0],
 				},
 			));
 		}
@@ -114,7 +116,8 @@ impl LightsUniform {
 			all.sort_by(|a, b| a.0.total_cmp(&b.0));
 			all.truncate(capacity);
 		}
-		let gpu: Vec<GpuLight> = all.into_iter().map(|(_, light)| light).collect();
+		let mut gpu: Vec<GpuLight> = all.into_iter().map(|(_, light)| light).collect();
+		number_shadowed(&mut gpu);
 		uniform.counts[1] = gpu.len() as u32;
 		(uniform, gpu)
 	}
@@ -127,6 +130,26 @@ impl LightsUniform {
 			.find(|light| light.color[3] > 0.5)
 			.map(|light| Vec3::new(light.direction[0], light.direction[1], light.direction[2]))
 	}
+}
+
+/// Numbers the lights that ask for a shadow, the nearest to the camera first:
+/// the shadow atlas serves them in that order while it has room.
+#[allow(clippy::cast_precision_loss)] // there are fewer than 2^24 lights
+fn number_shadowed(lights: &mut [GpuLight]) {
+	// How far the camera is from the light, or from where it ends.
+	let distance = |light: &GpuLight| Vec3::from_slice(&light.position[..3]).length() - light.position[3];
+	let mut shadowed: Vec<&mut GpuLight> = lights.iter_mut().filter(|light| light.params[1] > 0.5).collect();
+	shadowed.sort_by(|a, b| distance(a).total_cmp(&distance(b)));
+	for (i, light) in shadowed.into_iter().enumerate() {
+		light.params[1] = (i + 1) as f32;
+	}
+}
+
+/// The lights that ask for a shadow, in the order of their numbers.
+pub fn shadowed(lights: &[GpuLight]) -> Vec<GpuLight> {
+	let mut shadowed: Vec<GpuLight> = lights.iter().filter(|light| light.params[1] > 0.5).copied().collect();
+	shadowed.sort_by(|a, b| a.params[1].total_cmp(&b.params[1]));
+	shadowed
 }
 
 #[cfg(test)]
@@ -153,7 +176,27 @@ mod tests {
 			color: [1.0; 3],
 			intensity: 1.0,
 			range: 10.0,
+			shadows: false,
 		}
+	}
+
+	#[test]
+	fn the_lights_with_shadows_are_numbered_from_the_nearest() {
+		let lights = ExtractedLights {
+			point: [30.0, 5.0, 20.0, 1.0]
+				.into_iter()
+				.map(|x| ExtractedPointLight {
+					shadows: x > 2.0,
+					..lamp(x)
+				})
+				.collect(),
+			..ExtractedLights::default()
+		};
+		let (_, gpu) = LightsUniform::build(&lights, DVec3::ZERO, [0.0; 3], 16);
+		let numbers: Vec<f32> = gpu.iter().map(|light| light.params[1]).collect();
+		assert_eq!(numbers, [3.0, 1.0, 2.0, 0.0]);
+		let order: Vec<f32> = shadowed(&gpu).iter().map(|light| light.position[0]).collect();
+		assert_eq!(order, [5.0, 20.0, 30.0]);
 	}
 
 	#[test]
@@ -196,6 +239,7 @@ mod tests {
 				range: 8.0,
 				inner_angle: 0.0,
 				outer_angle: std::f32::consts::FRAC_PI_3,
+				shadows: false,
 			}],
 			..ExtractedLights::default()
 		};

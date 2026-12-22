@@ -173,6 +173,9 @@ pub struct LightsData {
 	/// as `count`; the buffer has room for more.
 	pub lights: wgpu::Buffer,
 	pub count: u32,
+	/// The ones that ask for a shadow, the nearest first (`params.y` is the
+	/// number in this list, from 1).
+	pub shadowed: Arc<Vec<GpuLight>>,
 }
 
 /// What a view keeps between frames: its own buffer of lights.
@@ -283,6 +286,7 @@ impl RenderPass for InputLights {
 				uniform,
 				lights: lights_buffer,
 				count,
+				shadowed: Arc::new(crate::prepare::lights::shadowed(&gpu_lights)),
 			},
 		);
 		PassAction::Run

@@ -740,6 +740,7 @@ fn far_light_scene() -> Option<Scene> {
 			color: [1.0; 3],
 			intensity: 4000.0,
 			range: 20.0,
+			..PointLight::default()
 		},
 		Transform {
 			position: DVec3::new(0.0, 0.0, -7.0),

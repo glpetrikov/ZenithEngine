@@ -144,7 +144,7 @@ impl Scene {
 		// the size of a game would fill the memory of the GPU.
 		edit_graph(&mut scene, |desc| {
 			for node in &mut desc.nodes {
-				if node.pass == "zenith.shadow" {
+				if node.pass == "zenith.shadow" || node.pass == "zenith.light_shadows" {
 					node.params.insert("size".into(), 1024.into());
 				}
 			}

@@ -117,6 +117,7 @@ pub struct ExtractedPointLight {
 	pub color: [f32; 3],
 	pub intensity: f32,
 	pub range: f32,
+	pub shadows: bool,
 }
 
 /// A spot light of the frame.
@@ -131,6 +132,7 @@ pub struct ExtractedSpotLight {
 	pub range: f32,
 	pub inner_angle: f32,
 	pub outer_angle: f32,
+	pub shadows: bool,
 }
 
 /// The cameras of the frame, in the order they draw: by `order`, then by the
@@ -263,6 +265,7 @@ pub fn extract_lights(
 				color: light.color,
 				intensity: light.intensity,
 				range: light.range,
+				shadows: light.shadows,
 			});
 		}
 	}
@@ -277,6 +280,7 @@ pub fn extract_lights(
 				range: light.range,
 				inner_angle: light.inner_angle.min(light.outer_angle),
 				outer_angle: light.outer_angle.clamp(0.001, 1.55),
+				shadows: light.shadows,
 			});
 		}
 	}

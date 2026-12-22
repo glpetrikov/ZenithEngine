@@ -27,6 +27,7 @@ impl RenderPass for Transparent {
 		PassDesc::new("zenith.transparent", "Transparent", PassCategory::Geometry)
 			.input(InputDesc::read("meshes", SlotKind::data(data::MESHES)))
 			.input(InputDesc::read("shadow_map", SlotKind::Depth).optional())
+			.input(InputDesc::read("light_shadows", SlotKind::Depth).optional())
 			.input(InputDesc::read("light_grid", SlotKind::Buffer).optional())
 			.input(InputDesc::write("color", SlotKind::Color))
 			.input(InputDesc::read("depth", SlotKind::Depth))

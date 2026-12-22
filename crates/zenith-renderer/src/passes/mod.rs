@@ -16,6 +16,7 @@ pub mod fxaa;
 pub mod inputs;
 pub mod light_cull;
 pub mod light_heatmap;
+pub mod light_shadows;
 pub mod motion_blur;
 pub mod occlusion;
 pub mod opaque;
@@ -42,6 +43,7 @@ pub fn register(passes: &mut PassRegistry) {
 	passes.register::<inputs::InputLights>();
 	passes.register::<inputs::InputEnvironment>();
 	passes.register::<shadow::Shadow>();
+	passes.register::<light_shadows::LightShadows>();
 	passes.register::<sky::Sky>();
 	passes.register::<transparent::Transparent>();
 	passes.register::<inputs::InputSprites>();

@@ -188,6 +188,10 @@ pub struct PointLight {
 	pub intensity: f32,
 	/// Nothing farther than this is lit.
 	pub range: f32,
+	/// Things cast shadows from this light (six maps: it costs more than a
+	/// spot light).
+	#[serde(default)]
+	pub shadows: bool,
 }
 
 impl Default for PointLight {
@@ -196,6 +200,7 @@ impl Default for PointLight {
 			color: [1.0; 3],
 			intensity: 10.0,
 			range: 20.0,
+			shadows: false,
 		}
 	}
 }
@@ -213,6 +218,9 @@ pub struct SpotLight {
 	/// Half the angle of the cone, in radians: outside it there is no light,
 	/// and between the two it fades.
 	pub outer_angle: f32,
+	/// Things cast shadows from this light.
+	#[serde(default)]
+	pub shadows: bool,
 }
 
 impl Default for SpotLight {
@@ -223,6 +231,7 @@ impl Default for SpotLight {
 			range: 20.0,
 			inner_angle: 20.0_f32.to_radians(),
 			outer_angle: 30.0_f32.to_radians(),
+			shadows: false,
 		}
 	}
 }
@@ -259,6 +268,16 @@ mod tests {
 		assert_eq!(camera.order, 3);
 		assert_eq!(camera.projection, Projection::default());
 		assert_eq!(camera.target, CameraTarget::Window);
+		Ok(())
+	}
+
+	#[test]
+	fn lights_saved_before_they_had_shadows_still_load() -> Result<(), serde_json::Error> {
+		let point: PointLight = serde_json::from_str(r#"{ "Color": [1, 1, 1], "Intensity": 2, "Range": 3 }"#)?;
+		let spot: SpotLight = serde_json::from_str(
+			r#"{ "Color": [1, 1, 1], "Intensity": 2, "Range": 3, "InnerAngle": 0.1, "OuterAngle": 0.2 }"#,
+		)?;
+		assert!(!point.shadows && !spot.shadows);
 		Ok(())
 	}
 

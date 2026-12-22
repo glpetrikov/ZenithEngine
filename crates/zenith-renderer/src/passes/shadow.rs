@@ -242,6 +242,7 @@ impl RenderPass for Shadow {
 				at: [column * side, row * side],
 				side,
 				directional: true,
+				reach: None,
 			});
 		}
 		let Some(casters) = self.casters.prepare(ctx, &views) else {

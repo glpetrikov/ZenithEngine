@@ -28,6 +28,12 @@ final grade) is part of the plan.
   contact_hardening), `samples`, `softness`, `sun_angle`, `bias`,
   `normal_bias`, `caster_distance`. `Zenith/shadows` has the functions that
   read a map.
+- **Shadows of the point and spot lights (stage 18).** `PointLight` and
+  `SpotLight` have a `Shadows` field (off by default). `light_shadows` draws
+  their maps into one atlas: one square for a spot light, six for a point
+  light, the nearest lights first while there is room; a light that does not
+  fit shines without a shadow. Params: `size`, `spot_size`, `point_size`,
+  `filter` (hard, soft), `samples`, `softness`, `near`, `bias`, `normal_bias`.
 - **Passes.** `input_meshes`, `input_sprites`, `shadow`, `opaque`, `sky`,
   `transparent`, `sprites`, `tonemap` (`operator`: aces, reinhard, agx, neutral, none; `exposure`;
   `vignette`; reads the optional `exposure` data of `auto_exposure`),

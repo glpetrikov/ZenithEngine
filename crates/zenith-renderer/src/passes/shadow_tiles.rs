@@ -40,6 +40,8 @@ pub struct CasterView {
 	/// The light is far away: what is in front of the near plane still casts a
 	/// shadow, from the plane.
 	pub directional: bool,
+	/// The place and the range of the light: what is farther casts nothing.
+	pub reach: Option<(Vec3, f32)>,
 }
 
 /// `Light` of `shadow.wesl`.
@@ -80,14 +82,22 @@ pub fn grown(
 	}
 }
 
-/// The runs of `instances` whose sphere touches the box of the light. An
-/// instance without bounds (a radius below 0) is kept.
-fn lit_ranges(frustum: &Frustum, spheres: &[[f32; 4]], instances: &std::ops::Range<u32>) -> Vec<std::ops::Range<u32>> {
+/// The runs of `instances` whose sphere touches the box of the light, and is in
+/// its `reach`. An instance without bounds (a radius below 0) is kept.
+fn lit_ranges(
+	frustum: &Frustum,
+	reach: Option<(Vec3, f32)>,
+	spheres: &[[f32; 4]],
+	instances: &std::ops::Range<u32>,
+) -> Vec<std::ops::Range<u32>> {
 	let mut ranges = Vec::new();
 	let mut start = None;
 	for index in instances.clone() {
 		let lit = spheres.get(index as usize).is_none_or(|&[x, y, z, radius]| {
-			radius < 0.0 || frustum.intersects_box(Vec3::new(x, y, z), Vec3::splat(radius))
+			let center = Vec3::new(x, y, z);
+			radius < 0.0
+				|| (reach.is_none_or(|(light, range)| light.distance(center) <= range + radius)
+					&& frustum.intersects_box(center, Vec3::splat(radius)))
 		});
 		match (lit, start) {
 			(true, None) => start = Some(index),
@@ -224,7 +234,7 @@ impl Casters {
 				if ctx.cache.mesh(batch.mesh).is_none() {
 					continue;
 				}
-				for instances in lit_ranges(&frustum, &meshes.spheres, &batch.instances) {
+				for instances in lit_ranges(&frustum, view.reach, &meshes.spheres, &batch.instances) {
 					let range = instances.start as usize..instances.end as usize;
 					if let Some(cast) = cast.get_mut(range) {
 						cast.fill(true);

@@ -34,6 +34,7 @@ impl RenderPass for Opaque {
 		PassDesc::new("zenith.opaque", "Opaque", PassCategory::Geometry)
 			.input(InputDesc::read("meshes", SlotKind::data(data::MESHES)))
 			.input(InputDesc::read("shadow_map", SlotKind::Depth).optional())
+			.input(InputDesc::read("light_shadows", SlotKind::Depth).optional())
 			.input(InputDesc::read("light_grid", SlotKind::Buffer).optional())
 			// The depth of the pre-pass, if it is linked: then this pass draws the
 			// front-most pixel of each mesh only. Without it, it makes its own.
