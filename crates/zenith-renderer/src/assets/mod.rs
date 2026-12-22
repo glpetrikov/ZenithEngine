@@ -14,6 +14,7 @@
 //! The [`registry`] finds every asset of a project by reading only the header
 //! or the id of each file.
 
+pub mod builtin;
 pub mod container;
 pub mod id;
 pub mod import;

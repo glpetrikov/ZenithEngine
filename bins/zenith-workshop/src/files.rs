@@ -8,8 +8,7 @@ use gpui::{
 };
 
 use crate::{
-	layout,
-	assets,
+	assets, layout,
 	text_input::{TextInput, TextInputEvent},
 	theme,
 };

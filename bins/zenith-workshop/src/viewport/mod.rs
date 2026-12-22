@@ -107,6 +107,10 @@ impl Viewport {
 		self.gpu.as_ref().map(|gpu| &gpu.world)
 	}
 
+	pub fn world_mut(&mut self) -> Option<&mut zenith_world::World> {
+		self.gpu.as_mut().map(|gpu| &mut gpu.world)
+	}
+
 	/// Gives an input event to the world of the viewport.
 	fn send(&mut self, event: InputEvent) {
 		if let Some(gpu) = &mut self.gpu {

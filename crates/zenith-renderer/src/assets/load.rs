@@ -37,6 +37,10 @@ fn find(registry: &AssetRegistry, id: AssetId, kind: AssetKind) -> ZResult<&Asse
 /// another kind of asset or a model that cannot be read, or an error of the
 /// project.
 pub fn mesh(project: &Project, registry: &AssetRegistry, id: AssetId) -> ZResult<MeshData> {
+	// Built-in meshes are not in the project.
+	if let Some(builtin) = super::builtin::mesh(id) {
+		return builtin;
+	}
 	let entry = find(registry, id, AssetKind::Model)?;
 	let bytes = project.read_bytes(&entry.path)?;
 	let model: container::Container<ModelImport> = container::read(&bytes, AssetKind::Model)?;
@@ -73,6 +77,10 @@ pub fn texture(project: &Project, registry: &AssetRegistry, id: AssetId) -> ZRes
 /// # Errors
 /// As [`mesh`]; `Json` for a material that cannot be read.
 pub fn material(project: &Project, registry: &AssetRegistry, id: AssetId) -> ZResult<MaterialData> {
+	// The default material is not in the project.
+	if let Some(builtin) = super::builtin::material(id) {
+		return Ok(builtin);
+	}
 	let entry = find(registry, id, AssetKind::Material)?;
 	MaterialData::parse(&project.read_string(&entry.path)?)
 }
