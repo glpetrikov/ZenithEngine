@@ -6,6 +6,8 @@
 	clippy::expect_used,
 	clippy::panic,
 	clippy::cast_precision_loss,
+	clippy::cast_possible_truncation,
+	clippy::cast_sign_loss,
 	clippy::suboptimal_flops,
 	clippy::unnecessary_wraps,
 	clippy::wrong_self_convention,
@@ -30,7 +32,7 @@ use zenith_renderer::{
 	},
 	components::{DirectionalLight, Model, PointLight, Projection},
 	extract::{ExtraViews, ExtractedView},
-	graph::NodeId,
+	graph::{NodeId, SlotRef},
 	timing::GpuTimings,
 };
 
@@ -338,6 +340,68 @@ fn a_surface_gives_back_all_the_light_it_gets() {
 }
 
 #[test]
+fn a_bump_does_not_mirror_what_is_under_the_surface() {
+	let square = "v -1 -1 0\nv 1 -1 0\nv 1 1 0\nv -1 1 0\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nvn 0 0 1\n\
+	              f 1/1/1 2/2/1 3/3/1 4/4/1\n";
+	let (mut mesh, mut sky) = (None, None);
+	let Some(mut spheres) = Spheres::with(|assets| {
+		mesh = Some(import_obj(
+			assets.project,
+			assets.registry,
+			assets.sources,
+			"square",
+			square,
+		));
+		sky = assets.color("sky", TextureUsage::Hdr, [255; 4]);
+		// Seen from the front, a normal turned by 25 degrees mirrors the sky at
+		// 50, one turned by 60 what is behind the square.
+		let turned = [25.0_f32, 60.0].map(|angle| {
+			let (x, z) = angle.to_radians().sin_cos();
+			let [x, z] = [x, z].map(|n| (n * 127.5 + 127.5).round() as u8);
+			assets.color(&format!("normal{angle}"), TextureUsage::Normal, [x, 128, z, 255])
+		});
+		turned
+			.map(|normal_texture| MaterialData {
+				metallic: 1.0,
+				roughness: 0.0,
+				normal_texture,
+				..MaterialData::default()
+			})
+			.to_vec()
+	}) else {
+		return;
+	};
+	for at in 0..2_usize {
+		spheres.spawn(
+			mesh.expect("the square"),
+			at,
+			DVec3::new(at as f64 * 10.0, 0.0, 0.0),
+			1.0,
+		);
+	}
+	spheres.as_it_is();
+	spheres.view().environment = sky.map(|sky| (sky, 0.5));
+	let mut seen = [0, 1].map(|at| {
+		spheres.view().position.x = f64::from(at) * 10.0;
+		linear(spheres.image((SIZE, SIZE), 12)[32 * SIZE as usize + 32][1])
+	});
+	seen = seen.map(|light| light / 0.5);
+	assert!((seen[0] - 1.0).abs() < 0.05, "all of the sky: {seen:?}");
+	// It goes 30 degrees under the surface: half of a half.
+	assert!((seen[1] - 0.25).abs() < 0.05, "a quarter: {seen:?}");
+}
+
+/// The light of a channel of a pixel.
+fn linear(value: u8) -> f32 {
+	let value = f32::from(value) / 255.0;
+	if value <= 0.04045 {
+		value / 12.92
+	} else {
+		((value + 0.055) / 1.055).powf(2.4)
+	}
+}
+
+#[test]
 fn a_map_is_multiplied_with_the_number_of_the_material() {
 	let Some(pictures) = pictures_of(
 		|assets| {
@@ -487,6 +551,51 @@ fn write_brick_pictures() {
 	scene.look(DVec3::new(-1.0, 1.0, 3.2), -0.25, -0.2);
 	scene.render_frames(30);
 	write_sheet(&picture_name("bricks"), size, &[scene.image()]);
+}
+
+/// Without and with `zenith.ao` before the light.
+#[test]
+#[ignore = "writes a picture of the ambient occlusion to target/tmp"]
+fn write_occlusion_pictures() {
+	let size = (640, 448);
+	let metal = MaterialData {
+		roughness: 0.35,
+		metallic: 1.0,
+		base_color: [0.9, 0.9, 0.9, 1.0],
+		..MaterialData::default()
+	};
+	let Some(mut spheres) = Spheres::new(&[matte(), metal]) else {
+		return;
+	};
+	let cube = spheres.scene.cube;
+	let floor = Model {
+		mesh: cube,
+		material: material_id(0),
+	};
+	let place = Transform {
+		position: DVec3::new(0.0, -0.5, 0.0),
+		scale: DVec3::new(40.0, 1.0, 40.0),
+		..Transform::default()
+	};
+	spheres.scene.world.world_mut().spawn((floor, place));
+	for x in 0..5_i32 {
+		for z in 0..2_i32 {
+			let place = DVec3::new(f64::from(x) - 2.0, 0.5, f64::from(-z));
+			let mesh = if (x + z) % 2 == 0 { cube } else { spheres.round };
+			spheres.spawn(mesh, ((x + z) % 2) as usize, place, 1.0);
+		}
+	}
+	spheres.scene.look(DVec3::new(0.6, 1.5, 3.2), 0.12, -0.3);
+	let mut pictures = vec![spheres.image(size, 20)];
+	edit_graph(&mut spheres.scene, |desc| {
+		let ao = desc.add_node("zenith.ao", [0.0, 0.0]);
+		for slot in ["normal", "depth"] {
+			desc.connect(SlotRef::new(NodeId(16), slot), SlotRef::new(ao, slot));
+		}
+		desc.connect(SlotRef::new(ao, "ao"), SlotRef::new(NodeId(3), "ao"));
+	});
+	pictures.push(spheres.image(size, 6));
+	write_sheet(&picture_name("occlusion"), size, &pictures);
 }
 
 /// `cargo test --release -p zenith-renderer --test materials -- --ignored

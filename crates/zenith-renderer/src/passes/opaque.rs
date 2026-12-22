@@ -36,6 +36,8 @@ impl RenderPass for Opaque {
 			.input(InputDesc::read("shadow_map", SlotKind::Depth).optional())
 			.input(InputDesc::read("light_shadows", SlotKind::Depth).optional())
 			.input(InputDesc::read("contact_shadows", SlotKind::Color).optional())
+			// The output of `zenith.ao`: how much of the sky each pixel sees.
+			.input(InputDesc::read("ao", SlotKind::Color).optional())
 			.input(InputDesc::read("environment_light", SlotKind::data(data::ENVIRONMENT_LIGHT)).optional())
 			.input(InputDesc::read("light_grid", SlotKind::Buffer).optional())
 			// The depth of the pre-pass, if it is linked: then this pass draws the

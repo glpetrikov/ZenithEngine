@@ -29,6 +29,8 @@ pub enum In<'a> {
 	Depth(&'a wgpu::TextureView),
 	/// A multisampled depth texture.
 	DepthMs(&'a wgpu::TextureView),
+	/// A multisampled color texture.
+	ColorMs(&'a wgpu::TextureView),
 	/// A storage buffer that is only read.
 	Storage(&'a wgpu::Buffer),
 	/// A uniform buffer.
@@ -110,6 +112,7 @@ impl Steps {
 				In::Unfiltered(_) => texture(wgpu::TextureSampleType::Float { filterable: false }, false),
 				In::Depth(_) => texture(wgpu::TextureSampleType::Depth, false),
 				In::DepthMs(_) => texture(wgpu::TextureSampleType::Depth, true),
+				In::ColorMs(_) => texture(wgpu::TextureSampleType::Float { filterable: false }, true),
 				In::Storage(_) => buffer_type(wgpu::BufferBindingType::Storage { read_only: true }),
 				In::Uniform(_) => buffer_type(wgpu::BufferBindingType::Uniform),
 			};
@@ -154,9 +157,11 @@ impl Steps {
 			entries.push(wgpu::BindGroupEntry {
 				binding: u32::try_from(i + 2).unwrap_or(u32::MAX),
 				resource: match input {
-					In::Color(view) | In::Unfiltered(view) | In::Depth(view) | In::DepthMs(view) => {
-						wgpu::BindingResource::TextureView(view)
-					}
+					In::Color(view)
+					| In::Unfiltered(view)
+					| In::Depth(view)
+					| In::DepthMs(view)
+					| In::ColorMs(view) => wgpu::BindingResource::TextureView(view),
 					In::Storage(buffer) | In::Uniform(buffer) => buffer.as_entire_binding(),
 				},
 			});

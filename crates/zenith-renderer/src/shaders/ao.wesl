@@ -1,12 +1,13 @@
-// zenith-shader: Zenith/ao 1
+// zenith-shader: Zenith/ao 2
 // Ambient occlusion by ground-truth horizon search (GTAO, after Jimenez et al.
 // and the XeGTAO implementation): for a few directions around the pixel the
 // highest horizon on each side is found in the depth, and the visible part of
 // the hemisphere around the normal comes out of it.
 //
-// Three steps: `gtao` (the occlusion, one value a pixel), `blur` (a 4x4 box that
-// takes the pattern of the noise out and does not cross depth edges) and
-// `apply` (darkens the picture).
+// The steps: `first_depth` and `first_normal` (one sample a pixel, for a
+// multisampled G-buffer only), `gtao` (the occlusion, one value a pixel), `blur`
+// (a 4x4 box that takes the pattern of the noise out and does not cross depth
+// edges) and `apply` (darkens the picture).
 //
 // Group 0: 0 the numbers, 1 a linear clamping sampler, 2 and 3 color textures
 // (what each step reads is written at the entry), 4 the depth, 5 the camera.
@@ -24,8 +25,11 @@ struct Params {
 @group(0) @binding(1) var linear_sampler: sampler;
 @group(0) @binding(2) var src_a: texture_2d<f32>;
 @group(0) @binding(3) var src_b: texture_2d<f32>;
-@group(0) @binding(4) var depth: texture_depth_2d;
+@group(0) @binding(4) var depth: texture_2d<f32>;
 @group(0) @binding(5) var<uniform> camera: Camera;
+// What the first steps read, instead of the above.
+@group(0) @binding(2) var depth_samples: texture_depth_multisampled_2d;
+@group(0) @binding(2) var normal_samples: texture_multisampled_2d<f32>;
 
 struct VertexOutput {
 	@builtin(position) clip: vec4<f32>,
@@ -39,6 +43,16 @@ fn vs_main(@builtin(vertex_index) index: u32) -> VertexOutput {
 	out.clip = vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
 	out.uv = vec2<f32>(uv.x, 1.0 - uv.y);
 	return out;
+}
+
+@fragment
+fn first_depth(in: VertexOutput) -> @location(0) vec4<f32> {
+	return vec4<f32>(textureLoad(depth_samples, vec2<i32>(in.clip.xy), 0), 0.0, 0.0, 1.0);
+}
+
+@fragment
+fn first_normal(in: VertexOutput) -> @location(0) vec4<f32> {
+	return textureLoad(normal_samples, vec2<i32>(in.clip.xy), 0);
 }
 
 const PI: f32 = 3.14159265;
@@ -87,7 +101,7 @@ fn pattern(p: vec2<i32>) -> f32 {
 @fragment
 fn gtao(in: VertexOutput) -> @location(0) vec4<f32> {
 	let p = vec2<i32>(in.clip.xy);
-	let d = textureLoad(depth, p, 0);
+	let d = textureLoad(depth, p, 0).r;
 	if (d <= 0.0) {
 		return vec4<f32>(1.0);
 	}
@@ -134,8 +148,8 @@ fn gtao(in: VertexOutput) -> @location(0) vec4<f32> {
 			let step_px = vec2<i32>(round(dir * offset));
 			let p0 = clamp_pixel(p + step_px);
 			let p1 = clamp_pixel(p - step_px);
-			let d0 = textureLoad(depth, p0, 0);
-			let d1 = textureLoad(depth, p1, 0);
+			let d0 = textureLoad(depth, p0, 0).r;
+			let d1 = textureLoad(depth, p1, 0).r;
 			if (d0 > 0.0) {
 				let delta = view_position(p0, d0) - pos;
 				let dist = max(length(delta), 1.0e-5);
@@ -164,7 +178,7 @@ fn gtao(in: VertexOutput) -> @location(0) vec4<f32> {
 @fragment
 fn blur(in: VertexOutput) -> @location(0) vec4<f32> {
 	let p = vec2<i32>(in.clip.xy);
-	let d = textureLoad(depth, p, 0);
+	let d = textureLoad(depth, p, 0).r;
 	if (d <= 0.0) {
 		return vec4<f32>(1.0);
 	}
@@ -174,7 +188,7 @@ fn blur(in: VertexOutput) -> @location(0) vec4<f32> {
 	for (var y = -2; y < 2; y++) {
 		for (var x = -2; x < 2; x++) {
 			let q = clamp_pixel(p + vec2<i32>(x, y));
-			let dq = textureLoad(depth, q, 0);
+			let dq = textureLoad(depth, q, 0).r;
 			if (dq <= 0.0) {
 				continue;
 			}

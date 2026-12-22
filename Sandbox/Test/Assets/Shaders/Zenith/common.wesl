@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/common 11
+// zenith-shader: Zenith/common 12
 // The structs the passes that draw meshes agree on with the shaders: the
 // camera, the lights and the scene (group 0) and the material (group 1). Their
 // Rust twins are `CameraUniform`, `LightsUniform`, `SceneUniform` and
@@ -113,7 +113,8 @@ struct Scene {
 	// z: the samples, w: how far a surface is moved along its normal, in texels.
 	light_shadows: vec4<f32>,
 	// x: the radius of the point and spot lights in meters, for the contact
-	// hardening of their shadows.
+	// hardening of their shadows. The ambient occlusion: y its strength (0: there is
+	// none), z its power.
 	lamps: vec4<f32>,
 }
 

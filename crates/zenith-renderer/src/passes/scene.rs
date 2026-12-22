@@ -12,7 +12,7 @@ use bytemuck::{Pod, Zeroable};
 use zenith_error::{ZResult, ZenithError};
 
 use super::{
-
+	ao::AoInfo,
 	contact_shadows::ContactShadowInfo,
 	environment_light::EnvironmentLightData,
 	inputs::{CameraData, EnvironmentData, IndirectDraws, LightsData, MeshesData},
@@ -31,7 +31,7 @@ use crate::{
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 /// The layout of group 0 of the passes that draw meshes.
-pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 13] {
+pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 14] {
 	let uniform = |binding, size: usize| wgpu::BindGroupLayoutEntry {
 		binding,
 		visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -42,7 +42,16 @@ pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 13] {
 		},
 		count: None,
 	};
-
+	let color = |binding| wgpu::BindGroupLayoutEntry {
+		binding,
+		visibility: wgpu::ShaderStages::FRAGMENT,
+		ty: wgpu::BindingType::Texture {
+			sample_type: wgpu::TextureSampleType::Float { filterable: true },
+			view_dimension: wgpu::TextureViewDimension::D2,
+			multisampled: false,
+		},
+		count: None,
+	};
 	let storage = |binding, element: u64| wgpu::BindGroupLayoutEntry {
 		binding,
 		visibility: wgpu::ShaderStages::FRAGMENT,
@@ -57,16 +66,7 @@ pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 13] {
 		uniform(0, size_of::<CameraUniform>()),
 		uniform(1, size_of::<LightsUniform>()),
 		uniform(2, size_of::<SceneUniform>()),
-		wgpu::BindGroupLayoutEntry {
-			binding: 3,
-			visibility: wgpu::ShaderStages::FRAGMENT,
-			ty: wgpu::BindingType::Texture {
-				sample_type: wgpu::TextureSampleType::Float { filterable: true },
-				view_dimension: wgpu::TextureViewDimension::D2,
-				multisampled: false,
-			},
-			count: None,
-		},
+		color(3),
 		wgpu::BindGroupLayoutEntry {
 			binding: 4,
 			visibility: wgpu::ShaderStages::FRAGMENT,
@@ -103,16 +103,8 @@ pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 13] {
 		},
 		storage(10, size_of::<ShadowTile>() as u64),
 		storage(11, HARMONICS_SIZE),
-		wgpu::BindGroupLayoutEntry {
-			binding: 12,
-			visibility: wgpu::ShaderStages::FRAGMENT,
-			ty: wgpu::BindingType::Texture {
-				sample_type: wgpu::TextureSampleType::Float { filterable: true },
-				view_dimension: wgpu::TextureViewDimension::D2,
-				multisampled: false,
-			},
-			count: None,
-		},
+		color(12),
+		color(13),
 	]
 }
 
@@ -140,7 +132,8 @@ pub struct SceneUniform {
 	/// The shadows of the point and spot lights: how many lights the squares
 	/// are for (0: none), the filter, the samples, the bias in texels.
 	pub light_shadows: [f32; 4],
-	/// The radius of the point and spot lights.
+	/// The radius of the point and spot lights; the strength and the power of
+	/// the ambient occlusion (a strength of 0: there is none).
 	pub lamps: [f32; 4],
 }
 
@@ -316,7 +309,13 @@ impl SceneBindings {
 		let has_contact = if contact.is_some() { 1.0 } else { 0.0 };
 		let contact = contact.unwrap_or_else(|| defaults.environment.clone());
 		scene.render = [render.0 as f32, render.1 as f32, has_contact, 0.0];
-
+		let open = match (ctx.note::<AoInfo>("ao").copied(), ctx.texture("ao")) {
+			(Some(info), Some(view)) => {
+				scene.lamps = [0.0, info.intensity, info.power, 0.0];
+				view.clone()
+			}
+			_ => defaults.environment.clone(),
+		};
 		let shadow_view = match (&shadow, shadow_info) {
 			(Some(view), Some(info)) => {
 				scene.sun = info;
@@ -427,7 +426,10 @@ impl SceneBindings {
 						binding: 12,
 						resource: wgpu::BindingResource::TextureView(&contact),
 					},
-
+					wgpu::BindGroupEntry {
+						binding: 13,
+						resource: wgpu::BindingResource::TextureView(&open),
+					},
 				],
 			),
 		);

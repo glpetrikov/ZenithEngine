@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/standard 13
+// zenith-shader: Zenith/standard 14
 // The standard material, as drawn by `zenith.opaque` and `zenith.transparent`.
 //
 // Group 0: what the pass was given (camera, lights, scene, environment,
@@ -31,6 +31,7 @@ import package::Zenith::shadows::{pixel_noise, sun_tile_light, point_side, light
 @group(0) @binding(10) var<storage, read> light_shadow_tiles: array<ShadowTile>;
 @group(0) @binding(11) var<storage, read> sky_harmonics: array<vec4<f32>, 9>;
 @group(0) @binding(12) var contact_shadows: texture_2d<f32>;
+@group(0) @binding(13) var ambient_occlusion: texture_2d<f32>;
 
 
 struct Vertex {
@@ -219,8 +220,19 @@ fn lamps(frag: vec4<f32>, world: vec3<f32>, face: vec3<f32>, noise: f32, s: Face
 	return color;
 }
 
-// The light from all sides. `occlusion` is how open the point is.
-fn ambient(s: Facets, roughness: f32, occlusion: f32) -> vec3<f32> {
+// How much of the sky a pixel sees, by the occlusion map and by what is around it
+// in the picture.
+fn openness(frag: vec4<f32>, by_map: f32) -> f32 {
+	if (scene.lamps.y <= 0.0) {
+		return by_map;
+	}
+	let around = pow(textureLoad(ambient_occlusion, vec2<i32>(frag.xy), 0).r, scene.lamps.z);
+	return min(by_map, mix(1.0, around, scene.lamps.y));
+}
+
+// The light from all sides. `occlusion` is how open the point is, `face` the
+// normal without the normal map.
+fn ambient(s: Facets, face: vec3<f32>, roughness: f32, occlusion: f32) -> vec3<f32> {
 	var color = scene.ambient.rgb * s.diffuse * occlusion;
 	if (scene.params.y < 0.5) {
 		return color;
@@ -233,7 +245,13 @@ fn ambient(s: Facets, roughness: f32, occlusion: f32) -> vec3<f32> {
 	}
 	let share = environment_brdf(roughness, s.n_dot_v);
 	let given_back = (s.f0 * share.x + s.f90 * share.y) * s.again;
-	let reflection = sky_reflection(main_direction(s.normal, s.view, roughness), roughness);
+	let direction = main_direction(s.normal, s.view, roughness);
+	var reflection = sky_reflection(direction, roughness);
+	@if(normal_map) {
+		// A bump may lean so far that it would mirror what is under the surface.
+		let horizon = clamp(1.0 + dot(direction, face), 0.0, 1.0);
+		reflection *= horizon * horizon;
+	}
 	// What is mirrored does not go into the matte part.
 	color += scene.params.z * irradiance * s.diffuse * (vec3<f32>(1.0) - given_back) * occlusion;
 	color += scene.params.x * reflection * given_back * mirror_occlusion(s.n_dot_v, occlusion, roughness);
@@ -285,6 +303,6 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
 		color += reflected(ready, to_light) * light.color.rgb * visibility;
 	}
 	color += lamps(in.clip, in.world, face, noise, ready);
-	color += ambient(ready, surface.roughness, surface.occlusion);
+	color += ambient(ready, face, surface.roughness, openness(in.clip, surface.occlusion));
 	return vec4<f32>(color, surface.albedo.a);
 }

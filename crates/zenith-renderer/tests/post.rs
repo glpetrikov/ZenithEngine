@@ -6,11 +6,13 @@
 mod common;
 
 use common::{Scene, edit_graph, set_param};
-use glam::DVec3;
+use glam::{DVec3, Quat};
+use zenith_components::Transform;
 use zenith_renderer::graph::{GraphDesc, NodeId, SlotRef};
 
 /// The id of the node that tone maps in the built-in graph.
 const TONEMAP: NodeId = NodeId(4);
+const OPAQUE: NodeId = NodeId(3);
 /// The sky.
 const SKY: NodeId = NodeId(9);
 /// The node that resolves the multisampled picture.
@@ -628,6 +630,74 @@ fn ambient_occlusion_darkens_corners_and_nothing_else() {
 	);
 	let dark = (0..occluded.len()).filter(|&i| ratio(i) < 0.97).count();
 	assert!(dark < occluded.len() / 2, "most of the picture stays: {dark} darkened");
+}
+
+/// The same before the light: the opaque pass hides the sky with it.
+#[test]
+fn ambient_occlusion_before_the_light_hides_the_sky_and_not_the_sun() {
+	for msaa in [1, 4] {
+		let Some(mut scene) = corner_scene() else {
+			return;
+		};
+		scene
+			.world
+			.world_mut()
+			.resource_mut::<zenith_renderer::RenderSettings>()
+			.msaa = msaa;
+		edit_graph(&mut scene, |desc| set_param(desc, TONEMAP, "operator", "none"));
+		let occlusion = |scene: &mut Scene| {
+			let ao = |intensity: f64| {
+				move |desc: &mut GraphDesc| {
+					let id = desc
+						.nodes
+						.iter()
+						.find(|node| node.pass == "zenith.ao")
+						.map(|node| node.id);
+					let id = id.unwrap_or_else(|| desc.add_node("zenith.ao", [0.0, 0.0]));
+					set_param(desc, id, "radius", 0.8);
+					set_param(desc, id, "intensity", intensity);
+					desc.connect(SlotRef::new(PREPASS, "normal"), SlotRef::new(id, "normal"));
+					desc.connect(SlotRef::new(PREPASS, "depth"), SlotRef::new(id, "depth"));
+					desc.connect(SlotRef::new(id, "ao"), SlotRef::new(OPAQUE, "ao"));
+				}
+			};
+			let [with, without] = [1.0, 0.0].map(|intensity| {
+				edit_graph(scene, ao(intensity));
+				scene.render_frames(4);
+				scene.image()
+			});
+			with.iter()
+				.zip(&without)
+				.map(|(with, without)| f32::from(with[1]) / f32::from(without[1].max(1)))
+				.collect::<Vec<f32>>()
+		};
+		let sky = occlusion(&mut scene);
+		let darkest = |ratios: &[f32]| ratios.iter().copied().fold(f32::MAX, f32::min);
+		assert!(darkest(&sky) < 0.85, "a corner is darker: {}", darkest(&sky));
+		assert!(sky.iter().all(|ratio| *ratio < 1.02), "occlusion never brightens");
+		assert!(
+			sky.iter().filter(|ratio| **ratio < 0.97).count() < sky.len() / 2,
+			"most of the picture stays"
+		);
+		// With a strong sun from above the same corners are nearly as bright.
+		scene.world.world_mut().spawn((
+			zenith_renderer::components::DirectionalLight {
+				illuminance: 3.0,
+				..Default::default()
+			},
+			Transform {
+				orientation: Quat::from_rotation_x(-0.8),
+				..Transform::default()
+			},
+		));
+		let sun = occlusion(&mut scene);
+		assert!(
+			darkest(&sun) > darkest(&sky) + 0.05,
+			"{} in the sun, {} without",
+			darkest(&sun),
+			darkest(&sky)
+		);
+	}
 }
 
 #[test]

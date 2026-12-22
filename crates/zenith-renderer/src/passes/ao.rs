@@ -1,13 +1,17 @@
 //! `zenith.ao`: ambient occlusion by horizon search (GTAO) on the depth and the
 //! normal of the G-buffer.
 //!
-//! It darkens the HDR picture where the surroundings hide the sky, and keeps
-//! the occlusion itself in the output `ao` (one channel, 1 is open), which
-//! later stages turn into specular occlusion.
+//! There are two ways to use it. Before the light: link the depth and the
+//! normal of the pre-pass, and the output `ao` (one channel, 1 is open) to
+//! `zenith.opaque`, which hides the light of the sky with it, the matte part
+//! and the reflections each in its own way, and leaves that of the lamps. After
+//! it: link `hdr`, and the output `color` is that picture, darkened as a whole;
+//! it is cruder, and does without the pre-pass.
 
 use zenith_error::{ZResult, ZenithError};
 
 use super::{
+	depth_prepass::NORMAL_FORMAT,
 	fullscreen::{In, Scratch, StepDesc, Steps, Target},
 	inputs::CameraData,
 };
@@ -23,9 +27,19 @@ const HDR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// The format of the occlusion.
 pub const AO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
 
+/// The note on the slot `ao`, for the pass that shades with it.
+#[derive(Clone, Copy, Debug)]
+pub struct AoInfo {
+	pub intensity: f32,
+	pub power: f32,
+}
+
 #[derive(Default)]
 struct AoTextures {
 	raw: Scratch,
+	/// One sample a pixel of a multisampled G-buffer.
+	depth: Scratch,
+	normal: Scratch,
 }
 
 pub struct Ao {
@@ -52,13 +66,29 @@ impl Default for Ao {
 	}
 }
 
+/// A step that takes the first sample of each pixel.
+const fn first<'a>(entry: &'static str, format: wgpu::TextureFormat, inputs: &'a [In<'a>]) -> StepDesc<'a> {
+	StepDesc {
+		shader: shaders::AO,
+		entry,
+		format,
+		inputs,
+		params: &[],
+		additive: false,
+	}
+}
+
 impl RenderPass for Ao {
 	fn describe() -> PassDesc {
 		PassDesc::new("zenith.ao", "Ambient Occlusion", PassCategory::Post)
-			.input(InputDesc::read("hdr", SlotKind::Color))
+			.input(InputDesc::read("hdr", SlotKind::Color).optional())
 			.input(InputDesc::read("depth", SlotKind::Depth))
 			.input(InputDesc::read("normal", SlotKind::Color))
-			.output(OutputDesc::create("color", SlotKind::Color, TextureDesc::HDR))
+			.output(OutputDesc::create(
+				"color",
+				SlotKind::Color,
+				TextureDesc::HDR.with_lazy(),
+			))
 			.output(OutputDesc::create("ao", SlotKind::Color, TextureDesc::view(AO_FORMAT)))
 			.param(
 				ParamDesc::float("radius", 0.6)
@@ -112,60 +142,96 @@ impl RenderPass for Ao {
 	#[allow(clippy::cast_precision_loss)] // a few steps
 	fn prepare(&mut self, ctx: &mut PrepareContext<'_>) -> PassAction {
 		self.pass.clear();
-		let (Some(hdr), Some(depth), Some(normal), Some(ao), Some(camera), Some(size)) = (
-			ctx.texture("hdr").cloned(),
+		let (Some(mut depth), Some(mut normal), Some(ao), Some(camera), Some(size)) = (
 			ctx.texture("depth").cloned(),
 			ctx.texture("normal").cloned(),
 			ctx.texture("ao").cloned(),
 			ctx.data::<CameraData>("camera").cloned(),
-			ctx.texture_size("hdr"),
+			ctx.texture_size("depth"),
 		) else {
 			return PassAction::Skip;
 		};
+		let mut steps = std::mem::take(&mut self.pass);
 		let device = ctx.device;
+		let mut ok = true;
+		if ctx.texture_samples("depth").unwrap_or(1) > 1 {
+			let format = wgpu::TextureFormat::R32Float;
+			let single = ctx.view_state::<AoTextures>().depth.view(device, format, size);
+			let input = [In::DepthMs(&depth)];
+			ok &= steps.add(
+				ctx,
+				&first("first_depth", format, &input),
+				Target::View(single.clone(), false),
+			);
+			depth = single;
+		}
+		if ctx.texture_samples("normal").unwrap_or(1) > 1 {
+			let single = ctx.view_state::<AoTextures>().normal.view(device, NORMAL_FORMAT, size);
+			let input = [In::ColorMs(&normal)];
+			ok &= steps.add(
+				ctx,
+				&first("first_normal", NORMAL_FORMAT, &input),
+				Target::View(single.clone(), false),
+			);
+			normal = single;
+		}
 		let raw = ctx.view_state::<AoTextures>().raw.view(device, AO_FORMAT, size);
 		let numbers = [
 			[self.radius, self.falloff, self.intensity, self.power],
 			[self.slices as f32, self.steps as f32, 0.0, 0.0],
 		];
 		let uniform = In::Uniform(&camera.buffer);
-		let mut steps = std::mem::take(&mut self.pass);
-		let ok = steps.add(
-			ctx,
-			&StepDesc {
-				shader: shaders::AO,
-				entry: "gtao",
-				format: AO_FORMAT,
-				inputs: &[In::Color(&normal), In::Color(&normal), In::Depth(&depth), uniform],
-				params: &numbers,
-				additive: false,
-			},
-			Target::View(raw.clone(), false),
-		) && steps.add(
-			ctx,
-			&StepDesc {
-				shader: shaders::AO,
-				entry: "blur",
-				format: AO_FORMAT,
-				inputs: &[In::Color(&raw), In::Color(&raw), In::Depth(&depth), uniform],
-				params: &numbers,
-				additive: false,
-			},
-			Target::Slot("ao"),
-		) && steps.add(
-			ctx,
-			&StepDesc {
-				shader: shaders::AO,
-				entry: "apply",
-				format: HDR,
-				inputs: &[In::Color(&hdr), In::Color(&ao), In::Depth(&depth), uniform],
-				params: &numbers,
-				additive: false,
-			},
-			Target::Slot("color"),
-		);
+		ok =
+			ok && steps.add(
+				ctx,
+				&StepDesc {
+					shader: shaders::AO,
+					entry: "gtao",
+					format: AO_FORMAT,
+					inputs: &[In::Color(&normal), In::Color(&normal), In::Unfiltered(&depth), uniform],
+					params: &numbers,
+					additive: false,
+				},
+				Target::View(raw.clone(), false),
+			) && steps.add(
+				ctx,
+				&StepDesc {
+					shader: shaders::AO,
+					entry: "blur",
+					format: AO_FORMAT,
+					inputs: &[In::Color(&raw), In::Color(&raw), In::Unfiltered(&depth), uniform],
+					params: &numbers,
+					additive: false,
+				},
+				Target::Slot("ao"),
+			);
+		if let (Some(hdr), Some(_)) = (ctx.texture("hdr").cloned(), ctx.texture("color")) {
+			ok = ok
+				&& steps.add(
+					ctx,
+					&StepDesc {
+						shader: shaders::AO,
+						entry: "apply",
+						format: HDR,
+						inputs: &[In::Color(&hdr), In::Color(&ao), In::Unfiltered(&depth), uniform],
+						params: &numbers,
+						additive: false,
+					},
+					Target::Slot("color"),
+				);
+		}
 		self.pass = steps;
-		if ok { PassAction::Run } else { PassAction::Skip }
+		if !ok {
+			return PassAction::Skip;
+		}
+		ctx.set_note(
+			"ao",
+			AoInfo {
+				intensity: self.intensity,
+				power: self.power,
+			},
+		);
+		PassAction::Run
 	}
 
 	fn exec(&self, ctx: &mut ExecContext<'_>) -> ZResult<()> {

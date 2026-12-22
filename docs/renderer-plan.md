@@ -525,7 +525,7 @@ together.
 | `zenith.smaa` | `hdr` (read) | `color` (creates, HDR) | `threshold`, `max_steps` |
 | `zenith.cmaa2` | `hdr` (read) | `color` (creates, HDR) | `threshold`, `max_length`, `sharp` |
 | `zenith.taa` | `hdr`, `velocity`, `depth` (read) | `color` (creates, HDR, history) | `feedback`, `sharpness`, `samples`, `jitter_scale` |
-| `zenith.ao` | `hdr`, `depth`, `normal` (read) | `color` (HDR), `ao` (`R8Unorm`) | `radius`, `falloff`, `intensity`, `power`, `slices`, `steps` |
+| `zenith.ao` | `depth`, `normal`, `hdr` (optional: darken this picture) (read) | `color` (HDR), `ao` (`R8Unorm`, for `zenith.opaque`) | `radius`, `falloff`, `intensity`, `power`, `slices`, `steps` |
 | `zenith.fog` | `hdr`, `depth` (read) | `color` (HDR) | `color`, `density`, `height_falloff`, `base_height`, `start_distance`, `max_opacity`, `sky_fog`, `sky_distance`, `sky_color`, `sky_intensity`, `sky_blur` |
 | `zenith.color_grade` | `hdr` (read) | `color` (HDR) | `exposure`, `temperature`, `tint`, `contrast`, `saturation`, `gain`, `lift`, `gamma`, `lut`, `lut_size`, `lut_strength` |
 | `zenith.light_shadows` | `camera`, `lights`, `meshes` | `light_shadows` (creates, `Depth`, `FromParam("size")`, with a `LightShadowInfo` note) | `size`, `spot_size`, `point_size`, `filter`, `samples`, `softness`, `light_size`, `near`, `bias`, `normal_bias` |
@@ -1250,7 +1250,7 @@ number of shadowed lights is a budget, not a limit of the shader.
 | Reflection probes (box-projected) | later |
 | SSAO, as GTAO (depth and normal) | done, stage 14.4 |
 | Screen-space reflections (hierarchical depth march) | later |
-| Specular occlusion from AO | planned, stage 16 (it needs the specular term of the PBR model; the AO buffer comes from stage 14.4) |
+| Specular occlusion from AO | done, stage 16: `zenith.ao` before `zenith.opaque`, see section 24 |
 
 **Anti-aliasing**
 
@@ -1715,6 +1715,13 @@ virtual geometry.
   format says; an `.obj` without them is smoothed, as before; normals that are
   there are never touched.
 - The back of a double-sided material is lit from its own side.
+- **What hides the sky**: the occlusion map, and the ambient occlusion of the
+  picture if the graph has it: link the `normal` and the `depth` of the pre-pass
+  to `zenith.ao` and its `ao` to `zenith.opaque`. The smaller of the two takes
+  the light of the sky away, from the matte part as it is and from the
+  reflections by the roughness and the angle (Lagarde); the lamps are left alone.
+  A bump that leans so far that it would mirror what is under the surface gets
+  darker (the horizon). The built-in graph has no `zenith.ao`, as before.
 
 ### What there was before
 
