@@ -6,6 +6,7 @@
 pub mod ao;
 pub mod auto_exposure;
 pub mod bloom;
+pub mod bokeh;
 pub mod color_grade;
 pub mod depth_prepass;
 pub mod editor;
@@ -15,6 +16,7 @@ pub mod fxaa;
 pub mod inputs;
 pub mod light_cull;
 pub mod light_heatmap;
+pub mod motion_blur;
 pub mod occlusion;
 pub mod opaque;
 pub mod outline;
@@ -55,6 +57,8 @@ pub fn register(passes: &mut PassRegistry) {
 	passes.register::<auto_exposure::AutoExposure>();
 	passes.register::<ao::Ao>();
 	passes.register::<bloom::Bloom>();
+	passes.register::<bokeh::Bokeh>();
+	passes.register::<motion_blur::MotionBlur>();
 	passes.register::<color_grade::ColorGrade>();
 	passes.register::<fog::Fog>();
 	passes.register::<fxaa::Fxaa>();

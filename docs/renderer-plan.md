@@ -527,6 +527,8 @@ together.
 | `zenith.ao` | `hdr`, `depth`, `normal` (read) | `color` (HDR), `ao` (`R8Unorm`) | `radius`, `falloff`, `intensity`, `power`, `slices`, `steps` |
 | `zenith.fog` | `hdr`, `depth` (read) | `color` (HDR) | `color`, `density`, `height_falloff`, `base_height`, `start_distance`, `max_opacity`, `sky_fog`, `sky_distance` |
 | `zenith.color_grade` | `hdr` (read) | `color` (HDR) | `exposure`, `temperature`, `tint`, `contrast`, `saturation`, `gain`, `lift`, `gamma`, `lut`, `lut_size`, `lut_strength` |
+| `zenith.motion_blur` | `hdr`, `velocity`, `depth` (read) | `color` (HDR) | `shutter`, `max_blur`, `samples` |
+| `zenith.bokeh` | `hdr`, `depth` (read) | `color` (HDR) | `focus_distance`, `focal_length`, `f_stop`, `sensor_width`, `max_radius`, `samples`, `blades`, `rotation`, `highlights` |
 | `zenith.auto_exposure` | `hdr` (read) | `exposure` (data) | `compensation`, `min_ev`, `max_ev`, `speed_up`, `speed_down`, `low`, `high` |
 | `zenith.output` | `color` (read) | none | none |
 
@@ -1263,7 +1265,7 @@ graph):
 | Bloom | downsample and upsample chain (no big blur), a threshold and an intensity | done, stage 14.2 |
 | Automatic exposure | a histogram of the scene luminance, eye adaptation over time | done, stage 14.1 |
 | Depth of field | circle of confusion from depth, near and far blur, a bokeh gather | planned early, stage 15, section 25 |
-| Motion blur | from the velocity buffer | planned, stage 14.6 |
+| Motion blur | from the velocity buffer | done, stage 14.6 |
 | Tone mapping | ACES, Reinhard, AgX, Khronos PBR Neutral, none | done, stage 14.1 |
 | Color grading | a 3D lookup table and the usual sliders (contrast, saturation, white balance) | done, stage 14.5 |
 | Decals | boxes projected onto the depth and the normal | later |
@@ -1551,7 +1553,7 @@ them, each as its own node (or one node with switches).
 | --- | --- | --- | --- | --- |
 | **Bloom** | a soft glow around bright areas | light scattering in the eye or the lens | a chain of downsamples and upsamples of the bright part, added back | done, stage 14.2 |
 | **Glare / starburst** | rays or a star from a bright point | diffraction at the aperture blades and the lashes | a streak filter: the bright part is smeared along a few directions (4, 6, 8 rays, a rotation) | planned, stage 14.2 |
-| **Anamorphic streak** | one long horizontal (often blue) line | the cylindrical lens of a cinema camera | a streak filter along X only, tinted | planned, stage 14.2 |
+| **Anamorphic streak** | one long horizontal (often blue) line | the cylindrical lens of a cinema camera | a streak filter along X only, tinted | done (no tint), stage 14.2 |
 | **Lens flare: ghosts** | a row of colored discs on the line through the screen center | reflections between the lens elements | the bright part is mirrored through the center and repeated with a tint (screen space), or sprites placed along the line | done, stage 14.2 |
 | **Lens flare: halo** | a ring around the center | the same, the ring is the shape of the aperture | a ring sampled from the mirrored bright part | done, stage 14.2 |
 | **Bokeh** | bright discs (or polygons) in the blur of what is out of focus | the aperture shape in the depth of field | a gather or scatter blur by the circle of confusion; the shape is a texture or a polygon of N blades | with the depth of field, later |
@@ -1569,8 +1571,8 @@ What the lists of modern techniques name, with what we do about each.
 
 | Technique | What it is | Plan |
 | --- | --- | --- |
-| Motion blur | smear along the velocity | planned, stage 14.6, with TAA (needs the same buffer) |
-| Depth of field and bokeh | blur by the distance from the focus plane (in front of it and behind it), with bright discs | the blur: stage 15, section 25; the bokeh discs: stage 14.6 |
+| Motion blur | smear along the velocity | done, stage 14.6 (the same velocity as TAA) |
+| Depth of field and bokeh | blur by the distance from the focus plane (in front of it and behind it), with bright discs | the blur: stage 15, section 25; the bokeh discs: done, stage 14.6 |
 | Subsurface scattering | light that enters a material and leaves nearby (skin, wax, leaves) | screen-space blur of the diffuse light for raster, later; true in the path tracer |
 | Iridescence / thin film | rainbow on soap, oil, beetles, heated metal | a material parameter (thickness and index of the film), the shader computes the interference per color; cheap, planned with the material work |
 | Dispersion | the rainbow in glass | section 22 |

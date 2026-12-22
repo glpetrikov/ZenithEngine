@@ -35,6 +35,10 @@ final grade) is part of the plan.
   `color_grade` (HDR grading: `exposure`, `temperature`, `tint`, `contrast`,
   `saturation`, `gain`, `lift`, `gamma`, and a 3D lookup table: `lut` (asset
   path of a strip, imported as data), `lut_size`, `lut_strength`),
+  `motion_blur` (reads the same `velocity` as `taa`, and `depth`; params
+  `shutter`, `max_blur`, `samples`), `bokeh` (the blur of a lens from `depth`,
+  lights become discs; params `focus_distance`, `focal_length`, `f_stop`,
+  `sensor_width`, `max_radius`, `samples`, `blades`, `rotation`, `highlights`),
   `fxaa`, `smaa` and `taa` (anti-aliasing on the HDR picture: `hdr` in,
   `color` out; `taa` also reads `velocity` and `depth` of `resolve`, jitters the
   camera and keeps a history; params `feedback`, `sharpness`, `samples`,

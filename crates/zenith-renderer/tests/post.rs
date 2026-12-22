@@ -648,3 +648,224 @@ fn a_lookup_table_of_the_project_regrades_the_picture() {
 		difference(&plain, &swapped)
 	);
 }
+
+/// Links the depth of the G-buffer to `id`, and the velocity if it is wanted.
+fn feed(desc: &mut GraphDesc, id: NodeId, velocity: bool) {
+	desc.connect(SlotRef::new(RESOLVE, "resolved_depth"), SlotRef::new(id, "depth"));
+	if velocity {
+		desc.connect(SlotRef::new(PREPASS, "velocity"), SlotRef::new(RESOLVE, "velocity"));
+		desc.connect(SlotRef::new(RESOLVE, "resolved_velocity"), SlotRef::new(id, "velocity"));
+	}
+}
+
+/// How much the picture changes from one pixel to the next along x.
+fn detail_along_x(image: &[[u8; 4]]) -> u32 {
+	image
+		.chunks(common::SIZE as usize)
+		.flat_map(|row| row.windows(2).map(|p| u32::from(p[0][0].abs_diff(p[1][0]))))
+		.sum()
+}
+
+/// The frame after the camera went from `from` to `to` in one step, with a
+/// motion blur of `shutter`.
+fn panned(scene: &mut Scene, shutter: f64, from: f64, to: f64) -> Vec<[u8; 4]> {
+	edit_graph(scene, |desc| {
+		let old: Vec<NodeId> = desc
+			.nodes
+			.iter()
+			.filter(|node| node.pass == "zenith.motion_blur")
+			.map(|node| node.id)
+			.collect();
+		for id in old {
+			desc.remove_node(id);
+		}
+		let id = insert_post(
+			desc,
+			"zenith.motion_blur",
+			"hdr",
+			"color",
+			&[("shutter", shutter.into()), ("samples", 24.into())],
+		);
+		feed(desc, id, true);
+	});
+	move_camera(scene, from);
+	scene.render_frames(4);
+	move_camera(scene, to);
+	scene.render_frames(1);
+	scene.image()
+}
+
+#[test]
+fn a_fast_pan_smears_and_a_still_picture_does_not() {
+	let Some(mut scene) = lit_scene() else {
+		return;
+	};
+	let still = panned(&mut scene, 1.0, 0.5, 0.5);
+	// A closed shutter: the picture without any blur.
+	let sharp = panned(&mut scene, 0.0, 0.5, 0.5);
+	assert!(still == sharp, "nothing moves, nothing is smeared");
+	assert!(mean(&sharp) > 1.0, "a closed shutter leaves the picture");
+
+	let sharp = detail_along_x(&panned(&mut scene, 0.0, 0.0, 0.5));
+	let half = detail_along_x(&panned(&mut scene, 0.5, 0.0, 0.5));
+	let full = detail_along_x(&panned(&mut scene, 1.0, 0.0, 0.5));
+	assert!(
+		full < half && half < sharp * 9 / 10,
+		"a longer shutter smears more: {sharp}, {half}, {full}"
+	);
+}
+
+#[test]
+fn a_moving_thing_smears_outside_of_its_outline() {
+	use zenith_components::Transform;
+	let Some(mut scene) = Scene::new() else {
+		return;
+	};
+	scene.spawn_cube(DVec3::new(-0.4, 0.0, 0.0));
+	let picture = |scene: &mut Scene, shutter: f64| {
+		let place = |scene: &mut Scene, x: f64| {
+			let world = scene.world.world_mut();
+			let mut query = world.query::<&mut Transform>();
+			for mut transform in query.iter_mut(world) {
+				transform.position.x = x;
+			}
+		};
+		place(scene, -0.4);
+		let _ = panned(scene, shutter, 0.0, 0.0);
+		place(scene, 0.0);
+		scene.render_frames(1);
+		scene.image()
+	};
+	let sharp = picture(&mut scene, 0.0);
+	let smeared = picture(&mut scene, 1.0);
+	// Along the row through the middle: the first and the last pixel that the
+	// blur changed, against the edges of the sharp cube.
+	let size = common::SIZE as usize;
+	let row = size / 2 * size..(size / 2 + 1) * size;
+	let (sharp, smeared) = (&sharp[row.clone()], &smeared[row]);
+	let is_cube = |p: &[u8; 4]| p[0] > p[2];
+	let first = sharp.iter().position(is_cube).expect("the cube");
+	let last = sharp.iter().rposition(is_cube).expect("the cube");
+	let changed = |x: usize| (0..3).any(|i| sharp[x][i].abs_diff(smeared[x][i]) > 4);
+	assert!(changed(first - 2), "it smears to the left of the cube at {first}");
+	assert!(changed(last + 2), "and to the right of it at {last}");
+	assert!(!changed(1) && !changed(size - 2), "but not over the whole picture");
+}
+
+/// A dark picture with one small, very bright box far behind the focus.
+fn far_light_scene() -> Option<Scene> {
+	use zenith_components::Transform;
+	use zenith_renderer::components::PointLight;
+	let mut scene = Scene::new()?;
+	scene.spawn_box(DVec3::new(0.0, 0.0, -10.0), DVec3::new(0.7, 0.7, 0.7));
+	scene.world.world_mut().spawn((
+		PointLight {
+			color: [1.0; 3],
+			intensity: 4000.0,
+			range: 20.0,
+		},
+		Transform {
+			position: DVec3::new(0.0, 0.0, -7.0),
+			..Transform::default()
+		},
+	));
+	Some(scene)
+}
+
+fn with_bokeh(desc: &mut GraphDesc, params: &[(&str, serde_json::Value)]) {
+	set_param(desc, SKY, "intensity", 0.0);
+	let id = insert_post(desc, "zenith.bokeh", "hdr", "color", params);
+	feed(desc, id, false);
+}
+
+#[test]
+fn a_light_out_of_focus_is_a_disc_and_one_in_focus_is_not() {
+	let Some(mut scene) = far_light_scene() else {
+		return;
+	};
+	edit_graph(&mut scene, |desc| set_param(desc, SKY, "intensity", 0.0));
+	scene.render_frames(4);
+	let plain = scene.image();
+	// The box is 14 m away; a tiny aperture focused on it blurs nothing.
+	let sharp_lens = [("focus_distance", 13.5.into()), ("f_stop", 22.0.into())];
+	edit_graph(&mut scene, |desc| with_bokeh(desc, &sharp_lens));
+	scene.render_frames(4);
+	assert!(plain == scene.image(), "in focus: the picture is as it was");
+
+	let open_lens = [
+		("focus_distance", 1.0.into()),
+		("f_stop", 1.4.into()),
+		("focal_length", 135.0.into()),
+		("max_radius", 10.0.into()),
+	];
+	edit_graph(&mut scene, |desc| with_bokeh(desc, &open_lens));
+	scene.render_frames(4);
+	let blurred = scene.image();
+	let lit = |image: &[[u8; 4]], x: i32, y: i32| {
+		let middle = common::SIZE.cast_signed() / 2;
+		let at = usize::try_from((middle + y) * common::SIZE.cast_signed() + middle + x).expect("inside");
+		image[at][0] > 40
+	};
+	assert!(!lit(&plain, 7, 0), "the light is small when it is sharp");
+	// Filled and round: every pixel within 6 of the middle, none past 16.
+	for y in -20_i32..=20 {
+		for x in -20_i32..=20 {
+			let far = x * x + y * y;
+			if far <= 36 {
+				assert!(lit(&blurred, x, y), "a hole in the disc at {x}, {y}");
+			} else if far > 256 {
+				assert!(!lit(&blurred, x, y), "light outside of the disc at {x}, {y}");
+			}
+		}
+	}
+}
+
+#[test]
+#[ignore = "writes the pictures of the motion blur and the bokeh to target/tmp"]
+fn write_motion_blur_and_bokeh_pictures() {
+	let (Some(mut scene), Some(mut light)) = (lit_scene(), far_light_scene()) else {
+		return;
+	};
+	let mut pictures = vec![panned(&mut scene, 0.0, 0.0, 0.5), panned(&mut scene, 1.0, 0.0, 0.5)];
+	for blades in [0, 6] {
+		edit_graph(&mut light, |desc| {
+			let old = desc
+				.nodes
+				.iter()
+				.find(|node| node.pass == "zenith.bokeh")
+				.map(|node| node.id);
+			if let Some(id) = old {
+				desc.remove_node(id);
+			}
+			with_bokeh(
+				desc,
+				&[
+					("focus_distance", 1.0.into()),
+					("f_stop", 1.4.into()),
+					("focal_length", 85.0.into()),
+					("max_radius", 16.0.into()),
+					("blades", blades.into()),
+				],
+			);
+		});
+		light.render_frames(4);
+		pictures.push(light.image());
+	}
+	std::fs::create_dir_all(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp")).expect("folder");
+	let (size, zoom) = (common::SIZE, 5);
+	let mut sheet = image::RgbImage::new((size * zoom + 8) * 4, size * zoom);
+	for (i, image) in (0..).zip(&pictures) {
+		for y in 0..size * zoom {
+			for x in 0..size * zoom {
+				let p = image[((y / zoom) * size + x / zoom) as usize];
+				sheet.put_pixel(i * (size * zoom + 8) + x, y, image::Rgb([p[0], p[1], p[2]]));
+			}
+		}
+	}
+	sheet
+		.save(concat!(
+			env!("CARGO_MANIFEST_DIR"),
+			"/../../target/tmp/motion_bokeh.png"
+		))
+		.expect("write");
+}
