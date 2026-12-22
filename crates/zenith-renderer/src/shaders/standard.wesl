@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/standard 11
+// zenith-shader: Zenith/standard 12
 // The standard material, as drawn by `zenith.opaque` and `zenith.transparent`.
 //
 // Group 0: what the pass was given (camera, lights, scene, environment,
@@ -117,7 +117,7 @@ fn point_light_shadow(light: GpuLight, world: vec3<f32>, normal: vec3<f32>, nois
 		return 1.0;
 	}
 	return light_tile_light(
-		light_shadow_atlas, shadow_sampler, tile, scene.light_shadows, world, normal, to_light, noise,
+		light_shadow_atlas, shadow_sampler, tile, scene.light_shadows, scene.lamps.x, world, normal, to_light, noise,
 	);
 }
 

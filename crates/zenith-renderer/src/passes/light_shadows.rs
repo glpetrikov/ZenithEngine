@@ -12,7 +12,7 @@ use zenith_error::ZResult;
 
 use super::{
 	inputs::{CameraData, LightsData},
-	shadow::{filter_number, float_of},
+	shadow::{FILTERS, filter_number, float_of},
 	shadow_tiles::{CasterView, Casters, ShadowTile, TileBuffers, grown},
 };
 use crate::{
@@ -44,6 +44,8 @@ pub struct LightShadowInfo {
 	/// The number of lights in `tiles`, the filter, the samples, how far a
 	/// surface is moved along its normal in texels.
 	pub params: [f32; 4],
+	/// The radius of the lights, for the contact hardening.
+	pub light_size: f32,
 }
 
 /// Hands out squares of an atlas, in steps of `cell` texels.
@@ -133,6 +135,7 @@ pub struct LightShadows {
 	filter: f32,
 	samples: f32,
 	softness: f32,
+	light_size: f32,
 	casters: Casters,
 }
 
@@ -148,6 +151,7 @@ impl Default for LightShadows {
 			filter: 1.0,
 			samples: 8.0,
 			softness: 0.02,
+			light_size: 0.05,
 			casters: Casters::default(),
 		}
 	}
@@ -186,7 +190,10 @@ impl RenderPass for LightShadows {
 					.power_of_two()
 					.tooltip("The side of each of the six maps of a point light in texels"),
 			)
-			.param(ParamDesc::enumeration("filter", &["hard", "soft"], "soft").tooltip("hard: one look. soft: a blur"))
+			.param(
+				ParamDesc::enumeration("filter", &FILTERS, "soft")
+					.tooltip("hard: one look. soft: an even blur. contact_hardening: sharp at the foot, soft far away"),
+			)
 			.param(
 				ParamDesc::int("samples", 8)
 					.range(1.0, 64.0)
@@ -195,7 +202,12 @@ impl RenderPass for LightShadows {
 			.param(
 				ParamDesc::float("softness", 0.02)
 					.range(0.0, 2.0)
-					.tooltip("The radius of the blur of the edges in world units"),
+					.tooltip("The radius of the blur in world units; for contact_hardening, the widest it gets"),
+			)
+			.param(
+				ParamDesc::float("light_size", 0.05).range(0.0, 2.0).tooltip(
+					"The radius of the lamps in meters, for contact_hardening: a larger one has softer shadows",
+				),
 			)
 			.param(
 				ParamDesc::float("near", 0.05)
@@ -232,6 +244,7 @@ impl RenderPass for LightShadows {
 		self.filter = filter_number(params.str("filter"));
 		self.samples = float_of(params.int("samples"), 8.0).clamp(1.0, 64.0);
 		self.softness = float("softness", 0.02).max(0.0);
+		self.light_size = float("light_size", 0.05).max(0.0);
 		Ok(())
 	}
 
@@ -308,6 +321,7 @@ impl RenderPass for LightShadows {
 			LightShadowInfo {
 				tiles: buffer,
 				params: [count as f32, self.filter, self.samples, self.normal_bias],
+				light_size: self.light_size,
 			},
 		);
 		PassAction::Run

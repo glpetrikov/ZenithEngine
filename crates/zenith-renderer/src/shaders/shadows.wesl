@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/shadows 1
+// zenith-shader: Zenith/shadows 2
 // How a shadow map is read: the functions every shader that is lit shares.
 //
 // A map is cut into squares (`ShadowTile`). The edge of a shadow is filtered
@@ -147,13 +147,14 @@ fn point_side(offset: vec3<f32>) -> u32 {
 }
 
 // The light of a point or a spot light on a point, by one of its squares: 1 in
-// the light, 0 in the shadow. `edge` is `light_shadows` of `Scene`, `to_light`
-// the way to the light with its length.
+// the light, 0 in the shadow. `edge` is `light_shadows` of `Scene`, `size` the
+// radius of the light, `to_light` the way to the light with its length.
 fn light_tile_light(
 	atlas: texture_depth_2d,
 	compare: sampler_comparison,
 	tile: ShadowTile,
 	edge: vec4<f32>,
+	size: f32,
 	world: vec3<f32>,
 	normal: vec3<f32>,
 	to_light: vec3<f32>,
@@ -188,6 +189,19 @@ fn light_tile_light(
 	let slope = vec2<f32>(-dot(normal, across), dot(normal, up)) * 2.0 * tile.params.x / (max(facing, 0.1) * distance);
 	// From world units to a share of the square, not less than a texel.
 	let side = 2.0 * length(across) * clip.w;
-	let radius = clamp(max(tile.params.w, texel) / side, 0.0, 0.1);
-	return filtered(atlas, compare, tile.rect, uv, ndc.z, slope, radius, edge.z, noise * 6.2831853);
+	let angle = noise * 6.2831853;
+	var radius = tile.params.w;
+	if (edge.y == FILTER_CONTACT) {
+		let search = clamp(max(radius, texel) / side, 0.0, 0.1);
+		let gap = blocker_gap(atlas, tile.rect, uv, ndc.z, slope, search, edge.z, angle);
+		if (gap <= 0.0) {
+			return 1.0;
+		}
+		// The half shadow behind an edge is as wide as the light, times the way
+		// from the edge to here over the way from the light to the edge. With a
+		// depth of `near / w` that is the gap over the depth here.
+		radius = min(size * gap / ndc.z, radius);
+	}
+	radius = clamp(max(radius, texel) / side, 0.0, 0.1);
+	return filtered(atlas, compare, tile.rect, uv, ndc.z, slope, radius, edge.z, angle);
 }

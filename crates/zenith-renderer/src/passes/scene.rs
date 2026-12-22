@@ -138,6 +138,8 @@ pub struct SceneUniform {
 	/// The shadows of the point and spot lights: how many lights the squares
 	/// are for (0: none), the filter, the samples, the bias in texels.
 	pub light_shadows: [f32; 4],
+	/// The radius of the point and spot lights.
+	pub lamps: [f32; 4],
 }
 
 /// The stand-ins for what a graph does not give.
@@ -325,6 +327,7 @@ impl SceneBindings {
 		) {
 			(Some(view), Some(info)) => {
 				scene.light_shadows = info.params;
+				scene.lamps[0] = info.light_size;
 				(view, info.tiles)
 			}
 			_ => (defaults.shadow.clone(), defaults.no_tiles.clone()),

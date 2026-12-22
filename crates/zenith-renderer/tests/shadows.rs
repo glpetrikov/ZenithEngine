@@ -87,6 +87,39 @@ fn shade(scene: &mut Scene) -> Vec<f32> {
 	loss.into_iter().map(|loss| loss / most).collect()
 }
 
+/// The share of the light of the lamps that the shadow takes from each pixel of
+/// the middle row. The light of a lamp is not even, so it is measured, too.
+#[allow(clippy::cast_precision_loss)] // sums of three bytes
+fn lamp_share(scene: &mut Scene) -> Vec<f32> {
+	let row = |scene: &mut Scene| {
+		scene.render_frames(4);
+		let at = (SIZE / 2 * SIZE) as usize;
+		scene.image()[at..at + SIZE as usize]
+			.iter()
+			.map(|p| brightness(*p))
+			.collect::<Vec<_>>()
+	};
+	set_lamp_shadows(scene, true);
+	let shaded = row(scene);
+	set_lamp_shadows(scene, false);
+	let lit = row(scene);
+	set_lamp_intensity(scene, 0.0);
+	let dark = row(scene);
+
+	lit.iter()
+		.zip(&shaded)
+		.zip(&dark)
+		.map(|((lit, shaded), dark)| {
+			let lamp = lit - dark;
+			if lamp > 20 {
+				(lit - shaded) as f32 / lamp as f32
+			} else {
+				0.0
+			}
+		})
+		.collect()
+}
+
 /// The pixels that are neither in the light nor in the full shadow.
 fn soft_pixels(shade: &[f32]) -> usize {
 	shade.iter().filter(|x| (0.1..0.9).contains(*x)).count()
@@ -156,6 +189,53 @@ fn a_shadow_gets_softer_with_the_distance_to_its_caster() {
 		*soft = soft_pixels(&shade(&mut scene));
 	}
 	assert!(soft[1] >= soft[0] + 3, "near and far caster: {soft:?}");
+}
+
+#[test]
+fn the_shadow_of_a_lamp_gets_softer_with_the_distance_to_its_caster() {
+	let corner = Vec3::new(1.0, 0.0, -1.0);
+	for spot in [None, Some(corner)] {
+		// The width of the edges for a caster at the wall and away from it,
+		// with a small lamp and with a large one.
+		let mut soft = [[0; 2]; 2];
+		for (row, size) in soft.iter_mut().zip([0.02, 0.5]) {
+			for (soft, gap) in row.iter_mut().zip([0.4, 1.5]) {
+				let Some(mut scene) = Scene::new() else {
+					return;
+				};
+				small_maps(&mut scene);
+				scene.spawn_box(DVec3::new(0.0, 0.0, -1.1), DVec3::new(20.0, 20.0, 0.2));
+				// On the way of the light to the middle of the wall.
+				scene.spawn_box(DVec3::new(-gap, 0.0, -1.0 + gap), DVec3::new(0.6, 6.0, 0.02));
+				spawn_lamp(&mut scene, DVec3::new(-3.0, 0.0, 2.0), spot);
+				set_lamp_intensity(&mut scene, 100.0);
+				edit_graph(&mut scene, |desc| {
+					set_param(desc, LIGHT_SHADOWS, "filter", "contact_hardening");
+					set_param(desc, LIGHT_SHADOWS, "softness", 0.6);
+					set_param(desc, LIGHT_SHADOWS, "light_size", size);
+					set_param(desc, LIGHT_SHADOWS, "samples", 32);
+				});
+				scene.render_frames(4);
+				// The other edge is behind the caster if that is near, up to
+				// the middle.
+				let share = &lamp_share(&mut scene)[SIZE as usize / 2..];
+				assert!(
+					share[1] > 0.9,
+					"{spot:?}, {size}, {gap}: a full shadow in the middle, {share:?}"
+				);
+				*soft = soft_pixels(share);
+			}
+		}
+		let [small, large] = soft;
+		assert!(
+			large[1] >= large[0] + 3,
+			"{spot:?}, small and large lamps, near and far casters: {small:?}, {large:?}"
+		);
+		assert!(
+			large[1] >= small[1] + 3,
+			"{spot:?}, small and large lamps: {small:?}, {large:?}"
+		);
+	}
 }
 
 #[test]
@@ -260,6 +340,19 @@ fn set_lamp_shadows(scene: &mut Scene, on: bool) {
 	}
 }
 
+/// Lamps of this strength that reach 30 m.
+fn set_lamp_intensity(scene: &mut Scene, intensity: f32) {
+	let world = scene.world.world_mut();
+	for mut light in world.query::<&mut PointLight>().iter_mut(world) {
+		light.intensity = intensity;
+		light.range = 30.0;
+	}
+	for mut light in world.query::<&mut SpotLight>().iter_mut(world) {
+		light.intensity = intensity;
+		light.range = 30.0;
+	}
+}
+
 /// How much darker the shadows of the lamps make each pixel.
 fn lamp_shade(scene: &mut Scene) -> Vec<i32> {
 	set_lamp_shadows(scene, false);
@@ -336,8 +429,9 @@ fn a_lamp_does_not_make_a_surface_shade_itself() {
 		scene.spawn_box(DVec3::new(0.0, 0.0, -4.0), DVec3::new(30.0, 20.0, 1.0));
 		scene.look(DVec3::new(0.0, 3.0, 4.0), 0.0, -0.4);
 		spawn_lamp(&mut scene, DVec3::new(-1.0, 2.0, 0.0), spot);
-		for (filter, softness) in [("hard", 0.0), ("soft", 0.02), ("soft", 0.2)] {
+		for (filter, softness) in [("hard", 0.0), ("soft", 0.02), ("soft", 0.2), ("contact_hardening", 0.2)] {
 			edit_graph(&mut scene, |desc| {
+				set_param(desc, LIGHT_SHADOWS, "light_size", 0.2);
 				set_param(desc, LIGHT_SHADOWS, "filter", filter);
 				set_param(desc, LIGHT_SHADOWS, "softness", softness);
 			});
@@ -634,6 +728,43 @@ fn write_lamp_shadow_pictures() {
 		pictures.push(scene.image());
 	}
 	write_sheet("lamp_shadows", (512, 384), &pictures);
+}
+
+#[test]
+#[ignore = "writes pictures of the shadows of lamps, even and contact hardening, to target/tmp"]
+fn write_lamp_contact_hardening_pictures() {
+	let mut pictures = Vec::new();
+	for (spot, filter) in [
+		(None, "soft"),
+		(None, "contact_hardening"),
+		(Some(Vec3::new(0.35, -0.7, -1.0)), "contact_hardening"),
+	] {
+		let Some(mut scene) = Scene::new() else {
+			return;
+		};
+		scene.resize((512, 384));
+		scene.spawn_box(DVec3::new(0.0, -0.75, 0.0), DVec3::new(60.0, 1.0, 60.0));
+		// A pole that stands on the floor, and a board on two legs.
+		scene.spawn_box(DVec3::new(-0.9, 0.75, -0.6), DVec3::new(0.08, 1.0, 0.08));
+		scene.spawn_box(DVec3::new(0.6, 0.7, -0.6), DVec3::new(0.8, 0.05, 0.5));
+		for x in [0.05, 1.15] {
+			scene.spawn_box(DVec3::new(x, 0.35, -0.6), DVec3::new(0.05, 0.46, 0.05));
+		}
+		scene.look(DVec3::new(0.5, 1.6, 1.9), 0.0, -0.6);
+		edit_graph(&mut scene, |desc| {
+			set_param(desc, LIGHT_SHADOWS, "size", 4096);
+			set_param(desc, LIGHT_SHADOWS, "filter", filter);
+			let softness = if filter == "soft" { 0.05 } else { 0.6 };
+			set_param(desc, LIGHT_SHADOWS, "softness", softness);
+			set_param(desc, LIGHT_SHADOWS, "light_size", 0.25);
+			set_param(desc, LIGHT_SHADOWS, "samples", 32);
+		});
+		spawn_lamp(&mut scene, DVec3::new(-1.4, 2.4, 0.8), spot);
+		set_lamp_shadows(&mut scene, true);
+		scene.render_frames(5);
+		pictures.push(scene.image());
+	}
+	write_sheet("lamp_contact_hardening", (512, 384), &pictures);
 }
 
 /// A floor with some boxes and a thin pole, seen from the side.
