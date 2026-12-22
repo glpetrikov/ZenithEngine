@@ -520,7 +520,7 @@ together.
 | `zenith.transparent` | `camera`, `meshes`, `lights` (optional), `environment` (optional), `color` (write), `depth` (read), `shadow_map` (optional) | `color` (pass-through) | none |
 | `zenith.sprites` | `camera`, `sprites`, `color` (write), `depth` (write) | `color`, `depth` (pass-through) | `depth_test` |
 | `zenith.tonemap` | `hdr` (read), `exposure` (optional data) | `color` (creates, `ViewTarget`) | `operator`, `exposure`, `vignette` |
-| `zenith.bloom` | `hdr` (read, write) | `hdr` (pass-through) | `threshold`, `knee`, `intensity`, `levels`, `radius`, `flare_intensity`, `ghosts`, `streak_intensity`, ... |
+| `zenith.bloom` | `hdr` (read, write) | `hdr` (pass-through) | `threshold`, `knee`, `intensity`, `levels`, `radius`, `flare_intensity`, `ghosts`, `streak_intensity`, `star_intensity`, `star_rays`, `star_length`, `star_rotation`, ... |
 | `zenith.fxaa` | `hdr` (read) | `color` (creates, HDR) | `threshold`, `min_threshold`, `subpixel` |
 | `zenith.smaa` | `hdr` (read) | `color` (creates, HDR) | `threshold`, `max_steps` |
 | `zenith.taa` | `hdr`, `velocity`, `depth` (read) | `color` (creates, HDR, history) | `feedback`, `sharpness`, `samples`, `jitter_scale` |
@@ -1556,7 +1556,7 @@ them, each as its own node (or one node with switches).
 | Effect | What it looks like | Cause | How it is made | State |
 | --- | --- | --- | --- | --- |
 | **Bloom** | a soft glow around bright areas | light scattering in the eye or the lens | a chain of downsamples and upsamples of the bright part, added back | done, stage 14.2 |
-| **Glare / starburst** | rays or a star from a bright point | diffraction at the aperture blades and the lashes | a streak filter: the bright part is smeared along a few directions (4, 6, 8 rays, a rotation) | planned, stage 14.2 |
+| **Glare / starburst** | rays or a star from a bright point | diffraction at the aperture blades and the lashes | a streak filter: the bright part is smeared along a few directions (2 to 8 rays, a rotation; the `star_` parameters of `zenith.bloom`) | done, stage 14.2 |
 | **Anamorphic streak** | one long horizontal (often blue) line | the cylindrical lens of a cinema camera | a streak filter along X only, tinted | done (no tint), stage 14.2 |
 | **Lens flare: ghosts** | a row of colored discs on the line through the screen center | reflections between the lens elements | the bright part is mirrored through the center and repeated with a tint (screen space), or sprites placed along the line | done, stage 14.2 |
 | **Lens flare: halo** | a ring around the center | the same, the ring is the shape of the aperture | a ring sampled from the mirrored bright part | done, stage 14.2 |

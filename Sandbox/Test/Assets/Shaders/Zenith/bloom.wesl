@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/bloom 1
+// zenith-shader: Zenith/bloom 2
 // Bloom and lens effects. Every entry reads the texture at binding 2 (the
 // source) and writes one pixel; the pass chains them: a bright pass, a chain of
 // downsamples, upsamples that add up, the lens effects, and the last add into
@@ -11,6 +11,8 @@
 //         w the chromatic shift.
 //   p[3]: x the strength of the ghosts, y of the halo, z of the streak, w its
 //         length in texels.
+//   p[4]: for `star`: xy from one sample to the next (uv), z what is left of
+//         the light after that way, w the strength.
 
 struct Params {
 	p: array<vec4<f32>, 16>,
@@ -144,6 +146,28 @@ fn flare(in: VertexOutput) -> @location(0) vec4<f32> {
 	let halo_at = fract(uv + halo_vec);
 	let halo = fetch(halo_at, shift) * ring(halo_at);
 	return vec4<f32>(ghosts * params.p[3].x + halo * params.p[3].y, 0.0);
+}
+
+// A step of a ray of a star: the light goes along the ray and fades. The next
+// step reads this one four times as far apart. The weights add up to 1, so a
+// ray has the light of the point it comes from.
+@fragment
+fn star(in: VertexOutput) -> @location(0) vec4<f32> {
+	let fade = params.p[4].z;
+	var sum = vec3<f32>(0.0);
+	var weight = 0.0;
+	var w = 1.0;
+	for (var i = 0; i < 4; i++) {
+		let at = in.uv - params.p[4].xy * f32(i);
+		// There is no light outside of the picture: the sampler would repeat
+		// its edge.
+		if (all(at >= vec2<f32>(0.0)) && all(at <= vec2<f32>(1.0))) {
+			sum += textureSampleLevel(source, linear_sampler, at, 0.0).rgb * w;
+		}
+		weight += w;
+		w *= fade;
+	}
+	return vec4<f32>(sum / weight * params.p[4].w, 0.0);
 }
 
 // A streak along x (an anamorphic lens): the bright spots, stretched.

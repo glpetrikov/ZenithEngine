@@ -214,6 +214,129 @@ fn lens_flare_and_streaks_add_light() {
 	assert!(streak > off, "streaks add light: {off} then {streak}");
 }
 
+/// A small bright thing in the dark, 256 pixels square, with a star of `rays`
+/// that is turned by `rotation` degrees.
+fn star_picture(scene: &mut Scene, intensity: f64, rays: u32, rotation: f64, length: f64) -> Vec<[u8; 4]> {
+	edit_graph(scene, |desc| {
+		let old = desc
+			.nodes
+			.iter()
+			.find(|node| node.pass == "zenith.bloom")
+			.map(|node| node.id);
+		if let Some(id) = old {
+			desc.remove_node(id);
+		}
+		set_param(desc, SKY, "intensity", 0.0);
+		set_param(desc, TONEMAP, "operator", "none");
+		insert_post(
+			desc,
+			"zenith.bloom",
+			"hdr",
+			"hdr",
+			&[
+				("intensity", 0.0.into()),
+				("star_intensity", intensity.into()),
+				("star_rays", rays.into()),
+				("star_rotation", rotation.into()),
+				("star_length", length.into()),
+			],
+		);
+	});
+	scene.render_frames(4);
+	scene.image()
+}
+
+#[test]
+fn a_bright_point_has_a_star_with_the_rays_it_is_asked_for() {
+	const SIDE: f32 = 256.0;
+	let Some(mut scene) = far_light_scene() else {
+		return;
+	};
+	scene.resize((256, 256));
+	let plain = star_picture(&mut scene, 0.0, 6, 0.0, 0.5);
+	// The brightness at `radius` pixels from the middle, `angle` degrees from
+	// the top, counterclockwise.
+	let at = |image: &[[u8; 4]], angle: f32, radius: f32| {
+		let (left, up) = angle.to_radians().sin_cos();
+		let x = SIDE.mul_add(0.5, -left * radius);
+		let y = SIDE.mul_add(0.5, -up * radius);
+		#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // inside of the picture
+		let pixel = image[y as usize * SIDE as usize + x as usize];
+		pixel[..3].iter().map(|&v| u32::from(v)).sum::<u32>()
+	};
+	assert!(at(&plain, 0.0, 40.0) < 6, "the picture is dark around the light");
+	for (rays, rotation) in [(4_u16, 0.0_f32), (4, 45.0), (6, 0.0), (5, 0.0), (8, 10.0)] {
+		let image = star_picture(&mut scene, 0.2, rays.into(), rotation.into(), 0.5);
+		for ray in 0..rays {
+			let angle = (360.0 / f32::from(rays)).mul_add(f32::from(ray), rotation);
+			let on = at(&image, angle, 40.0);
+			let between = at(&image, angle + 180.0 / f32::from(rays), 40.0);
+			assert!(
+				on > 40 && on > between * 3,
+				"{rays} rays, {rotation} degrees: {on} on ray {ray}, {between} beside it"
+			);
+			let farther = at(&image, angle, 70.0);
+			assert!(farther < on, "a ray fades: {on}, then {farther}");
+		}
+	}
+	let short = star_picture(&mut scene, 0.2, 4, 0.0, 0.1);
+	let long = star_picture(&mut scene, 0.2, 4, 0.0, 0.5);
+	let (near, far) = (at(&short, 0.0, 60.0), at(&long, 0.0, 60.0));
+	assert!(far > near + 20, "a longer star reaches farther: {near}, {far}");
+}
+
+#[test]
+#[ignore = "writes pictures of stars around lights to target/tmp"]
+fn write_star_pictures() {
+	use zenith_components::Transform;
+	use zenith_renderer::components::PointLight;
+	let mut pictures = Vec::new();
+	for (rays, rotation, intensity) in [(6, 0.0, 0.0), (6, 0.0, 3.0), (4, 45.0, 3.0), (8, 0.0, 3.0)] {
+		let Some(mut scene) = Scene::new() else {
+			return;
+		};
+		scene.resize((512, 384));
+		scene.spawn_box(DVec3::new(0.0, -2.0, -10.0), DVec3::new(30.0, 0.2, 30.0));
+		for (x, y, z, color) in [
+			(-3.0, 0.6, -4.0, [1.0, 0.75, 0.5]),
+			(0.6, 1.4, -8.0, [0.6, 0.8, 1.0]),
+			(3.4, 0.2, -3.0, [1.0, 0.95, 0.85]),
+			(2.2, 1.6, -14.0, [1.0, 0.4, 0.3]),
+		] {
+			let at = DVec3::new(x, y, z);
+			scene.spawn_box(at, DVec3::splat(0.12));
+			let light = PointLight {
+				color,
+				intensity: 60.0,
+				range: 12.0,
+				..PointLight::default()
+			};
+			let transform = Transform {
+				position: at + DVec3::new(0.0, 0.0, 0.35),
+				..Transform::default()
+			};
+			scene.world.world_mut().spawn((light, transform));
+		}
+		edit_graph(&mut scene, |desc| {
+			set_param(desc, SKY, "intensity", 0.01);
+			insert_post(
+				desc,
+				"zenith.bloom",
+				"hdr",
+				"hdr",
+				&[
+					("star_intensity", intensity.into()),
+					("star_rays", rays.into()),
+					("star_rotation", rotation.into()),
+				],
+			);
+		});
+		scene.render_frames(6);
+		pictures.push(scene.image());
+	}
+	common::write_sheet("stars", (512, 384), &pictures);
+}
+
 /// Puts an anti-aliasing node in front of the tone mapper.
 fn with_aa(desc: &mut GraphDesc, pass: &str) {
 	insert_post(desc, pass, "hdr", "color", &[]);
