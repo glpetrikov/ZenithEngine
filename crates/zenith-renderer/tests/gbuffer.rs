@@ -268,23 +268,31 @@ fn the_picture_is_drawn_at_another_scale() {
 	};
 	scene.spawn_cube(DVec3::ZERO);
 	scene.render_frames(30);
-	let plain = scene.image();
+	// The mean of a square in the middle: one pixel of the bricks is another
+	// one at another scale.
+	let middle = |image: &[[u8; 4]]| {
+		let size = SIZE as usize;
+		let side = size / 2 - 4..size / 2 + 4;
+		[0, 1, 2].map(|channel| {
+			let sum: u32 = side
+				.clone()
+				.flat_map(|y| side.clone().map(move |x| y * size + x))
+				.map(|at| u32::from(image[at][channel]))
+				.sum();
+			sum / 64
+		})
+	};
+	let plain = middle(&scene.image());
 	for scale in [50, 200] {
 		scene.world.world_mut().insert_resource(RenderSettings {
 			render_scale: scale,
 			..RenderSettings::default()
 		});
 		scene.render_frames(2);
-		let scaled = scene.image();
-		let middle = (SIZE * SIZE / 2 + SIZE / 2) as usize;
-		let [r, g, b, _] = scaled[middle];
-		let [pr, pg, pb, _] = plain[middle];
-		let close = |a: u8, b: u8| a.abs_diff(b) < 12;
+		let scaled = middle(&scene.image());
 		assert!(
-			close(r, pr) && close(g, pg) && close(b, pb),
-			"scale {scale}: the middle of the cube is the same, {:?} and {:?}",
-			scaled[middle],
-			plain[middle]
+			(0..3).all(|i| scaled[i].abs_diff(plain[i]) < 12),
+			"scale {scale}: the middle of the cube is the same, {scaled:?} and {plain:?}"
 		);
 	}
 }

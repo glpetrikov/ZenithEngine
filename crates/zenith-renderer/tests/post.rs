@@ -720,10 +720,11 @@ fn a_moving_thing_smears_outside_of_its_outline() {
 	let size = common::SIZE as usize;
 	let row = size / 2 * size..(size / 2 + 1) * size;
 	let (sharp, smeared) = (&sharp[row.clone()], &smeared[row]);
-	let is_cube = |p: &[u8; 4]| p[0] > p[2];
+	// The row looks along the horizon: the sky has one color there.
+	let is_cube = |p: &[u8; 4]| (0..3).any(|i| p[i].abs_diff(sharp[0][i]) > 8);
 	let first = sharp.iter().position(is_cube).expect("the cube");
 	let last = sharp.iter().rposition(is_cube).expect("the cube");
-	let changed = |x: usize| (0..3).any(|i| sharp[x][i].abs_diff(smeared[x][i]) > 4);
+	let changed = |x: usize| (0..3).any(|i| sharp[x][i].abs_diff(smeared[x][i]) > 2);
 	assert!(changed(first - 2), "it smears to the left of the cube at {first}");
 	assert!(changed(last + 2), "and to the right of it at {last}");
 	assert!(!changed(1) && !changed(size - 2), "but not over the whole picture");

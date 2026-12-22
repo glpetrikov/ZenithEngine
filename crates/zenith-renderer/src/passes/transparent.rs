@@ -28,6 +28,7 @@ impl RenderPass for Transparent {
 			.input(InputDesc::read("meshes", SlotKind::data(data::MESHES)))
 			.input(InputDesc::read("shadow_map", SlotKind::Depth).optional())
 			.input(InputDesc::read("light_shadows", SlotKind::Depth).optional())
+			.input(InputDesc::read("environment_light", SlotKind::data(data::ENVIRONMENT_LIGHT)).optional())
 			.input(InputDesc::read("light_grid", SlotKind::Buffer).optional())
 			.input(InputDesc::write("color", SlotKind::Color))
 			.input(InputDesc::read("depth", SlotKind::Depth))

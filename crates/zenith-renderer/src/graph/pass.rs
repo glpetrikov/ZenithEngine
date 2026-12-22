@@ -45,6 +45,8 @@ pub mod data {
 	pub const CAMERA: &str = "camera";
 	pub const LIGHTS: &str = "lights";
 	pub const ENVIRONMENT: &str = "environment";
+	/// The light of the environment, ready for shading.
+	pub const ENVIRONMENT_LIGHT: &str = "environment_light";
 	pub const MESHES: &str = "meshes";
 	pub const SPRITES: &str = "sprites";
 	/// The pyramid of the depth of the last frame, for occlusion culling.

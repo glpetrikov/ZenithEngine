@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/standard 9
+// zenith-shader: Zenith/standard 10
 // The standard material, as drawn by `zenith.opaque` and `zenith.transparent`.
 //
 // Group 0: what the pass was given (camera, lights, scene, environment,
@@ -7,9 +7,10 @@
 //
 // The lighting is Lambert for the diffuse part and Blinn-Phong for the
 // specular one, with the shininess taken from the roughness. The environment
-// is an equirectangular picture: a blurry look at it (a high mip level) is
-// the ambient light, a look along the reflection (a level that grows with the
-// roughness) is the reflection.
+// is an equirectangular picture with a level for each roughness, for the
+// reflections, and spherical harmonics for the matte part. If the graph has no
+// `zenith.environment_light` node it is the picture of the sky itself, and a
+// blurry look at it (a high mip level) is the ambient light.
 
 import package::Zenith::common::{
 	Camera, Lights, GpuLight, Scene, ShadowTile, Material, GRID_X, GRID_Y, GRID_Z, world_position, clip_position,
@@ -27,6 +28,7 @@ import package::Zenith::shadows::{pixel_noise, sun_tile_light, point_side, light
 @group(0) @binding(8) var<storage, read> light_grid: array<u32>;
 @group(0) @binding(9) var light_shadow_atlas: texture_depth_2d;
 @group(0) @binding(10) var<storage, read> light_shadow_tiles: array<ShadowTile>;
+@group(0) @binding(11) var<storage, read> sky_harmonics: array<vec4<f32>, 9>;
 
 @group(1) @binding(0) var<uniform> material: Material;
 @group(1) @binding(1) var base_texture: texture_2d<f32>;
@@ -204,6 +206,35 @@ fn sun_light(world: vec3<f32>, normal: vec3<f32>, to_light: vec3<f32>, noise: f3
 	return 1.0;
 }
 
+// The light of the sky on a white matte surface that looks along `n`.
+fn sky_irradiance(n: vec3<f32>) -> vec3<f32> {
+	let light = sky_harmonics[0].rgb * 0.282095
+		+ (sky_harmonics[1].rgb * n.y + sky_harmonics[2].rgb * n.z + sky_harmonics[3].rgb * n.x) * 0.488603
+		+ (sky_harmonics[4].rgb * n.x * n.y + sky_harmonics[5].rgb * n.y * n.z + sky_harmonics[7].rgb * n.x * n.z) * 1.092548
+		+ sky_harmonics[6].rgb * 0.315392 * (3.0 * n.z * n.z - 1.0)
+		+ sky_harmonics[8].rgb * 0.546274 * (n.x * n.x - n.y * n.y);
+	return max(light, vec3<f32>(0.0));
+}
+
+// The sky as a surface of `roughness` mirrors it along `direction`.
+fn sky_reflection(direction: vec3<f32>, roughness: f32) -> vec3<f32> {
+	let level = roughness * scene.params.w;
+	var uv = equirect(direction);
+	// The picture goes around, but not over the poles.
+	let edge = 0.5 / f32(textureDimensions(env_texture, u32(ceil(level))).y);
+	uv.y = clamp(uv.y, edge, 1.0 - edge);
+	return textureSampleLevel(env_texture, env_sampler, uv, level).rgb;
+}
+
+// How much of the reflected light a surface gives back, summed over the lobe of
+// GGX: x times the color at a right angle, plus y (the fit of Karis to the usual
+// lookup table).
+fn environment_brdf(roughness: f32, facing: f32) -> vec2<f32> {
+	let r = roughness * vec4<f32>(-1.0, -0.0275, -0.572, 0.022) + vec4<f32>(1.0, 0.0425, 1.04, -0.04);
+	let a = min(r.x * r.x, exp2(-9.28 * facing)) * r.x + r.y;
+	return vec2<f32>(-1.04, 1.04) * a + r.zw;
+}
+
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 	// The alpha test is at level 0 of the texture, like the pre-pass: they keep the
@@ -264,8 +295,15 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 		}
 	}
 
-	var ambient = lights.ambient.rgb * diffuse_color;
-	if (scene.params.y > 0.5) {
+	var ambient = scene.ambient.rgb * diffuse_color;
+	if (scene.params.y > 1.5) {
+		let brdf = environment_brdf(roughness, max(dot(normal, view_dir), 0.0));
+		let given_back = specular_color * brdf.x + brdf.y;
+		let reflection = sky_reflection(reflect(-view_dir, normal), roughness);
+		// What is mirrored does not go into the matte part.
+		ambient += scene.params.z * sky_irradiance(normal) * diffuse_color * (vec3<f32>(1.0) - given_back);
+		ambient += scene.params.x * reflection * given_back;
+	} else if (scene.params.y > 0.5) {
 		let max_lod = scene.params.w;
 		let irradiance = textureSampleLevel(env_texture, env_sampler, equirect(normal), max_lod).rgb;
 		let reflected = reflect(-view_dir, normal);

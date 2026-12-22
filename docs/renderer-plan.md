@@ -528,6 +528,7 @@ together.
 | `zenith.fog` | `hdr`, `depth` (read) | `color` (HDR) | `color`, `density`, `height_falloff`, `base_height`, `start_distance`, `max_opacity`, `sky_fog`, `sky_distance` |
 | `zenith.color_grade` | `hdr` (read) | `color` (HDR) | `exposure`, `temperature`, `tint`, `contrast`, `saturation`, `gain`, `lift`, `gamma`, `lut`, `lut_size`, `lut_strength` |
 | `zenith.light_shadows` | `camera`, `lights`, `meshes` | `light_shadows` (creates, `Depth`, `FromParam("size")`, with a `LightShadowInfo` note) | `size`, `spot_size`, `point_size`, `filter`, `samples`, `softness`, `near`, `bias`, `normal_bias` |
+| `zenith.environment_light` | `environment` | `environment_light` (data) | `diffuse`, `specular`, `max_brightness`, `flat_ambient` |
 | `zenith.motion_blur` | `hdr`, `velocity`, `depth` (read) | `color` (HDR) | `shutter`, `max_blur`, `samples` |
 | `zenith.bokeh` | `hdr`, `depth` (read) | `color` (HDR) | `focus_distance`, `focal_length`, `f_stop`, `sensor_width`, `max_radius`, `samples`, `blades`, `rotation`, `highlights` |
 | `zenith.auto_exposure` | `hdr` (read) | `exposure` (data) | `compensation`, `min_ev`, `max_ev`, `speed_up`, `speed_down`, `low`, `high` |
@@ -1112,7 +1113,7 @@ graph uses like any other pass.
 | Shading | PBR (base color, roughness, metallic, normal map, alpha cutoff), forward, one pass per phase (opaque, transparent) |
 | Lights | up to 4 directional and 16 point, in one uniform buffer, every pixel loops over all of them |
 | Shadows | one directional light with up to four cascades in one map, soft edges (PCF or PCSS), the settings on the node |
-| Environment | an equirectangular picture: the sky, ambient light and reflections (no prefiltering yet, so the ambient light is sharp) |
+| Environment | an equirectangular picture: the sky, ambient light (spherical harmonics) and reflections (prefiltered) |
 | Transparency | sorted blending, no depth write |
 | 2D | sprites with an order, a UV rectangle and a tint |
 | Tone mapping | ACES, Reinhard, none; exposure |
@@ -1240,7 +1241,7 @@ number of shadowed lights is a budget, not a limit of the shader.
 | Effect | State |
 | --- | --- |
 | Image based lighting from the environment picture | done (diffuse and specular from the same picture) |
-| Prefiltered specular (roughness in the mips), irradiance as spherical harmonics, BRDF lookup | planned, stage 18 |
+| Prefiltered specular (roughness in the mips), irradiance as spherical harmonics, the split sum with an analytic fit in place of a lookup table | done, stage 18 (`zenith.environment_light`) |
 | Reflection probes (box-projected) | later |
 | SSAO, as GTAO (depth and normal) | done, stage 14.4 |
 | Screen-space reflections (hierarchical depth march) | later |

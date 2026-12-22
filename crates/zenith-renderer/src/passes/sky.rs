@@ -102,7 +102,7 @@ impl RenderPass for Sky {
 
 	fn init(&mut self, ctx: &mut InitContext<'_>) -> ZResult<()> {
 		self.layout = Some(ctx.cache.layout(&layout_entries()));
-		self.fallback = Some(default_sky(ctx.device, ctx.queue));
+		self.fallback = Some(default_sky(ctx.device, ctx.queue, 1.0));
 		if ctx.cache.named_shader(shaders::SKY).is_none() {
 			return Err(ZenithError::Other(format!("no shader {}", shaders::SKY)));
 		}
@@ -208,24 +208,30 @@ impl RenderPass for Sky {
 	}
 }
 
-/// The default sky as an equirectangular picture one pixel wide: a blue sky
-/// over a pale horizon, a grey ground under it. The rows go from the zenith
-/// (the top) to the nadir (the bottom).
-fn default_sky(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
+/// The default sky as an equirectangular picture one pixel wide.
+///
+/// A blue sky over a pale horizon, a grey ground under it. The rows go from the
+/// zenith (the top) to the nadir (the bottom). `saturation` 1 is the sky that
+/// is seen.
+pub fn default_sky(device: &wgpu::Device, queue: &wgpu::Queue, saturation: f32) -> wgpu::TextureView {
 	const ROWS: u32 = 256;
 	const ZENITH: [f32; 3] = [0.03, 0.20, 1.10];
 	const HORIZON: [f32; 3] = [0.45, 0.70, 1.15];
 	const GROUND: [f32; 3] = [0.30, 0.31, 0.33];
 	let mut texels = Vec::with_capacity(ROWS as usize * 4);
 	for row in 0..ROWS {
-		// The height of the direction: 1 at the top, -1 at the bottom.
+		// How high the direction is, as an angle: 1 at the top, -1 at the
+		// bottom.
 		let up = 1.0 - 2.0 * (row as f32 + 0.5) / ROWS as f32;
 		let sky_amount = up.clamp(0.0, 1.0).sqrt();
 		let ground_amount = ((-up) / 0.15).clamp(0.0, 1.0);
-		for channel in 0..3 {
+		let color = [0, 1, 2].map(|channel: usize| {
 			let sky = (ZENITH[channel] - HORIZON[channel]).mul_add(sky_amount, HORIZON[channel]);
-			let color = (GROUND[channel] - sky).mul_add(ground_amount, sky);
-			texels.push(half::f16::from_f32(color).to_bits());
+			(GROUND[channel] - sky).mul_add(ground_amount, sky)
+		});
+		let grey = glam::Vec3::from(color).dot(glam::Vec3::new(0.2126, 0.7152, 0.0722));
+		for channel in color {
+			texels.push(half::f16::from_f32((channel - grey).mul_add(saturation, grey)).to_bits());
 		}
 		texels.push(half::f16::from_f32(1.0).to_bits());
 	}

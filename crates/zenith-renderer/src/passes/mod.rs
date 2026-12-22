@@ -10,6 +10,7 @@ pub mod bokeh;
 pub mod color_grade;
 pub mod depth_prepass;
 pub mod editor;
+pub mod environment_light;
 pub mod fog;
 pub mod fullscreen;
 pub mod fxaa;
@@ -44,6 +45,7 @@ pub fn register(passes: &mut PassRegistry) {
 	passes.register::<inputs::InputEnvironment>();
 	passes.register::<shadow::Shadow>();
 	passes.register::<light_shadows::LightShadows>();
+	passes.register::<environment_light::EnvironmentLight>();
 	passes.register::<sky::Sky>();
 	passes.register::<transparent::Transparent>();
 	passes.register::<inputs::InputSprites>();

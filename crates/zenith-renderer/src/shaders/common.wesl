@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/common 7
+// zenith-shader: Zenith/common 8
 // The structs the passes that draw meshes agree on with the shaders: the
 // camera, the lights and the scene (group 0) and the material (group 1). Their
 // Rust twins are `CameraUniform`, `LightsUniform`, `SceneUniform` and
@@ -95,9 +95,13 @@ struct SunShadow {
 
 struct Scene {
 	sun: SunShadow,
-	// x: the intensity of the environment, y: 1 if there is one, w: the last
-	// mip level of the environment.
+	// The environment. x: how strong it is in reflections, y: 0 there is none, 1
+	// the picture itself, 2 made ready by `zenith.environment_light` (a level for
+	// each roughness, and the harmonics), z: how strong it is on matte surfaces,
+	// w: the last mip level of the picture.
 	params: vec4<f32>,
+	// rgb: the flat ambient light.
+	ambient: vec4<f32>,
 	// x: near, y: slices per unit of ln(distance), z: 1 if the grid of lights
 	// is there (else every light is looked at).
 	cluster: vec4<f32>,

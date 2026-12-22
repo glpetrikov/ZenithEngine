@@ -34,6 +34,13 @@ final grade) is part of the plan.
   light, the nearest lights first while there is room; a light that does not
   fit shines without a shadow. Params: `size`, `spot_size`, `point_size`,
   `filter` (hard, soft), `samples`, `softness`, `near`, `bias`, `normal_bias`.
+- **Light of the sky (stage 18).** `environment_light` turns the picture of the
+  sky (or the default sky) into spherical harmonics for matte surfaces and a
+  picture blurred for each roughness (GGX) for reflections, once and again when
+  the sky changes. The Fresnel term is the fit of Karis, not a table. With the
+  node the flat ambient light of `input_lights` is left out unless
+  `flat_ambient` is on. Params: `diffuse`, `specular`, `max_brightness`,
+  `flat_ambient`.
 - **Passes.** `input_meshes`, `input_sprites`, `shadow`, `opaque`, `sky`,
   `transparent`, `sprites`, `tonemap` (`operator`: aces, reinhard, agx, neutral, none; `exposure`;
   `vignette`; reads the optional `exposure` data of `auto_exposure`),

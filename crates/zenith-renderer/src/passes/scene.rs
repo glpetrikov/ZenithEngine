@@ -12,6 +12,7 @@ use bytemuck::{Pod, Zeroable};
 use zenith_error::{ZResult, ZenithError};
 
 use super::{
+	environment_light::EnvironmentLightData,
 	inputs::{CameraData, EnvironmentData, IndirectDraws, LightsData, MeshesData},
 	light_shadows::LightShadowInfo,
 	shadow::ShadowInfo,
@@ -28,7 +29,7 @@ use crate::{
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 /// The layout of group 0 of the passes that draw meshes.
-pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 11] {
+pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 12] {
 	let uniform = |binding, size: usize| wgpu::BindGroupLayoutEntry {
 		binding,
 		visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -98,8 +99,12 @@ pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 11] {
 			count: None,
 		},
 		storage(10, size_of::<ShadowTile>() as u64),
+		storage(11, HARMONICS_SIZE),
 	]
 }
+
+/// Nine colors: the harmonics of [`EnvironmentLightData`].
+const HARMONICS_SIZE: u64 = 9 * 16;
 
 /// `Scene` of `standard.wgsl`.
 #[repr(C)]
@@ -107,9 +112,13 @@ pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 11] {
 pub struct SceneUniform {
 	/// The shadow of the sun; all zeros: there is none.
 	pub sun: ShadowInfo,
-	/// The intensity of the environment, 1 if there is one, nothing, the last
-	/// mip level of the environment.
+	/// The strength of the reflections of the environment, 1 if there is a
+	/// picture and 2 if there is one made ready ([`EnvironmentLightData`]), the
+	/// strength of its light on matte surfaces, the last mip level of the
+	/// picture.
 	pub params: [f32; 4],
+	/// The flat ambient light.
+	pub ambient: [f32; 4],
 	/// The near plane, the slices per unit of ln(distance), 1 if there is a
 	/// grid of lights.
 	pub cluster: [f32; 4],
@@ -129,6 +138,7 @@ struct Defaults {
 	no_point_lights: wgpu::Buffer,
 	no_grid: wgpu::Buffer,
 	no_tiles: wgpu::Buffer,
+	no_harmonics: wgpu::Buffer,
 }
 
 /// What a view keeps between frames: its own scene buffer.
@@ -208,7 +218,7 @@ impl SceneBindings {
 		let storage = |label| {
 			ctx.device.create_buffer(&wgpu::BufferDescriptor {
 				label: Some(label),
-				size: size_of::<GpuLight>().max(size_of::<ShadowTile>()) as u64,
+				size: HARMONICS_SIZE.max(size_of::<ShadowTile>() as u64),
 				usage: wgpu::BufferUsages::STORAGE,
 				mapped_at_creation: false,
 			})
@@ -220,6 +230,7 @@ impl SceneBindings {
 			no_point_lights: storage("Zenith No Point Lights"),
 			no_grid: storage("Zenith No Light Grid"),
 			no_tiles: storage("Zenith No Light Shadows"),
+			no_harmonics: storage("Zenith No Sky Light"),
 		});
 	}
 
@@ -249,12 +260,25 @@ impl SceneBindings {
 		let shadow = ctx.texture("shadow_map").cloned();
 		let shadow_info = ctx.note::<ShadowInfo>("shadow_map").copied();
 
-		let env_view = environment.as_ref().and_then(|env| env.texture.clone());
-		let mut scene = SceneUniform::default();
-		if let (Some(environment), Some(_)) = (&environment, &env_view) {
-			scene.params[0] = environment.intensity;
-			scene.params[1] = 1.0;
-			scene.params[3] = environment.mip_levels.saturating_sub(1) as f32;
+		let sky_light = ctx.data::<EnvironmentLightData>("environment_light").cloned();
+		let mut env_view = environment.as_ref().and_then(|env| env.texture.clone());
+		let mut scene = SceneUniform {
+			ambient: lights_data.as_ref().map_or([0.0; 4], |lights| lights.uniform.ambient),
+			..SceneUniform::default()
+		};
+		if let Some(light) = &sky_light {
+			env_view = Some(light.specular.clone());
+			scene.params = [light.glossy, 2.0, light.diffuse, light.levels.saturating_sub(1) as f32];
+			if !light.flat_ambient {
+				scene.ambient = [0.0; 4];
+			}
+		} else if let (Some(environment), Some(_)) = (&environment, &env_view) {
+			scene.params = [
+				environment.intensity,
+				1.0,
+				environment.intensity,
+				environment.mip_levels.saturating_sub(1) as f32,
+			];
 		}
 		// A grid with no room for the lights of the view was not filled: every
 		// light is looked at then.
@@ -321,55 +345,64 @@ impl SceneBindings {
 			),
 		};
 		let env_view = env_view.as_ref().unwrap_or(&defaults.environment);
-		self.group = Some(ctx.bind_group(
-			&layout,
-			&[
-				wgpu::BindGroupEntry {
-					binding: 0,
-					resource: camera.buffer.as_entire_binding(),
-				},
-				wgpu::BindGroupEntry {
-					binding: 1,
-					resource: lights.as_entire_binding(),
-				},
-				wgpu::BindGroupEntry {
-					binding: 2,
-					resource: scene_buffer.as_entire_binding(),
-				},
-				wgpu::BindGroupEntry {
-					binding: 3,
-					resource: wgpu::BindingResource::TextureView(env_view),
-				},
-				wgpu::BindGroupEntry {
-					binding: 4,
-					resource: wgpu::BindingResource::Sampler(&env_sampler),
-				},
-				wgpu::BindGroupEntry {
-					binding: 5,
-					resource: wgpu::BindingResource::TextureView(&shadow_view),
-				},
-				wgpu::BindGroupEntry {
-					binding: 6,
-					resource: wgpu::BindingResource::Sampler(&shadow_sampler),
-				},
-				wgpu::BindGroupEntry {
-					binding: 7,
-					resource: point_lights.as_entire_binding(),
-				},
-				wgpu::BindGroupEntry {
-					binding: 8,
-					resource: grid.as_entire_binding(),
-				},
-				wgpu::BindGroupEntry {
-					binding: 9,
-					resource: wgpu::BindingResource::TextureView(&atlas_view),
-				},
-				wgpu::BindGroupEntry {
-					binding: 10,
-					resource: tiles.as_entire_binding(),
-				},
-			],
-		));
+		self.group = Some(
+			ctx.bind_group(
+				&layout,
+				&[
+					wgpu::BindGroupEntry {
+						binding: 0,
+						resource: camera.buffer.as_entire_binding(),
+					},
+					wgpu::BindGroupEntry {
+						binding: 1,
+						resource: lights.as_entire_binding(),
+					},
+					wgpu::BindGroupEntry {
+						binding: 2,
+						resource: scene_buffer.as_entire_binding(),
+					},
+					wgpu::BindGroupEntry {
+						binding: 3,
+						resource: wgpu::BindingResource::TextureView(env_view),
+					},
+					wgpu::BindGroupEntry {
+						binding: 4,
+						resource: wgpu::BindingResource::Sampler(&env_sampler),
+					},
+					wgpu::BindGroupEntry {
+						binding: 5,
+						resource: wgpu::BindingResource::TextureView(&shadow_view),
+					},
+					wgpu::BindGroupEntry {
+						binding: 6,
+						resource: wgpu::BindingResource::Sampler(&shadow_sampler),
+					},
+					wgpu::BindGroupEntry {
+						binding: 7,
+						resource: point_lights.as_entire_binding(),
+					},
+					wgpu::BindGroupEntry {
+						binding: 8,
+						resource: grid.as_entire_binding(),
+					},
+					wgpu::BindGroupEntry {
+						binding: 9,
+						resource: wgpu::BindingResource::TextureView(&atlas_view),
+					},
+					wgpu::BindGroupEntry {
+						binding: 10,
+						resource: tiles.as_entire_binding(),
+					},
+					wgpu::BindGroupEntry {
+						binding: 11,
+						resource: sky_light
+							.as_ref()
+							.map_or(&defaults.no_harmonics, |light| &light.harmonics)
+							.as_entire_binding(),
+					},
+				],
+			),
+		);
 		true
 	}
 }
