@@ -20,6 +20,8 @@ pub const TONEMAP: &str = "Zenith/tonemap";
 pub const SHADOW: &str = "Zenith/shadow";
 /// How a shadow map is read, for the shaders that are lit.
 pub const SHADOWS: &str = "Zenith/shadows";
+/// The shadows of small things, from the depth of the picture.
+pub const CONTACT_SHADOWS: &str = "Zenith/contact_shadows";
 /// The light of the sky, made ready for shading (compute).
 pub const ENVIRONMENT: &str = "Zenith/environment";
 /// The sky.
@@ -75,12 +77,13 @@ pub const MIPMAP_SOURCE: &str = include_str!("mipmap.wesl");
 pub const MAGENTA: &str = "Zenith/magenta";
 
 /// The engine's copies, by name.
-pub const ENGINE: [(&str, &str); 28] = [
+pub const ENGINE: [(&str, &str); 29] = [
 	(COMMON, include_str!("common.wesl")),
 	(STANDARD, include_str!("standard.wesl")),
 	(TONEMAP, include_str!("tonemap.wesl")),
 	(SHADOW, include_str!("shadow.wesl")),
 	(SHADOWS, include_str!("shadows.wesl")),
+	(CONTACT_SHADOWS, include_str!("contact_shadows.wesl")),
 	(ENVIRONMENT, include_str!("environment.wesl")),
 	(SKY, include_str!("sky.wesl")),
 	(SPRITE, include_str!("sprite.wesl")),

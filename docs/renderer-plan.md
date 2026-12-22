@@ -528,6 +528,7 @@ together.
 | `zenith.fog` | `hdr`, `depth` (read) | `color` (HDR) | `color`, `density`, `height_falloff`, `base_height`, `start_distance`, `max_opacity`, `sky_fog`, `sky_distance` |
 | `zenith.color_grade` | `hdr` (read) | `color` (HDR) | `exposure`, `temperature`, `tint`, `contrast`, `saturation`, `gain`, `lift`, `gamma`, `lut`, `lut_size`, `lut_strength` |
 | `zenith.light_shadows` | `camera`, `lights`, `meshes` | `light_shadows` (creates, `Depth`, `FromParam("size")`, with a `LightShadowInfo` note) | `size`, `spot_size`, `point_size`, `filter`, `samples`, `softness`, `near`, `bias`, `normal_bias` |
+| `zenith.contact_shadows` | `camera`, `lights`, `depth` (read) | `contact_shadows` (`R8Unorm`, with a `ContactShadowInfo` note) | `length`, `thickness`, `bias`, `samples`, `intensity`, `distance` |
 | `zenith.environment_light` | `environment` | `environment_light` (data) | `diffuse`, `specular`, `max_brightness`, `flat_ambient` |
 | `zenith.motion_blur` | `hdr`, `velocity`, `depth` (read) | `color` (HDR) | `shutter`, `max_blur`, `samples` |
 | `zenith.bokeh` | `hdr`, `depth` (read) | `color` (HDR) | `focus_distance`, `focal_length`, `f_stop`, `sensor_width`, `max_radius`, `samples`, `blades`, `rotation`, `highlights` |
@@ -1230,7 +1231,7 @@ State: **done**, **planned** (with the stage) or **later**.
 | Point light | six faces, in an atlas (no cube arrays on the web) | done, stage 18 (`zenith.light_shadows`) |
 | Soft edge | PCF with a rotated Poisson disk, and PCSS (the radius follows the distance to the blocker); the filter is a setting of the shadow node: `hard` (hardware PCF), `soft` (a disc of PCF looks turned by a noise), `contact_hardening` (PCSS) | done for the sun, stage 18 |
 | Holes of masked materials | a caster whose material is `mask` is drawn into the map with its alpha test, so a grate casts the shadow of a grate; a solid one has no fragment stage | done, stage 18 (`shadow_tiles.rs`) |
-| Contact shadows | a short screen-space ray march toward the light, over small details | planned, stage 18 |
+| Contact shadows | a short ray march in the depth of the pre-pass toward the sun, over small details; the opaque pass takes the darker of this and the shadow map. For the sun only, and only from what the picture shows | done, stage 18 (`zenith.contact_shadows`) |
 | Shadow bias | constant, slope-scaled and normal offset together, and receiver plane bias for the wide kernels; settings of the shadow node | done, stage 18 |
 | Static shadow cache | maps of lights that did not move are kept | later |
 

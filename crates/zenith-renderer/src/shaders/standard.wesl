@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/standard 10
+// zenith-shader: Zenith/standard 11
 // The standard material, as drawn by `zenith.opaque` and `zenith.transparent`.
 //
 // Group 0: what the pass was given (camera, lights, scene, environment,
@@ -29,6 +29,7 @@ import package::Zenith::shadows::{pixel_noise, sun_tile_light, point_side, light
 @group(0) @binding(9) var light_shadow_atlas: texture_depth_2d;
 @group(0) @binding(10) var<storage, read> light_shadow_tiles: array<ShadowTile>;
 @group(0) @binding(11) var<storage, read> sky_harmonics: array<vec4<f32>, 9>;
+@group(0) @binding(12) var contact_shadows: texture_2d<f32>;
 
 @group(1) @binding(0) var<uniform> material: Material;
 @group(1) @binding(1) var base_texture: texture_2d<f32>;
@@ -266,6 +267,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 		var visibility = 1.0;
 		if (light.color.w > 0.5) {
 			visibility = sun_light(in.world, face, to_light, noise);
+			if (scene.render.z > 0.5) {
+				visibility = min(visibility, textureLoad(contact_shadows, vec2<i32>(in.clip.xy), 0).r);
+			}
 		}
 		let half_vector = normalize(to_light + view_dir);
 		let specular = specular_color * normalization * pow(max(dot(normal, half_vector), 0.0), shininess);

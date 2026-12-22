@@ -21,6 +21,10 @@ const PARAMS_BYTES: u64 = (PARAMS * 16) as u64;
 pub enum In<'a> {
 	/// A color texture that can be filtered.
 	Color(&'a wgpu::TextureView),
+	/// A texture of floats that is only read with `textureLoad`: a color
+	/// texture that cannot be filtered, or a depth texture as
+	/// `texture_2d<f32>`.
+	Unfiltered(&'a wgpu::TextureView),
 	/// A depth texture (read with `textureLoad`).
 	Depth(&'a wgpu::TextureView),
 	/// A multisampled depth texture.
@@ -100,6 +104,7 @@ impl Steps {
 		for (i, input) in desc.inputs.iter().enumerate() {
 			let ty = match input {
 				In::Color(_) => texture(wgpu::TextureSampleType::Float { filterable: true }, false),
+				In::Unfiltered(_) => texture(wgpu::TextureSampleType::Float { filterable: false }, false),
 				In::Depth(_) => texture(wgpu::TextureSampleType::Depth, false),
 				In::DepthMs(_) => texture(wgpu::TextureSampleType::Depth, true),
 				In::Storage(_) => buffer_type(wgpu::BufferBindingType::Storage { read_only: true }),
@@ -146,7 +151,9 @@ impl Steps {
 			entries.push(wgpu::BindGroupEntry {
 				binding: u32::try_from(i + 2).unwrap_or(u32::MAX),
 				resource: match input {
-					In::Color(view) | In::Depth(view) | In::DepthMs(view) => wgpu::BindingResource::TextureView(view),
+					In::Color(view) | In::Unfiltered(view) | In::Depth(view) | In::DepthMs(view) => {
+						wgpu::BindingResource::TextureView(view)
+					}
 					In::Storage(buffer) | In::Uniform(buffer) => buffer.as_entire_binding(),
 				},
 			});

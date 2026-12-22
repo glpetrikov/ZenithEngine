@@ -10,6 +10,7 @@ use glam::{DVec3, EulerRot, Quat, Vec3};
 use zenith_components::Transform;
 use zenith_filesystem::ZPath;
 use zenith_renderer::{
+	RenderSettings,
 	assets::{
 		AssetId,
 		json::{BlendMode, MaterialData},
@@ -23,6 +24,8 @@ use zenith_renderer::{
 const SHADOW: NodeId = NodeId(8);
 /// The one of the shadows of the point and spot lights.
 const LIGHT_SHADOWS: NodeId = NodeId(20);
+/// The one of the contact shadows of the sun.
+const CONTACT_SHADOWS: NodeId = NodeId(22);
 
 fn brightness(pixel: [u8; 4]) -> i32 {
 	i32::from(pixel[0]) + i32::from(pixel[1]) + i32::from(pixel[2])
@@ -492,6 +495,125 @@ fn write_grate_shadow_pictures() {
 		pictures.push(scene.image());
 	}
 	write_sheet("grate_shadows", (512, 384), &pictures);
+}
+
+/// How much darker the contact shadows make each pixel.
+fn contact_shade(scene: &mut Scene) -> Vec<i32> {
+	let mut image = |intensity: f64| {
+		edit_graph(scene, |desc| set_param(desc, CONTACT_SHADOWS, "intensity", intensity));
+		scene.render_frames(4);
+		scene.image()
+	};
+	let (without, with) = (image(0.0), image(1.0));
+	without
+		.iter()
+		.zip(&with)
+		.map(|(a, b)| brightness(*a) - brightness(*b))
+		.collect()
+}
+
+fn set_samples(scene: &mut Scene, msaa: u32) {
+	scene.world.world_mut().insert_resource(RenderSettings {
+		msaa,
+		..RenderSettings::default()
+	});
+}
+
+#[test]
+fn a_pebble_the_shadow_map_misses_has_a_contact_shadow() {
+	for msaa in [1, 4] {
+		let Some(mut scene) = Scene::new() else {
+			return;
+		};
+		set_samples(&mut scene, msaa);
+		scene.spawn_box(DVec3::new(0.0, -0.75, 0.0), DVec3::new(20.0, 1.0, 20.0));
+		// 6 cm wide, on the floor.
+		scene.spawn_box(DVec3::new(0.0, 0.03, 0.0), DVec3::splat(0.04));
+		// From the left. Its shadow is 11 cm long.
+		spawn_sun(&mut scene, -std::f32::consts::FRAC_PI_2, -0.5);
+		scene.look(DVec3::new(0.0, 0.35, 0.5), 0.0, -0.6);
+		// The floor is looked up above the pebble.
+		edit_graph(&mut scene, |desc| set_param(desc, SHADOW, "bias", 0.2));
+		scene.render_frames(4);
+		let shade = contact_shade(&mut scene);
+		let side = SIZE as usize;
+		let count = |columns: std::ops::Range<usize>| {
+			shade
+				.iter()
+				.enumerate()
+				.filter(|(at, darker)| columns.contains(&(at % side)) && **darker > 30)
+				.count()
+		};
+		let (left, right) = (count(0..side / 2 - 4), count(side / 2 + 4..side));
+		assert!(right >= 20, "{msaa} samples: {right} dark pixels behind the pebble");
+		assert_eq!(left, 0, "{msaa} samples: the side of the sun is lit");
+		let far = shade[..].iter().enumerate().filter(|(at, _)| at % side > side * 7 / 8);
+		assert!(far.clone().all(|(_, darker)| darker.abs() <= 2), "the shadow ends");
+	}
+}
+
+#[test]
+fn a_contact_shadow_does_not_shade_a_surface_with_itself() {
+	for msaa in [1, 4] {
+		// Down to a sun that almost touches the floor.
+		for pitch in [-1.2, -0.5, -0.1, -0.02] {
+			for height in [0.3, 3.0] {
+				let Some(mut scene) = Scene::new() else {
+					return;
+				};
+				set_samples(&mut scene, msaa);
+				scene.spawn_box(DVec3::new(0.0, -0.75, 0.0), DVec3::new(200.0, 1.0, 200.0));
+				spawn_sun(&mut scene, -0.9, pitch);
+				scene.look(DVec3::new(0.0, height, 0.0), 0.3, -0.25);
+				edit_graph(&mut scene, |desc| {
+					set_param(desc, CONTACT_SHADOWS, "length", 1.0);
+					set_param(desc, CONTACT_SHADOWS, "distance", 1000.0);
+				});
+				scene.render_frames(4);
+				let worst = contact_shade(&mut scene).into_iter().map(i32::abs).max();
+				assert!(
+					worst <= Some(1),
+					"{msaa} samples, the sun at {pitch}, the eye at {height}: {worst:?}"
+				);
+			}
+		}
+	}
+}
+
+#[test]
+#[ignore = "writes pictures of contact shadows to target/tmp"]
+fn write_contact_shadow_pictures() {
+	let Some(mut scene) = Scene::new() else {
+		return;
+	};
+	scene.resize((512, 384));
+	scene.spawn_box(DVec3::new(0.0, -0.75, 0.0), DVec3::new(60.0, 1.0, 60.0));
+	for i in 0..40_u32 {
+		// Spread without a pattern to see.
+		let share = |by: f64| (f64::from(i) * by).fract();
+		let side = share(0.37).mul_add(0.05, 0.015);
+		scene.spawn_box(
+			DVec3::new(
+				share(0.618).mul_add(2.4, -1.2),
+				side * 0.75,
+				share(0.755).mul_add(-2.0, 0.3),
+			),
+			DVec3::splat(side),
+		);
+	}
+	scene.spawn_box(DVec3::new(0.3, 0.225, -0.6), DVec3::splat(0.3));
+	spawn_sun(&mut scene, -1.0, -0.5);
+	scene.look(DVec3::new(0.0, 0.7, 1.2), 0.0, -0.5);
+	let mut pictures = Vec::new();
+	for intensity in [0.0, 1.0] {
+		edit_graph(&mut scene, |desc| {
+			set_param(desc, SHADOW, "size", 4096);
+			set_param(desc, CONTACT_SHADOWS, "intensity", intensity);
+		});
+		scene.render_frames(5);
+		pictures.push(scene.image());
+	}
+	write_sheet("contact_shadows", (512, 384), &pictures);
 }
 
 #[test]

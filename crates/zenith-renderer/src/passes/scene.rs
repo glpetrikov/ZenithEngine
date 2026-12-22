@@ -12,6 +12,7 @@ use bytemuck::{Pod, Zeroable};
 use zenith_error::{ZResult, ZenithError};
 
 use super::{
+	contact_shadows::ContactShadowInfo,
 	environment_light::EnvironmentLightData,
 	inputs::{CameraData, EnvironmentData, IndirectDraws, LightsData, MeshesData},
 	light_shadows::LightShadowInfo,
@@ -29,7 +30,7 @@ use crate::{
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 /// The layout of group 0 of the passes that draw meshes.
-pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 12] {
+pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 13] {
 	let uniform = |binding, size: usize| wgpu::BindGroupLayoutEntry {
 		binding,
 		visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -100,6 +101,16 @@ pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 12] {
 		},
 		storage(10, size_of::<ShadowTile>() as u64),
 		storage(11, HARMONICS_SIZE),
+		wgpu::BindGroupLayoutEntry {
+			binding: 12,
+			visibility: wgpu::ShaderStages::FRAGMENT,
+			ty: wgpu::BindingType::Texture {
+				sample_type: wgpu::TextureSampleType::Float { filterable: true },
+				view_dimension: wgpu::TextureViewDimension::D2,
+				multisampled: false,
+			},
+			count: None,
+		},
 	]
 }
 
@@ -122,7 +133,7 @@ pub struct SceneUniform {
 	/// The near plane, the slices per unit of ln(distance), 1 if there is a
 	/// grid of lights.
 	pub cluster: [f32; 4],
-	/// The size of the texture drawn into.
+	/// The size of the texture drawn into, 1 if there are contact shadows.
 	pub render: [f32; 4],
 	/// The shadows of the point and spot lights: how many lights the squares
 	/// are for (0: none), the filter, the samples, the bias in texels.
@@ -294,7 +305,13 @@ impl SceneBindings {
 				0.0,
 			];
 		}
-		scene.render = [render.0 as f32, render.1 as f32, 0.0, 0.0];
+		let contact = ctx
+			.note::<ContactShadowInfo>("contact_shadows")
+			.and_then(|_| ctx.texture("contact_shadows"))
+			.cloned();
+		let has_contact = if contact.is_some() { 1.0 } else { 0.0 };
+		let contact = contact.unwrap_or_else(|| defaults.environment.clone());
+		scene.render = [render.0 as f32, render.1 as f32, has_contact, 0.0];
 		let shadow_view = match (&shadow, shadow_info) {
 			(Some(view), Some(info)) => {
 				scene.sun = info;
@@ -399,6 +416,10 @@ impl SceneBindings {
 							.as_ref()
 							.map_or(&defaults.no_harmonics, |light| &light.harmonics)
 							.as_entire_binding(),
+					},
+					wgpu::BindGroupEntry {
+						binding: 12,
+						resource: wgpu::BindingResource::TextureView(&contact),
 					},
 				],
 			),

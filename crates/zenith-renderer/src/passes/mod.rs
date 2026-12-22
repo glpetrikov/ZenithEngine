@@ -8,6 +8,7 @@ pub mod auto_exposure;
 pub mod bloom;
 pub mod bokeh;
 pub mod color_grade;
+pub mod contact_shadows;
 pub mod depth_prepass;
 pub mod editor;
 pub mod environment_light;
@@ -45,6 +46,7 @@ pub fn register(passes: &mut PassRegistry) {
 	passes.register::<inputs::InputEnvironment>();
 	passes.register::<shadow::Shadow>();
 	passes.register::<light_shadows::LightShadows>();
+	passes.register::<contact_shadows::ContactShadows>();
 	passes.register::<environment_light::EnvironmentLight>();
 	passes.register::<sky::Sky>();
 	passes.register::<transparent::Transparent>();
