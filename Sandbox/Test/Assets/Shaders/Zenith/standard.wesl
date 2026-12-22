@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/standard 7
+// zenith-shader: Zenith/standard 8
 // The standard material, as drawn by `zenith.opaque` and `zenith.transparent`.
 //
 // Group 0: what the pass was given (camera, lights, scene, environment,
@@ -14,6 +14,7 @@
 import package::Zenith::common::{
 	Camera, Lights, GpuLight, Scene, Material, GRID_X, GRID_Y, GRID_Z, world_position, clip_position,
 };
+import package::Zenith::shadows::{pixel_noise, sun_tile_light};
 
 @group(0) @binding(0) var<uniform> camera: Camera;
 @group(0) @binding(1) var<uniform> lights: Lights;
@@ -139,28 +140,38 @@ fn cell_start(frag: vec4<f32>, world: vec3<f32>) -> u32 {
 	return ((slice * GRID_Y + tile_y) * GRID_X + tile_x) * words;
 }
 
-// How much of the light reaches the point: 1 in the light, 0 in the shadow.
-fn shadow_factor(world: vec3<f32>, normal: vec3<f32>, to_light: vec3<f32>) -> f32 {
-	if (scene.params.z < 0.5) {
-		return 1.0;
-	}
-	// Moved along the normal, more where the surface is steep to the light.
-	let slope = 1.0 - clamp(dot(normal, to_light), 0.0, 1.0);
-	let offset = normal * (scene.shadow.x * (1.0 + 2.0 * slope));
-	let light_clip = scene.shadow_matrix * vec4<f32>(world + offset, 1.0);
-	let ndc = light_clip.xyz / light_clip.w;
-	let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-	if (ndc.z < 0.0 || uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
-		return 1.0;
-	}
-	var lit = 0.0;
-	for (var x = -1; x <= 1; x++) {
-		for (var y = -1; y <= 1; y++) {
-			let shift = vec2<f32>(f32(x), f32(y)) * scene.shadow.y;
-			lit += textureSampleCompareLevel(shadow_map, shadow_sampler, uv + shift, ndc.z);
+fn cascade_light(i: u32, world: vec3<f32>, normal: vec3<f32>, to_light: vec3<f32>, noise: f32) -> f32 {
+	return sun_tile_light(
+		shadow_map, shadow_sampler, scene.sun.cascades[i], scene.sun.params, scene.sun.edge, world, normal, to_light, noise,
+	);
+}
+
+// How much of the light of the sun reaches the point: 1 in the light, 0 in the
+// shadow.
+fn sun_light(world: vec3<f32>, normal: vec3<f32>, to_light: vec3<f32>, noise: f32) -> f32 {
+	let count = u32(scene.sun.params.x);
+	let view_z = -(camera.view * vec4<f32>(world, 1.0)).z;
+	var start = 0.0;
+	for (var i = 0u; i < count; i++) {
+		let far = scene.sun.cascades[i].params.x;
+		if (view_z < far) {
+			let lit = cascade_light(i, world, normal, to_light, noise);
+			// The end of a cascade goes over into the next one, and the end of
+			// the last into the light.
+			let width = max((far - start) * scene.sun.params.w, 1e-4);
+			let over = clamp((view_z - far + width) / width, 0.0, 1.0);
+			if (over <= 0.0) {
+				return lit;
+			}
+			var next = 1.0;
+			if (i + 1u < count) {
+				next = cascade_light(i + 1u, world, normal, to_light, noise);
+			}
+			return mix(lit, next, over);
 		}
+		start = far;
 	}
-	return lit / 9.0;
+	return 1.0;
 }
 
 @fragment
@@ -184,6 +195,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 	let normalization = (shininess + 8.0) / (8.0 * PI);
 
 	var color = vec3<f32>(0.0);
+	let noise = pixel_noise(in.clip.xy);
 
 	for (var i = 0u; i < lights.counts.x; i++) {
 		let light = lights.directional[i];
@@ -191,7 +203,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 		let n_dot_l = max(dot(normal, to_light), 0.0);
 		var visibility = 1.0;
 		if (light.color.w > 0.5) {
-			visibility = shadow_factor(in.world, normalize(in.normal), to_light);
+			visibility = sun_light(in.world, normalize(in.normal), to_light, noise);
 		}
 		let half_vector = normalize(to_light + view_dir);
 		let specular = specular_color * normalization * pow(max(dot(normal, half_vector), 0.0), shininess);
@@ -221,8 +233,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 		}
 	}
 
-	var ambient
- = lights.ambient.rgb * diffuse_color;
+	var ambient = lights.ambient.rgb * diffuse_color;
 	if (scene.params.y > 0.5) {
 		let max_lod = scene.params.w;
 		let irradiance = textureSampleLevel(env_texture, env_sampler, equirect(normal), max_lod).rgb;

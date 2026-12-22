@@ -25,6 +25,7 @@ pub mod pick;
 pub mod resolve;
 pub mod scene;
 pub mod shadow;
+pub mod shadow_tiles;
 pub mod sky;
 pub mod smaa;
 pub mod sprites;

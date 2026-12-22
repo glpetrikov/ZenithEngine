@@ -1,0 +1,286 @@
+//! What the passes that draw shadow maps share.
+//!
+//! A map is cut into squares, one
+//! for each view of a light (a cascade of the sun, a spot light, a side of a
+//! point light), and [`Casters`] draws the meshes into them.
+
+use glam::{Mat4, Vec3};
+use zenith_error::{ZResult, ZenithError};
+
+use super::inputs::MeshesData;
+use crate::{
+	cache::{GpuMesh, LayoutId, PipelineId, PipelineKey},
+	graph::{ExecContext, InitContext, PrepareContext},
+	prepare::{InstanceData, culling::Frustum},
+	shaders,
+};
+
+const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+
+/// A square of a shadow map, as the shaders read it (`ShadowTile` of
+/// `common.wesl`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct ShadowTile {
+	/// The space relative to the camera to the clip space of the square.
+	pub view_proj: [[f32; 4]; 4],
+	/// The corner of the square in the map and its size, in 0..1.
+	pub rect: [f32; 4],
+	/// What it holds depends on the light, see `common.wesl`.
+	pub params: [f32; 4],
+}
+
+/// A square to draw.
+#[derive(Clone, Copy, Debug)]
+pub struct CasterView {
+	pub view_proj: Mat4,
+	/// The corner and the side, in texels.
+	pub at: [u32; 2],
+	pub side: u32,
+	/// The light is far away: what is in front of the near plane still casts a
+	/// shadow, from the plane.
+	pub directional: bool,
+}
+
+/// `Light` of `shadow.wesl`.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct CasterUniform {
+	view_proj: [[f32; 4]; 4],
+	/// x: 1 for a directional light.
+	params: [f32; 4],
+}
+
+/// What a view keeps between frames: the buffer of its matrices, and the one
+/// the shaders read the squares from (for the pass that has one).
+#[derive(Default)]
+pub struct TileBuffers {
+	matrices: Option<wgpu::Buffer>,
+	pub tiles: Option<wgpu::Buffer>,
+}
+
+/// `buffer`, made again if it is too small for `size` bytes.
+pub fn grown(
+	buffer: &mut Option<wgpu::Buffer>,
+	device: &wgpu::Device,
+	label: &str,
+	size: u64,
+	usage: wgpu::BufferUsages,
+) -> wgpu::Buffer {
+	match buffer {
+		Some(buffer) if buffer.size() >= size => buffer.clone(),
+		_ => buffer
+			.insert(device.create_buffer(&wgpu::BufferDescriptor {
+				label: Some(label),
+				size: size.next_power_of_two(),
+				usage: usage | wgpu::BufferUsages::COPY_DST,
+				mapped_at_creation: false,
+			}))
+			.clone(),
+	}
+}
+
+/// The runs of `instances` whose sphere touches the box of the light. An
+/// instance without bounds (a radius below 0) is kept.
+fn lit_ranges(frustum: &Frustum, spheres: &[[f32; 4]], instances: &std::ops::Range<u32>) -> Vec<std::ops::Range<u32>> {
+	let mut ranges = Vec::new();
+	let mut start = None;
+	for index in instances.clone() {
+		let lit = spheres.get(index as usize).is_none_or(|&[x, y, z, radius]| {
+			radius < 0.0 || frustum.intersects_box(Vec3::new(x, y, z), Vec3::splat(radius))
+		});
+		match (lit, start) {
+			(true, None) => start = Some(index),
+			(false, Some(from)) => {
+				ranges.push(from..index);
+				start = None;
+			}
+			_ => {}
+		}
+	}
+	if let Some(from) = start {
+		ranges.push(from..instances.end);
+	}
+	ranges
+}
+
+struct Item {
+	mesh: crate::assets::AssetId,
+	instances: std::ops::Range<u32>,
+}
+
+struct DrawnTile {
+	view: CasterView,
+	offset: u32,
+	items: Vec<Item>,
+}
+
+/// Draws the casters of the `meshes` slot into the squares of a shadow map.
+#[derive(Default)]
+pub struct Casters {
+	layout: Option<LayoutId>,
+	// The pass of one view is prepared and recorded before the next view's.
+	pipeline: Option<PipelineId>,
+	group: Option<wgpu::BindGroup>,
+	tiles: Vec<DrawnTile>,
+}
+
+const fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 1] {
+	[wgpu::BindGroupLayoutEntry {
+		binding: 0,
+		visibility: wgpu::ShaderStages::VERTEX,
+		ty: wgpu::BindingType::Buffer {
+			ty: wgpu::BufferBindingType::Uniform,
+			has_dynamic_offset: true,
+			min_binding_size: wgpu::BufferSize::new(size_of::<CasterUniform>() as u64),
+		},
+		count: None,
+	}]
+}
+
+impl Casters {
+	/// # Errors
+	/// There is no shadow shader.
+	pub fn init(&mut self, ctx: &mut InitContext<'_>) -> ZResult<()> {
+		self.layout = Some(ctx.cache.layout(&layout_entries()));
+		if ctx.cache.named_shader(shaders::SHADOW).is_none() {
+			return Err(ZenithError::Other(format!("no shader {}", shaders::SHADOW)));
+		}
+		Ok(())
+	}
+
+	/// Finds the casters of each of `views`, by their light and not by the
+	/// camera: a model behind the camera still shades what is seen. Gives how
+	/// many instances cast a shadow in at least one of them; `None`: there is
+	/// nothing to draw with.
+	#[allow(clippy::cast_possible_truncation)] // a few squares of 256 bytes
+	pub fn prepare(&mut self, ctx: &mut PrepareContext<'_>, views: &[CasterView]) -> Option<u32> {
+		self.pipeline = None;
+		self.group = None;
+		self.tiles.clear();
+		let meshes = ctx.data::<MeshesData>("meshes").cloned()?;
+		let shader = ctx.cache.named_shader(shaders::SHADOW)?;
+		let layout_id = self.layout?;
+		let layout = ctx.cache.get_layout(layout_id).cloned()?;
+
+		let stride = (size_of::<CasterUniform>() as u32)
+			.next_multiple_of(ctx.device.limits().min_uniform_buffer_offset_alignment.max(16));
+		let mut bytes = vec![0_u8; stride as usize * views.len().max(1)];
+		for (view, bytes) in views.iter().zip(bytes.chunks_mut(stride as usize)) {
+			let uniform = CasterUniform {
+				view_proj: view.view_proj.to_cols_array_2d(),
+				params: [f32::from(u8::from(view.directional)), 0.0, 0.0, 0.0],
+			};
+			bytes[..size_of::<CasterUniform>()].copy_from_slice(bytemuck::bytes_of(&uniform));
+		}
+		let device = ctx.device;
+		let buffer = grown(
+			&mut ctx.view_state::<TileBuffers>().matrices,
+			device,
+			"Zenith Shadow",
+			bytes.len() as u64,
+			wgpu::BufferUsages::UNIFORM,
+		);
+		ctx.queue.write_buffer(&buffer, 0, &bytes);
+		self.group = Some(ctx.bind_group(
+			&layout,
+			&[wgpu::BindGroupEntry {
+				binding: 0,
+				resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+					buffer: &buffer,
+					offset: 0,
+					size: wgpu::BufferSize::new(size_of::<CasterUniform>() as u64),
+				}),
+			}],
+		));
+		let key = PipelineKey {
+			layouts: vec![layout_id],
+			vertex_buffers: vec![GpuMesh::LAYOUT, InstanceData::LAYOUT],
+			fragment_entry: None,
+			targets: Vec::new(),
+			depth_stencil: Some(wgpu::DepthStencilState {
+				format: DEPTH_FORMAT,
+				depth_write_enabled: Some(true),
+				depth_compare: Some(crate::depth::COMPARE_STRICT),
+				stencil: wgpu::StencilState::default(),
+				bias: wgpu::DepthBiasState {
+					constant: -2,
+					slope_scale: -2.0,
+					clamp: 0.0,
+				},
+			}),
+			..PipelineKey::new(shader, DEPTH_FORMAT)
+		};
+		self.pipeline = Some(ctx.cache.pipeline(&key));
+
+		let mut cast = vec![false; meshes.spheres.len()];
+		for (view, offset) in views.iter().zip((0..).step_by(stride as usize)) {
+			let mut frustum = Frustum::from_view_proj(view.view_proj);
+			if view.directional {
+				frustum = frustum.without_near();
+			}
+			let mut items = Vec::new();
+			for batch in &meshes.list.batches {
+				if ctx.cache.mesh(batch.mesh).is_none() {
+					continue;
+				}
+				for instances in lit_ranges(&frustum, &meshes.spheres, &batch.instances) {
+					let range = instances.start as usize..instances.end as usize;
+					if let Some(cast) = cast.get_mut(range) {
+						cast.fill(true);
+					}
+					items.push(Item {
+						mesh: batch.mesh,
+						instances,
+					});
+				}
+			}
+			self.tiles.push(DrawnTile {
+				view: *view,
+				offset,
+				items,
+			});
+		}
+		Some(cast.iter().filter(|cast| **cast).count() as u32)
+	}
+
+	/// Draws into the depth `slot`.
+	///
+	/// # Errors
+	/// The slot is not bound.
+	#[allow(clippy::cast_precision_loss)] // texels
+	pub fn exec(&self, ctx: &mut ExecContext<'_>, label: &str, slot: &str) -> ZResult<()> {
+		let cache = ctx.cache;
+		let instances = ctx
+			.data::<MeshesData>("meshes")
+			.and_then(|meshes| meshes.instances.as_ref());
+		let mut pass = ctx
+			.begin_render_pass(label, &[], Some(slot))
+			.ok_or_else(|| ZenithError::Other(format!("{label}: the map is not bound")))?;
+		let (Some(pipeline), Some(group), Some(instances)) = (
+			self.pipeline.and_then(|id| cache.get_pipeline(id)),
+			&self.group,
+			instances,
+		) else {
+			return Ok(());
+		};
+		pass.set_pipeline(pipeline);
+		pass.set_vertex_buffer(1, instances.slice(..));
+		for tile in &self.tiles {
+			let ([x, y], side) = (tile.view.at, tile.view.side);
+			pass.set_viewport(x as f32, y as f32, side as f32, side as f32, 0.0, 1.0);
+			pass.set_scissor_rect(x, y, side, side);
+			pass.set_bind_group(0, group, &[tile.offset]);
+			for item in &tile.items {
+				let Some(mesh) = cache.mesh(item.mesh) else {
+					continue;
+				};
+				mesh.bind(&mut pass, 0);
+				for submesh in &mesh.submeshes {
+					pass.draw_indexed(submesh.indices.clone(), submesh.base_vertex, item.instances.clone());
+				}
+			}
+		}
+		Ok(())
+	}
+}

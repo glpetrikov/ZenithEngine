@@ -14,7 +14,7 @@
     { "id": 21, "pass": "zenith.occlusion_cull", "editor": { "pos": [-300, 120] } },
     { "id": 22, "pass": "zenith.occlusion_cull", "params": { "ordered": true }, "editor": { "pos": [-300, 500] } },
     { "id": 20, "pass": "zenith.resolve", "editor": { "pos": [2150, 120] } },
-    { "id": 8, "pass": "zenith.shadow", "params": { "size": 2048, "distance": 40.0, "bias": 0.03 }, "editor": { "pos": [-120, -120] } },
+    { "id": 8, "pass": "zenith.shadow", "params": { "size": 4096, "distance": 100.0, "bias": 0.01 }, "editor": { "pos": [-120, -120] } },
     { "id": 9, "pass": "zenith.sky", "params": { "intensity": 1.0 }, "editor": { "pos": [500, 120] } },
     { "id": 10, "pass": "zenith.input_meshes", "params": { "phase": "transparent", "culling": "frustum" }, "editor": { "pos": [-480, 500] } },
     { "id": 11, "pass": "zenith.transparent", "editor": { "pos": [800, 120] } },

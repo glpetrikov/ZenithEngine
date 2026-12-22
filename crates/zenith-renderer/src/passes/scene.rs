@@ -92,12 +92,11 @@ pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 9] {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct SceneUniform {
-	pub shadow_matrix: [[f32; 4]; 4],
-	/// The intensity of the environment, 1 if there is one, 1 if there is a
-	/// shadow map, the last mip level of the environment.
+	/// The shadow of the sun; all zeros: there is none.
+	pub sun: ShadowInfo,
+	/// The intensity of the environment, 1 if there is one, nothing, the last
+	/// mip level of the environment.
 	pub params: [f32; 4],
-	/// The bias, the size of a texel of the shadow map in 0..1.
-	pub shadow: [f32; 4],
 	/// The near plane, the slices per unit of ln(distance), 1 if there is a
 	/// grid of lights.
 	pub cluster: [f32; 4],
@@ -256,9 +255,7 @@ impl SceneBindings {
 		scene.render = [render.0 as f32, render.1 as f32, 0.0, 0.0];
 		let shadow_view = match (&shadow, shadow_info) {
 			(Some(view), Some(info)) => {
-				scene.shadow_matrix = info.view_proj;
-				scene.params[2] = 1.0;
-				scene.shadow = [info.bias, 1.0 / info.size.max(1) as f32, 0.0, 0.0];
+				scene.sun = info;
 				view.clone()
 			}
 			_ => defaults.shadow.clone(),

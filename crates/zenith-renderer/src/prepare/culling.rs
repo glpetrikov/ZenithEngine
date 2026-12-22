@@ -32,6 +32,14 @@ impl Frustum {
 		}
 	}
 
+	/// The same without the near plane: what is in front of it counts as
+	/// inside.
+	#[must_use]
+	pub const fn without_near(mut self) -> Self {
+		self.planes[5] = Vec4::ZERO;
+		self
+	}
+
 	/// Whether a box (a center and half the size on each axis) is at least
 	/// partly inside.
 	pub fn intersects_box(&self, center: Vec3, half: Vec3) -> bool {

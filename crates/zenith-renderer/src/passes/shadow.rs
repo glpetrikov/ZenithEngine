@@ -1,125 +1,91 @@
 //! `zenith.shadow`: the shadow map of the view, from the first directional
 //! light that casts shadows.
 //!
-//! The map covers a box of `distance` around the camera, seen from the light.
-//! Everything is relative to the camera, so the box is around the origin. The
-//! matrices go to the passes that read the map as a note on the texture
-//! ([`ShadowInfo`]).
+//! The map holds up to four cascades ([`cascades`](crate::prepare::cascades)),
+//! each in a square of its own. What the passes that read the map need goes to
+//! them as a note on the texture ([`ShadowInfo`]).
 
-use glam::{Mat4, Vec3};
-use zenith_error::{ZResult, ZenithError};
+use glam::Mat4;
+use zenith_error::ZResult;
 
-use super::inputs::{CameraData, LightsData, MeshesData};
+use super::{
+	inputs::{CameraData, LightsData},
+	shadow_tiles::{CasterView, Casters, ShadowTile},
+};
 use crate::{
-	cache::{GpuMesh, LayoutId, PipelineId, PipelineKey},
 	graph::{
 		ExecContext, InitContext, InputDesc, OutputDesc, ParamDesc, ParamMap, PassAction, PassCategory, PassDesc,
 		PrepareContext, RenderPass, SizeRule, SlotKind, TextureDesc,
 		pass::{FormatRule, data},
 	},
-	prepare::{InstanceData, culling::Frustum},
-	shaders,
+	prepare::cascades::{self, Eye, Layout, MAX_CASCADES},
 	stats::RenderStats,
 };
 
-const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// The ways to filter the edge of a shadow, by the number the shader knows
+/// them by.
+pub const FILTERS: [&str; 3] = ["hard", "soft", "contact_hardening"];
 
-/// What the passes that read the shadow map need to read it.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// The number of a filter of [`FILTERS`].
+pub fn filter_number(name: Option<&str>) -> f32 {
+	match name {
+		Some("hard") => 0.0,
+		Some("contact_hardening") => 2.0,
+		_ => 1.0,
+	}
+}
+
+/// What the passes that read the shadow map need to read it: `SunShadow` of
+/// `common.wesl`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct ShadowInfo {
-	/// Camera-relative world space to the clip space of the light.
-	pub view_proj: [[f32; 4]; 4],
-	/// How far the surface is moved along its normal, in world units.
-	pub bias: f32,
-	/// The side of the map in texels.
-	pub size: u32,
+	/// The params are the depth of the view where the cascade ends, the size of
+	/// a texel, half the side and the length of the depth, in world units.
+	pub cascades: [ShadowTile; MAX_CASCADES],
+	/// The number of cascades (0: no shadow), how far a surface is moved along
+	/// its normal in world units and in texels, the share of a cascade that
+	/// goes over into the next.
+	pub params: [f32; 4],
+	/// The filter, the samples, the radius of a soft edge in world units and
+	/// the tangent of the angle of the sun.
+	pub filter: [f32; 4],
 }
-
-/// The matrix of a light that travels along `direction`, for a box of
-/// `distance` around the origin.
-pub fn light_matrix(direction: Vec3, distance: f32) -> Mat4 {
-	let direction = direction.normalize_or_zero();
-	let direction = if direction == Vec3::ZERO {
-		Vec3::NEG_Y
-	} else {
-		direction
-	};
-	let up = if direction.y.abs() > 0.99 { Vec3::Z } else { Vec3::Y };
-	let view = glam::camera::rh::view::look_at_mat4(-direction * distance, Vec3::ZERO, up);
-	let proj =
-		glam::camera::rh::proj::directx::orthographic(-distance, distance, -distance, distance, distance * 2.0, 0.0);
-	proj * view
-}
-
-/// The runs of `instances` whose sphere touches the box of the light. An
-/// instance without bounds (a radius below 0) is kept.
-fn lit_ranges(frustum: &Frustum, spheres: &[[f32; 4]], instances: &std::ops::Range<u32>) -> Vec<std::ops::Range<u32>> {
-	let mut ranges = Vec::new();
-	let mut start = None;
-	for index in instances.clone() {
-		let lit = spheres.get(index as usize).is_none_or(|&[x, y, z, radius]| {
-			radius < 0.0 || frustum.intersects_box(Vec3::new(x, y, z), Vec3::splat(radius))
-		});
-		match (lit, start) {
-			(true, None) => start = Some(index),
-			(false, Some(from)) => {
-				ranges.push(from..index);
-				start = None;
-			}
-			_ => {}
-		}
-	}
-	if let Some(from) = start {
-		ranges.push(from..instances.end);
-	}
-	ranges
-}
-
-struct Item {
-	mesh: crate::assets::AssetId,
-	instances: std::ops::Range<u32>,
-}
-
-/// What a view keeps between frames: the buffer of its light matrix.
-#[derive(Default)]
-struct ViewLight(Option<wgpu::Buffer>);
 
 pub struct Shadow {
 	size: u32,
-	distance: f32,
+	layout: Layout,
 	bias: f32,
-	layout: Option<LayoutId>,
-	// The pass of one view is prepared and recorded before the next view's.
-	pipeline: Option<PipelineId>,
-	group: Option<wgpu::BindGroup>,
-	items: Vec<Item>,
+	normal_bias: f32,
+	filter: f32,
+	samples: f32,
+	softness: f32,
+	sun_angle: f32,
+	casters: Casters,
 }
 
 impl Default for Shadow {
 	fn default() -> Self {
 		Self {
 			size: 2048,
-			distance: 40.0,
+			layout: Layout {
+				count: MAX_CASCADES,
+				distance: 40.0,
+				split: 0.75,
+				blend: 0.1,
+				texels: 1024,
+				margin: 0.0,
+				caster_distance: 100.0,
+			},
 			bias: 0.03,
-			layout: None,
-			pipeline: None,
-			group: None,
-			items: Vec::new(),
+			normal_bias: 1.5,
+			filter: 1.0,
+			samples: 16.0,
+			softness: 0.03,
+			sun_angle: 1.0,
+			casters: Casters::default(),
 		}
 	}
-}
-
-const fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 1] {
-	[wgpu::BindGroupLayoutEntry {
-		binding: 0,
-		visibility: wgpu::ShaderStages::VERTEX,
-		ty: wgpu::BindingType::Buffer {
-			ty: wgpu::BufferBindingType::Uniform,
-			has_dynamic_offset: false,
-			min_binding_size: wgpu::BufferSize::new(size_of::<[[f32; 4]; 4]>() as u64),
-		},
-		count: None,
-	}]
 }
 
 impl RenderPass for Shadow {
@@ -141,50 +107,102 @@ impl RenderPass for Shadow {
 				ParamDesc::int("size", 2048)
 					.range(256.0, 8192.0)
 					.power_of_two()
-					.tooltip("The side of the map in texels"),
+					.tooltip("The side of the map in texels; with more than one cascade each has half of it"),
 			)
 			.param(
 				ParamDesc::float("distance", 40.0)
 					.range(1.0, 2000.0)
-					.tooltip("Half the side of the box around the camera that is shadowed"),
+					.tooltip("How far from the camera there are shadows"),
+			)
+			.param(
+				ParamDesc::int("cascades", 4)
+					.range(1.0, 4.0)
+					.tooltip("How many parts the distance is cut into: more is sharper near the camera"),
+			)
+			.param(
+				ParamDesc::float("split", 0.75)
+					.range(0.0, 1.0)
+					.tooltip("0: parts of the same depth. 1: the near ones much shorter, and sharper"),
+			)
+			.param(
+				ParamDesc::float("blend", 0.1)
+					.range(0.0, 0.5)
+					.tooltip("The share of a cascade in which it goes over into the next one"),
+			)
+			.param(
+				ParamDesc::float("caster_distance", 100.0)
+					.range(0.0, 5000.0)
+					.tooltip("How far toward the light the depth of a caster is still exact"),
+			)
+			.param(
+				ParamDesc::enumeration("filter", &FILTERS, "soft")
+					.tooltip("hard: one look. soft: an even blur. contact_hardening: sharp at the foot, soft far away"),
+			)
+			.param(
+				ParamDesc::int("samples", 16)
+					.range(1.0, 64.0)
+					.tooltip("Looks at the map for a pixel"),
+			)
+			.param(
+				ParamDesc::float("softness", 0.03)
+					.range(0.0, 10.0)
+					.tooltip("The radius of the blur in world units; for contact_hardening, the widest it gets"),
+			)
+			.param(
+				ParamDesc::float("sun_angle", 1.0)
+					.range(0.0, 20.0)
+					.tooltip("The size of the sun in the sky in degrees, for contact_hardening (the real one is 0.5)"),
 			)
 			.param(
 				ParamDesc::float("bias", 0.03)
 					.range(0.0, 1.0)
 					.tooltip("How far a surface is moved along its normal before it is looked up"),
 			)
+			.param(
+				ParamDesc::float("normal_bias", 1.5)
+					.range(0.0, 10.0)
+					.tooltip("The same in texels of the cascade, where the surface is steep to the light"),
+			)
 	}
 
 	fn set_params(&mut self, params: &ParamMap) -> ZResult<()> {
+		let float = |name, or: f32| params.float(name).unwrap_or(or);
 		self.size = params
 			.int("size")
 			.and_then(|size| u32::try_from(size).ok())
 			.unwrap_or(2048)
 			.clamp(256, 8192);
-		self.distance = params.float("distance").unwrap_or(40.0).max(1.0);
-		self.bias = params.float("bias").unwrap_or(0.03).max(0.0);
+		let count = params
+			.int("cascades")
+			.and_then(|count| usize::try_from(count).ok())
+			.unwrap_or(MAX_CASCADES)
+			.clamp(1, MAX_CASCADES);
+		self.softness = float("softness", 0.03).max(0.0);
+		self.layout = Layout {
+			count,
+			distance: float("distance", 40.0).max(1.0),
+			split: float("split", 0.75).clamp(0.0, 1.0),
+			blend: float("blend", 0.1).clamp(0.0, 0.5),
+			texels: if count == 1 { self.size } else { self.size / 2 },
+			margin: self.softness,
+			caster_distance: float("caster_distance", 100.0).max(0.0),
+		};
+		self.filter = filter_number(params.str("filter"));
+		self.samples = float_of(params.int("samples"), 16.0).clamp(1.0, 64.0);
+		self.sun_angle = float("sun_angle", 1.0).clamp(0.0, 20.0);
+		self.bias = float("bias", 0.03).max(0.0);
+		self.normal_bias = float("normal_bias", 1.5).max(0.0);
 		Ok(())
 	}
 
 	fn init(&mut self, ctx: &mut InitContext<'_>) -> ZResult<()> {
-		self.layout = Some(ctx.cache.layout(&layout_entries()));
-		if ctx.cache.named_shader(shaders::SHADOW).is_none() {
-			return Err(ZenithError::Other(format!("no shader {}", shaders::SHADOW)));
-		}
-		Ok(())
+		self.casters.init(ctx)
 	}
 
 	fn prepare(&mut self, ctx: &mut PrepareContext<'_>) -> PassAction {
-		self.pipeline = None;
-		self.group = None;
-		self.items.clear();
-		let shader = ctx.cache.named_shader(shaders::SHADOW);
-		let (Some(_), Some(lights), Some(meshes), Some(layout_id), Some(shader)) = (
-			ctx.data::<CameraData>("camera"),
-			ctx.data::<LightsData>("lights").cloned(),
-			ctx.data::<MeshesData>("meshes").cloned(),
-			self.layout,
-			shader,
+		let (Some(camera), Some(lights)) = (
+			ctx.data::<CameraData>("camera").cloned(),
+			ctx.data::<LightsData>("lights"),
 		) else {
 			return PassAction::Skip;
 		};
@@ -193,139 +211,56 @@ impl RenderPass for Shadow {
 		let Some(direction) = lights.uniform.shadow_direction() else {
 			return PassAction::Skip;
 		};
-		let Some(layout) = ctx.cache.get_layout(layout_id).cloned() else {
+		let eye = Eye::new(
+			camera.position,
+			Mat4::from_cols_array_2d(&camera.uniform.view),
+			Mat4::from_cols_array_2d(&camera.uniform.proj),
+			camera.uniform.viewport[2],
+		);
+		let side = self.layout.texels;
+		let share = if self.layout.count == 1 { 1.0 } else { 0.5 };
+		let mut info = ShadowInfo {
+			params: [self.layout.count as f32, self.bias, self.normal_bias, self.layout.blend],
+			filter: [
+				self.filter,
+				self.samples,
+				self.softness,
+				self.sun_angle.to_radians().tan(),
+			],
+			..ShadowInfo::default()
+		};
+		let mut views = Vec::with_capacity(MAX_CASCADES);
+		for (i, cascade) in (0..).zip(cascades::fit(&eye, direction, &self.layout)) {
+			let (column, row) = (i % 2, i / 2);
+			info.cascades[i as usize] = ShadowTile {
+				view_proj: cascade.view_proj.to_cols_array_2d(),
+				rect: [column as f32 * share, row as f32 * share, share, share],
+				params: [cascade.far, cascade.texel, cascade.half, cascade.range],
+			};
+			views.push(CasterView {
+				view_proj: cascade.view_proj,
+				at: [column * side, row * side],
+				side,
+				directional: true,
+			});
+		}
+		let Some(casters) = self.casters.prepare(ctx, &views) else {
 			return PassAction::Skip;
 		};
-		let matrix = light_matrix(direction, self.distance);
-		let device = ctx.device;
-		let buffer = ctx
-			.view_state::<ViewLight>()
-			.0
-			.get_or_insert_with(|| {
-				device.create_buffer(&wgpu::BufferDescriptor {
-					label: Some("Zenith Shadow"),
-					size: size_of::<[[f32; 4]; 4]>() as u64,
-					usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-					mapped_at_creation: false,
-				})
-			})
-			.clone();
-		ctx.queue
-			.write_buffer(&buffer, 0, bytemuck::bytes_of(&matrix.to_cols_array_2d()));
-		self.group = Some(ctx.bind_group(
-			&layout,
-			&[wgpu::BindGroupEntry {
-				binding: 0,
-				resource: buffer.as_entire_binding(),
-			}],
-		));
-		let key = PipelineKey {
-			layouts: vec![layout_id],
-			vertex_buffers: vec![GpuMesh::LAYOUT, InstanceData::LAYOUT],
-			fragment_entry: None,
-			targets: Vec::new(),
-			depth_stencil: Some(wgpu::DepthStencilState {
-				format: DEPTH_FORMAT,
-				depth_write_enabled: Some(true),
-				depth_compare: Some(crate::depth::COMPARE_STRICT),
-				stencil: wgpu::StencilState::default(),
-				bias: wgpu::DepthBiasState {
-					constant: -2,
-					slope_scale: -2.0,
-					clamp: 0.0,
-				},
-			}),
-			..PipelineKey::new(shader, DEPTH_FORMAT)
-		};
-		self.pipeline = Some(ctx.cache.pipeline(&key));
-		// The casters are tested against the box of the light, not the frustum
-		// of the camera: a model behind the camera still shades what is seen.
-		let frustum = Frustum::from_view_proj(matrix);
-		let mut casters = 0_u32;
-		for batch in &meshes.list.batches {
-			if ctx.cache.mesh(batch.mesh).is_none() {
-				continue;
-			}
-			for range in lit_ranges(&frustum, &meshes.spheres, &batch.instances) {
-				casters += range.end - range.start;
-				self.items.push(Item {
-					mesh: batch.mesh,
-					instances: range,
-				});
-			}
-		}
 		if let Some(stats) = ctx.world.get_resource::<RenderStats>() {
 			stats.update(ctx.view.key, |counts| counts.shadow_casters = casters);
 		}
-		ctx.set_note(
-			"shadow_map",
-			ShadowInfo {
-				view_proj: matrix.to_cols_array_2d(),
-				bias: self.bias,
-				size: self.size,
-			},
-		);
+		ctx.set_note("shadow_map", info);
 		PassAction::Run
 	}
 
 	fn exec(&self, ctx: &mut ExecContext<'_>) -> ZResult<()> {
-		let cache = ctx.cache;
-		let instances = ctx
-			.data::<MeshesData>("meshes")
-			.and_then(|meshes| meshes.instances.as_ref());
-		let mut pass = ctx
-			.begin_render_pass("shadow", &[], Some("shadow_map"))
-			.ok_or_else(|| ZenithError::Other("shadow: the map is not bound".into()))?;
-		let (Some(pipeline), Some(group), Some(instances)) = (
-			self.pipeline.and_then(|id| cache.get_pipeline(id)),
-			&self.group,
-			instances,
-		) else {
-			return Ok(());
-		};
-		pass.set_pipeline(pipeline);
-		pass.set_bind_group(0, group, &[]);
-		pass.set_vertex_buffer(1, instances.slice(..));
-		for item in &self.items {
-			let Some(mesh) = cache.mesh(item.mesh) else {
-				continue;
-			};
-			mesh.bind(&mut pass, 0);
-			for submesh in &mesh.submeshes {
-				pass.draw_indexed(submesh.indices.clone(), submesh.base_vertex, item.instances.clone());
-			}
-		}
-		Ok(())
+		self.casters.exec(ctx, "shadow", "shadow_map")
 	}
 }
 
-#[cfg(test)]
-mod tests {
-	use super::*;
-
-	#[test]
-	fn a_point_under_the_light_is_inside_the_map_and_one_far_away_is_not() {
-		let matrix = light_matrix(Vec3::NEG_Y, 10.0);
-		let near = matrix.project_point3(Vec3::new(1.0, 0.0, 2.0));
-		assert!(
-			near.x.abs() < 1.0 && near.y.abs() < 1.0 && (0.0..1.0).contains(&near.z),
-			"{near}"
-		);
-		let far = matrix.project_point3(Vec3::new(50.0, 0.0, 0.0));
-		assert!(far.x.abs() > 1.0, "{far}");
-	}
-
-	#[test]
-	fn a_point_nearer_to_the_light_has_more_depth() {
-		let matrix = light_matrix(Vec3::new(0.3, -1.0, 0.2), 10.0);
-		let high = matrix.project_point3(Vec3::new(0.0, 3.0, 0.0)).z;
-		let low = matrix.project_point3(Vec3::new(0.0, -3.0, 0.0)).z;
-		assert!(high > low, "{high} {low}");
-	}
-
-	#[test]
-	fn a_light_straight_down_does_not_make_a_broken_frame() {
-		let matrix = light_matrix(Vec3::NEG_Y, 5.0);
-		assert!(matrix.to_cols_array().iter().all(|value| value.is_finite()));
-	}
+/// A small whole parameter as the shaders take it.
+#[allow(clippy::cast_precision_loss)] // it is small
+pub fn float_of(value: Option<i64>, or: f32) -> f32 {
+	value.map_or(or, |value| value as f32)
 }

@@ -5,12 +5,9 @@
 
 mod common;
 
-use common::Scene;
+use common::{Scene, edit_graph, set_param};
 use glam::DVec3;
-use zenith_renderer::{
-	Renderer,
-	graph::{GraphDesc, GraphId, NodeId, SlotRef},
-};
+use zenith_renderer::graph::{GraphDesc, NodeId, SlotRef};
 
 /// The id of the node that tone maps in the built-in graph.
 const TONEMAP: NodeId = NodeId(4);
@@ -18,26 +15,6 @@ const TONEMAP: NodeId = NodeId(4);
 const SKY: NodeId = NodeId(9);
 /// The node that resolves the multisampled picture.
 const RESOLVE: NodeId = NodeId(17);
-
-/// Changes the built-in graph.
-fn edit_graph(scene: &mut Scene, change: impl FnOnce(&mut GraphDesc)) {
-	let mut renderer = scene.world.world_mut().resource_mut::<Renderer>();
-	let mut desc = renderer
-		.graphs()
-		.get(GraphId::BUILTIN)
-		.expect("the built-in graph")
-		.desc
-		.clone();
-	change(&mut desc);
-	renderer.set_graph(desc);
-}
-
-fn set_param(desc: &mut GraphDesc, node: NodeId, name: &str, value: impl Into<serde_json::Value>) {
-	desc.node_mut(node)
-		.expect("the node is in the graph")
-		.params
-		.insert(name.into(), value.into());
-}
 
 /// The mean of the red, green and blue of a picture, 0 to 255.
 #[allow(clippy::cast_precision_loss)]

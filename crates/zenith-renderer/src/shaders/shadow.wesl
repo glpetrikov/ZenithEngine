@@ -1,10 +1,12 @@
-// zenith-shader: Zenith/shadow 2
+// zenith-shader: Zenith/shadow 3
 // The shadow pass: the depth of the meshes seen from the light.
 
 import package::Zenith::common::{world_position, clip_position};
 
 struct Light {
 	view_proj: mat4x4<f32>,
+	// x: 1 for a directional light.
+	params: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> light: Light;
@@ -23,5 +25,10 @@ struct Instance {
 @vertex
 fn vs_main(vertex: Vertex, instance: Instance) -> @builtin(position) @invariant vec4<f32> {
 	let model = mat4x4<f32>(instance.model_0, instance.model_1, instance.model_2, instance.model_3);
-	return clip_position(light.view_proj, world_position(model, vertex.position));
+	var clip = clip_position(light.view_proj, world_position(model, vertex.position));
+	if (light.params.x > 0.5) {
+		// Nearer to the light than the map begins: it casts from the near plane.
+		clip.z = min(clip.z, clip.w);
+	}
+	return clip;
 }

@@ -20,6 +20,14 @@ final grade) is part of the plan.
 - **Render graph.** `GraphDesc` (JSON) is compiled to a `CompiledGraph`: checks,
   texture versions, a stable order, shared physical textures. Passes are
   registered in a `PassRegistry` with their slots and parameters.
+- **Shadows of the sun (stage 18).** `shadow` draws one to four cascades of the
+  first directional light with `shadows` into one map. The cascades are fitted
+  to spheres around the slices of the view and moved by whole texels in `f64`
+  world space, so the edges do not crawl. Params: `size` (4096 in the built-in
+  graph), `distance`, `cascades`, `split`, `blend`, `filter` (hard, soft,
+  contact_hardening), `samples`, `softness`, `sun_angle`, `bias`,
+  `normal_bias`, `caster_distance`. `Zenith/shadows` has the functions that
+  read a map.
 - **Passes.** `input_meshes`, `input_sprites`, `shadow`, `opaque`, `sky`,
   `transparent`, `sprites`, `tonemap` (`operator`: aces, reinhard, agx, neutral, none; `exposure`;
   `vignette`; reads the optional `exposure` data of `auto_exposure`),

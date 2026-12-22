@@ -4,6 +4,7 @@
 //! ([`draw_lists`]).
 
 pub mod assets;
+pub mod cascades;
 pub mod cluster;
 pub mod culling;
 pub mod draw_lists;

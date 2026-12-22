@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/common 5
+// zenith-shader: Zenith/common 6
 // The structs the passes that draw meshes agree on with the shaders: the
 // camera, the lights and the scene (group 0) and the material (group 1). Their
 // Rust twins are `CameraUniform`, `LightsUniform`, `SceneUniform` and
@@ -65,13 +65,35 @@ const GRID_X: u32 = 16u;
 const GRID_Y: u32 = 9u;
 const GRID_Z: u32 = 24u;
 
-struct Scene {
-	shadow_matrix: mat4x4<f32>,
-	// x: the intensity of the environment, y: 1 if there is one, z: 1 if
-	// there is a shadow map, w: the last mip level of the environment.
+// A square of a shadow map: one view of a light.
+struct ShadowTile {
+	// World space (relative to the camera) to the clip space of the square.
+	view_proj: mat4x4<f32>,
+	// The corner of the square in the map and its size, in 0..1.
+	rect: vec4<f32>,
+	// A cascade of the sun: x the depth of the view where it ends, y the size
+	// of a texel, z half the side, w the length of the depth, in world units.
 	params: vec4<f32>,
-	// x: the bias, y: the size of a texel of the shadow map in 0..1.
-	shadow: vec4<f32>,
+}
+
+// The shadow of the directional light that casts one.
+struct SunShadow {
+	cascades: array<ShadowTile, 4>,
+	// x: the number of cascades (0: no shadow), y: how far a surface is moved
+	// along its normal in world units, z: the same in texels, w: the share of a
+	// cascade that goes over into the next.
+	params: vec4<f32>,
+	// x: the filter (0 hard, 1 soft, 2 contact hardening), y: the samples,
+	// z: the radius of a soft edge in world units, w: the tangent of the angle
+	// of the sun.
+	edge: vec4<f32>,
+}
+
+struct Scene {
+	sun: SunShadow,
+	// x: the intensity of the environment, y: 1 if there is one, w: the last
+	// mip level of the environment.
+	params: vec4<f32>,
 	// x: near, y: slices per unit of ln(distance), z: 1 if the grid of lights
 	// is there (else every light is looked at).
 	cluster: vec4<f32>,

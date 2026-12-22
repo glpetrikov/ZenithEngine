@@ -514,7 +514,7 @@ together.
 | `zenith.input_environment` | none | `environment` (data) | none |
 | `zenith.input_meshes` | none | `meshes` (data) | `phase` |
 | `zenith.input_sprites` | none | `sprites` (data) | none |
-| `zenith.shadow` | `camera`, `lights`, `meshes` | `shadow_map` (creates, `Depth`, `FromParam("size")`, with a `ShadowInfo` note) | `size`, `depth_bias` |
+| `zenith.shadow` | `camera`, `lights`, `meshes` | `shadow_map` (creates, `Depth`, `FromParam("size")`, with a `ShadowInfo` note) | `size`, `distance`, `cascades`, `split`, `blend`, `caster_distance`, `filter`, `samples`, `softness`, `sun_angle`, `bias`, `normal_bias` |
 | `zenith.opaque` | `camera`, `meshes`, `lights` (optional), `environment` (optional), `shadow_map` (optional, read) | `color` (creates, `Hdr`), `depth` (creates) | `clear_color` |
 | `zenith.sky` | `camera`, `environment`, `color` (write), `depth` (read) | `color` (pass-through) | `intensity` |
 | `zenith.transparent` | `camera`, `meshes`, `lights` (optional), `environment` (optional), `color` (write), `depth` (read), `shadow_map` (optional) | `color` (pass-through) | none |
@@ -1110,7 +1110,7 @@ graph uses like any other pass.
 | --- | --- |
 | Shading | PBR (base color, roughness, metallic, normal map, alpha cutoff), forward, one pass per phase (opaque, transparent) |
 | Lights | up to 4 directional and 16 point, in one uniform buffer, every pixel loops over all of them |
-| Shadows | one directional light, one 2048 orthographic map, hardware comparison sampler (2x2 PCF), a fixed distance and bias |
+| Shadows | one directional light with up to four cascades in one map, soft edges (PCF or PCSS), the settings on the node |
 | Environment | an equirectangular picture: the sky, ambient light and reflections (no prefiltering yet, so the ambient light is sharp) |
 | Transparency | sorted blending, no depth write |
 | 2D | sprites with an order, a UV rectangle and a tint |
@@ -1222,13 +1222,13 @@ State: **done**, **planned** (with the stage) or **later**.
 
 | Kind | What | State |
 | --- | --- | --- |
-| Directional, one map | orthographic, PCF | done |
-| Cascaded shadow maps | 3 to 4 cascades fitted to the camera frustum, a blend between cascades, a texel-snapped matrix against shimmering; SDSM fitting as an option | planned, stage 18 |
+| Directional, one map | orthographic, PCF | done (one cascade) |
+| Cascaded shadow maps | 1 to 4 cascades, each around the sphere of its slice of the view, a blend between cascades, a texel-snapped matrix against shimmering (in `f64`); SDSM fitting as an option | done, stage 18 (`prepare/cascades.rs`); SDSM later |
 | Spot light | one perspective map | planned, stage 18 (the light itself is done: `SpotLight`) |
 | Point light | six faces, in an atlas (no cube arrays on the web) | planned, stage 18 |
-| Soft edge | PCF with a rotated Poisson disk, and PCSS (the radius follows the distance to the blocker); the filter is a setting of the light: hardware PCF, Poisson PCF, PCSS | **decided**, stage 18 |
+| Soft edge | PCF with a rotated Poisson disk, and PCSS (the radius follows the distance to the blocker); the filter is a setting of the shadow node: `hard` (hardware PCF), `soft` (a disc of PCF looks turned by a noise), `contact_hardening` (PCSS) | done for the sun, stage 18 |
 | Contact shadows | a short screen-space ray march toward the light, over small details | planned, stage 18 |
-| Shadow bias | constant, slope-scaled and normal offset together, and receiver plane bias for the wide kernels; all are settings of the light | **decided**, stage 18 |
+| Shadow bias | constant, slope-scaled and normal offset together, and receiver plane bias for the wide kernels; settings of the shadow node | done, stage 18 |
 | Static shadow cache | maps of lights that did not move are kept | later |
 
 The shadow maps are packed into one atlas with a list per light, so the

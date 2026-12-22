@@ -29,6 +29,8 @@ pub struct CameraData {
 	pub buffer: wgpu::Buffer,
 	/// The same on the CPU.
 	pub uniform: CameraUniform,
+	/// Where the camera is in the world.
+	pub position: glam::DVec3,
 }
 
 /// The data of `zenith.input_meshes`: the batches of one phase.
@@ -83,6 +85,7 @@ impl RenderPass for InputCamera {
 		let data = CameraData {
 			buffer: view.buffer.clone(),
 			uniform: view.uniform,
+			position: view.position,
 		};
 		ctx.set_data("camera", data);
 		PassAction::Run

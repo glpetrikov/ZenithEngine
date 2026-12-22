@@ -16,6 +16,7 @@ use zenith_renderer::{
 	assets::{AssetId, AssetRegistry},
 	components::{ClearMode, Model, Projection},
 	extract::{ExtraViews, ExtractedView, ViewSource, ViewTarget},
+	graph::{GraphDesc, GraphId, NodeId},
 	install,
 	targets::{RenderTargetId, RenderTargets},
 	wgpu,
@@ -41,6 +42,45 @@ pub fn id_of(registry: &AssetRegistry, path: &str) -> AssetId {
 	registry
 		.id_of(&ZPath::new(path).expect("a valid path"))
 		.unwrap_or_else(|| panic!("{path} is not an asset: {:?}", registry.problems()))
+}
+
+/// Changes the built-in graph.
+pub fn edit_graph(scene: &mut Scene, change: impl FnOnce(&mut GraphDesc)) {
+	let mut renderer = scene.world.world_mut().resource_mut::<Renderer>();
+	let mut desc = renderer
+		.graphs()
+		.get(GraphId::BUILTIN)
+		.expect("the built-in graph")
+		.desc
+		.clone();
+	change(&mut desc);
+	renderer.set_graph(desc);
+}
+
+pub fn set_param(desc: &mut GraphDesc, node: NodeId, name: &str, value: impl Into<serde_json::Value>) {
+	desc.node_mut(node)
+		.expect("the node is in the graph")
+		.params
+		.insert(name.into(), value.into());
+}
+
+/// Writes pictures of `size` pixels side by side to `target/tmp/<name>.png`,
+/// for the tests that make them to be looked at.
+#[allow(clippy::cast_possible_truncation)] // a few pictures
+pub fn write_sheet(name: &str, size: (u32, u32), pictures: &[Vec<[u8; 4]>]) {
+	let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp");
+	std::fs::create_dir_all(folder).expect("the folder");
+	let mut sheet = image::RgbImage::new((size.0 + 8) * pictures.len() as u32, size.1);
+	for (i, picture) in (0..).zip(pictures) {
+		for (at, p) in (0..).zip(picture) {
+			sheet.put_pixel(
+				i * (size.0 + 8) + at % size.0,
+				at / size.0,
+				image::Rgb([p[0], p[1], p[2]]),
+			);
+		}
+	}
+	sheet.save(format!("{folder}/{name}.png")).expect("write the picture");
 }
 
 /// A world with the sample project, a renderer, a target, and one view that
@@ -92,14 +132,24 @@ impl Scene {
 			graph: None,
 			environment: None,
 		});
-		Some(Self {
+		let mut scene = Self {
 			world,
 			render: zenith_renderer::schedule(),
 			target,
 			cube,
 			material,
 			glass,
-		})
+		};
+		// The tests run side by side, each with a device of its own: maps of
+		// the size of a game would fill the memory of the GPU.
+		edit_graph(&mut scene, |desc| {
+			for node in &mut desc.nodes {
+				if node.pass == "zenith.shadow" {
+					node.params.insert("size".into(), 1024.into());
+				}
+			}
+		});
+		Some(scene)
 	}
 
 	pub fn spawn_cube(&mut self, position: DVec3) {
@@ -242,6 +292,24 @@ impl Scene {
 			.expect("wait for the GPU");
 		let bytes = buffer.get_mapped_range(..).expect("read the buffer");
 		bytes.as_chunks::<4>().0.to_vec()
+	}
+
+	/// Draws into a texture of `size` pixels from now on.
+	pub fn resize(&mut self, size: (u32, u32)) {
+		let device = self.world.world().resource::<Renderer>().device().clone();
+		self.target = self
+			.world
+			.world_mut()
+			.resource_mut::<RenderTargets>()
+			.create(&device, size, FORMAT);
+		self.world.world_mut().resource_mut::<ExtraViews>().0[0].target = ViewTarget::Target(self.target);
+	}
+
+	/// Puts the camera at `position`, turned by `yaw`, then `pitch`.
+	pub fn look(&mut self, position: DVec3, yaw: f32, pitch: f32) {
+		let mut extra = self.world.world_mut().resource_mut::<ExtraViews>();
+		extra.0[0].position = position;
+		extra.0[0].rotation = Quat::from_rotation_y(yaw) * Quat::from_rotation_x(pitch);
 	}
 
 	/// Looks at the origin from above and behind, with `graph`.
