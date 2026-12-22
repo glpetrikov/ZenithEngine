@@ -8,17 +8,18 @@
 
 use bevy_ecs::{
 	entity::Entity,
+	query::With,
 	resource::Resource,
 	system::{Query, Res, ResMut},
 };
 use glam::{DVec3, Mat3, Quat, Vec2, Vec3};
-use zenith_components::IsActive;
+use zenith_components::{IsActive, Name};
 
 use crate::{
 	assets::AssetId,
 	components::{
-		Camera, CameraTarget, ClearMode, DirectionalLight, Environment, Model, PointLight, Projection, SpotLight,
-		Sprite,
+		BlurQuality, Camera, CameraTarget, ClearMode, DepthOfField, DirectionalLight, Environment, Focus, Lens, Model,
+		PointLight, Projection, SpotLight, Sprite,
 	},
 	graph::{GraphId, ViewKey},
 	places::{Placed, Places},
@@ -33,6 +34,17 @@ pub enum ViewSource {
 	/// A view the host added without an entity (the camera of the editor), by
 	/// a number of its own.
 	Host(u32),
+}
+
+impl ViewSource {
+	/// The same for the same camera every frame: a pass keeps its state per
+	/// view by it.
+	pub fn key(self) -> ViewKey {
+		match self {
+			Self::Entity(entity) => ViewKey(entity.to_bits()),
+			Self::Host(number) => ViewKey((1 << 63) | u64::from(number)),
+		}
+	}
 }
 
 /// What a view draws into.
@@ -65,13 +77,31 @@ pub struct ExtractedView {
 }
 
 impl ExtractedView {
-	/// The same for the same camera every frame: a pass keeps its state per
-	/// view by it.
+	/// The key of its source.
 	pub fn key(&self) -> ViewKey {
-		match self.source {
-			ViewSource::Entity(entity) => ViewKey(entity.to_bits()),
-			ViewSource::Host(number) => ViewKey((1 << 63) | u64::from(number)),
-		}
+		self.source.key()
+	}
+}
+
+/// The lens of a camera of the frame ([`DepthOfField`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExtractedFocus {
+	/// How far away along the view it is sharp, in meters. `None`: what is in
+	/// the middle of the picture.
+	pub distance: Option<f32>,
+	pub lens: Lens,
+	pub max_radius: f32,
+	pub quality: BlurQuality,
+	pub blades: u32,
+}
+
+/// The lenses of the cameras that have one.
+#[derive(Resource, Default, Debug)]
+pub struct ViewFocus(Vec<(ViewKey, ExtractedFocus)>);
+
+impl ViewFocus {
+	pub fn get(&self, key: ViewKey) -> Option<&ExtractedFocus> {
+		self.0.iter().find(|(of, _)| *of == key).map(|(_, focus)| focus)
 	}
 }
 
@@ -198,6 +228,49 @@ pub fn extract_cameras(
 	}
 	views.0.extend(extra.0.iter().cloned());
 	views.0.sort_by_key(|view| (view.order, view.key()));
+}
+
+/// The lenses of the cameras.
+#[allow(clippy::needless_pass_by_value)] // a system takes its parameters by value
+#[allow(clippy::type_complexity)] // a query
+pub fn extract_focus(
+	cameras: Query<(Entity, &DepthOfField, Placed, Option<&IsActive>), With<Camera>>,
+	named: Query<(Entity, &Name, Placed, Option<&IsActive>)>,
+	places: Places,
+	mut views: ResMut<ViewFocus>,
+) {
+	views.0.clear();
+	for (entity, lens, placed, is_active) in &cameras {
+		if !active(is_active) {
+			continue;
+		}
+		let distance = match &lens.focus {
+			Focus::Distance(distance) => Some(*distance),
+			Focus::Center => None,
+			Focus::Named(name) => {
+				let target = named
+					.iter()
+					.filter(|(_, of, _, is_active)| of.name == *name && active(*is_active))
+					.min_by_key(|(entity, ..)| *entity);
+				let Some((_, _, target, _)) = target else {
+					continue;
+				};
+				let camera = places.of(placed);
+				let forward = (camera.turn() * Vec3::NEG_Z).as_dvec3();
+				#[allow(clippy::cast_possible_truncation)] // a distance, not a place
+				let distance = (places.of(target).position - camera.position).dot(forward) as f32;
+				Some(distance.max(0.01))
+			}
+		};
+		let focus = ExtractedFocus {
+			distance,
+			lens: lens.lens,
+			max_radius: lens.max_radius,
+			quality: lens.quality,
+			blades: lens.blades,
+		};
+		views.0.push((ViewSource::Entity(entity).key(), focus));
+	}
 }
 
 #[allow(clippy::needless_pass_by_value)] // a system takes its parameters by value

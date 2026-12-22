@@ -533,6 +533,7 @@ together.
 | `zenith.environment_light` | `environment` | `environment_light` (data) | `diffuse`, `specular`, `max_brightness`, `flat_ambient` |
 | `zenith.motion_blur` | `hdr`, `velocity`, `depth` (read) | `color` (HDR) | `shutter`, `max_blur`, `samples` |
 | `zenith.bokeh` | `hdr`, `depth` (read) | `color` (HDR) | `focus_distance`, `focal_length`, `f_stop`, `sensor_width`, `max_radius`, `samples`, `blades`, `rotation`, `highlights` |
+| `zenith.depth_of_field` | `hdr` (read, write), `depth` (read) | `hdr` (pass-through) | the settings are the `DepthOfField` of the camera; for a view without one: `enabled`, `focus_distance`, `f_stop`, `focal_length`, `sensor_width`, `max_radius`, `quality`, `blades`; and `focus_speed` |
 | `zenith.auto_exposure` | `hdr` (read) | `exposure` (data) | `compensation`, `min_ev`, `max_ev`, `speed_up`, `speed_down`, `low`, `high` |
 | `zenith.output` | `color` (read) | none | none |
 
@@ -908,7 +909,8 @@ Every stage ends with something that can be checked.
     - **14.5 Color grading.** A 3D lookup table, contrast, saturation, gain, white balance (the temperature and tint of section 25). Check: a graded picture and the same with the node off.
     - **14.6 Motion blur and physical bokeh.** Motion blur from the `velocity` buffer; the bright points out of focus become discs in the shape of the aperture (stage 15 does the blur itself). Check: a fast pan smears along the motion, and lights out of focus are discs.
     - **14.7 Outline and picking buffer.** The outline of the selection by `entity_id` (a silhouette, not a box), and picking in the Viewport by the same buffer (the editor uses it). Check: the silhouette of the selection in the editor graph.
-15. **Depth of field, as soon as possible** (section 25). A setting of the
+15. **Depth of field** (section 25). *Done* (`src/passes/depth_of_field.rs`,
+    `tests/depth_of_field.rs`; the "focus plane" of the editor is not). A setting of the
     camera (focus distance, aperture, and the like), blurring what is in front
     of the focus and what is behind it, as a node of the graph. Check: a row of
     spheres with the focus on the middle one: the near ones and the far ones
@@ -1269,7 +1271,7 @@ graph):
 | Fog | exponential height fog with a color of its own or the color of the sky behind it (`sky_color`, with a blur), so far things melt into the sky | done, stage 14.4 |
 | Bloom | downsample and upsample chain (no big blur), a threshold and an intensity | done, stage 14.2 |
 | Automatic exposure | a histogram of the scene luminance, eye adaptation over time | done, stage 14.1 |
-| Depth of field | circle of confusion from depth, near and far blur, a bokeh gather | planned early, stage 15, section 25 |
+| Depth of field | circle of confusion from depth, near and far blur, a bokeh gather | done (`zenith.depth_of_field`), stage 15, section 25 |
 | Motion blur | from the velocity buffer | done, stage 14.6 |
 | Tone mapping | ACES, Reinhard, AgX, Khronos PBR Neutral, none | done, stage 14.1 |
 | Color grading | a 3D lookup table and the usual sliders (contrast, saturation, white balance) | done, stage 14.5 |
@@ -1577,7 +1579,7 @@ What the lists of modern techniques name, with what we do about each.
 | Technique | What it is | Plan |
 | --- | --- | --- |
 | Motion blur | smear along the velocity | done, stage 14.6 (the same velocity as TAA) |
-| Depth of field and bokeh | blur by the distance from the focus plane (in front of it and behind it), with bright discs | the blur: stage 15, section 25; the bokeh discs: done, stage 14.6 |
+| Depth of field and bokeh | blur by the distance from the focus plane (in front of it and behind it), with bright discs | done: stage 15, section 25 (both fields); stage 14.6 (`zenith.bokeh`, one layer at full size) |
 | Subsurface scattering | light that enters a material and leaves nearby (skin, wax, leaves) | screen-space blur of the diffuse light for raster, later; true in the path tracer |
 | Iridescence / thin film | rainbow on soap, oil, beetles, heated metal | a material parameter (thickness and index of the film), the shader computes the interference per color; cheap, planned with the material work |
 | Dispersion | the rainbow in glass | section 22 |
@@ -1829,7 +1831,7 @@ Camera settings that change the picture, all optional with a neutral default:
 - **Contrast, saturation, gain** (a small grading; the full grading with a
   lookup table is stage 14.5).
 
-### Depth of field (stage 15, as soon as possible) **[decided]**
+### Depth of field (stage 15) **[done]**
 
 Depth of field blurs **both**: what is in front of the focus plane (the near
 field, the foreground) and what is behind it (the far field, the background).
@@ -1841,14 +1843,16 @@ The settings are on the **camera** (a `DepthOfField` part of the camera, off
 by default):
 
 - **Focus distance** in meters, or **focus on an entity** (a target the
-  camera keeps in focus), or "focus under the cursor/center of the screen".
+  camera keeps in focus), or the center of the screen (the focus moves there
+  over a moment, `focus_speed` of the node). The entity is found by its `Name`:
+  a saved world cannot refer to an entity from inside a component yet.
 - **Aperture** (f-stop; a smaller number is a stronger blur) and **focal
   length**, or one number in the camera's "physical" mode. A plain mode with
   the two distances (where the blur starts and where it is full) for those who
   do not know the optics.
 - **Max blur radius** in pixels and a **quality** (samples) to bound the cost.
-- Later: **bokeh shape** (blades, round) and the bright discs, which are in
-  section 23 (stage 14.6).
+- **Bokeh shape**: a circle, or a polygon with a corner for each of the
+  `blades`.
 
 How: a circle of confusion per pixel from the depth and these settings
 (the formula of a thin lens), then a gather blur in half resolution, the near
@@ -1856,10 +1860,17 @@ field and the far field apart so that a sharp object in focus does not bleed
 into the blurred background and a blurred foreground still covers the sharp
 thing behind it; then a composite. It is a node (`zenith.depth_of_field`) with
 the camera settings as its input, after the opaque and transparent passes and
-before bloom and the tone mapping. It needs the depth and the color (it works
-with the buffers that exist today, so it does not wait for the thin G-buffer of
-stage 13). The editor draws a "focus plane" in the Viewport when the camera
-is selected. Check: see stage 15.
+before bloom and the tone mapping. It needs the depth and the color. It is in
+the built-in graph and does nothing for a camera without the settings. The
+graph of the editor does not have it: its own camera has no lens, and the grid
+and the gizmos would blur too.
+
+What it does not do: a thing without depth (glass, a sprite that blends) is
+blurred like the thing behind it, and what is hidden behind a blurred thing in
+front is guessed from what is around it. The corners of the `blades` are soft
+in a small blur, as it is worked out at half the size. The "focus plane" in the Viewport when
+the camera is selected is the editor's part and is not there yet. Check: see
+stage 15.
 
 ## 26. Large worlds: objects that do not shake
 

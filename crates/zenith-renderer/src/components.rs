@@ -1,5 +1,5 @@
 //! The components of the renderer: [`Model`], [`Sprite`], [`Camera`], the
-//! lights and [`Environment`].
+//! lights, [`Environment`] and [`DepthOfField`].
 //!
 //! They are saved like the other components (`PascalCase`), and a host
 //! registers them with [`register_components`]. Every one of them goes with a
@@ -245,6 +245,100 @@ pub struct Environment {
 	pub intensity: f32,
 }
 
+/// The lens of a camera: what is not at the distance it is focused on is
+/// blurred, in front of it and behind it.
+///
+/// Goes on the entity of the camera; a camera without it sees everything sharp.
+/// For a perspective camera only. The graph has to have a
+/// `zenith.depth_of_field` node, as the built-in one has.
+#[derive(Component, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct DepthOfField {
+	pub focus: Focus,
+	pub lens: Lens,
+	/// The widest blur: a radius in pixels, 2 to 64.
+	pub max_radius: f32,
+	pub quality: BlurQuality,
+	/// The blades of the aperture: lights out of focus are polygons with so
+	/// many corners. Less than 3 is a circle.
+	pub blades: u32,
+}
+
+impl Default for DepthOfField {
+	fn default() -> Self {
+		Self {
+			focus: Focus::default(),
+			lens: Lens::default(),
+			max_radius: 24.0,
+			quality: BlurQuality::default(),
+			blades: 0,
+		}
+	}
+}
+
+/// What a camera is focused on.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub enum Focus {
+	/// So many meters away along the view.
+	Distance(f32),
+	/// The entity with this `Name` (the first one, if there are more). While
+	/// there is none, nothing is blurred.
+	Named(String),
+	/// What is in the middle of the picture. The focus moves there in a moment.
+	Center,
+}
+
+impl Default for Focus {
+	fn default() -> Self {
+		Self::Distance(5.0)
+	}
+}
+
+/// How strong the blur is.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub enum Lens {
+	/// Like that of a real camera.
+	#[serde(rename_all = "PascalCase")]
+	Physical {
+		/// The aperture: a smaller number is a stronger blur.
+		f_stop: f32,
+		/// In millimeters; `None` is the one that fits the field of view.
+		focal_length: Option<f32>,
+		/// In millimeters: 36 is a full frame camera.
+		sensor_width: f32,
+	},
+	/// By two distances from the focus, in meters.
+	#[serde(rename_all = "PascalCase")]
+	Plain {
+		/// What is nearer to the focus than this is sharp.
+		sharp: f32,
+		/// From here on the blur has its full width.
+		full: f32,
+	},
+}
+
+impl Default for Lens {
+	fn default() -> Self {
+		Self::Physical {
+			f_stop: 2.8,
+			focal_length: None,
+			sensor_width: 36.0,
+		}
+	}
+}
+
+/// The samples of a blur.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub enum BlurQuality {
+	Low,
+	#[default]
+	Medium,
+	High,
+}
+
 /// Registers the components of the renderer, so worlds can save and load
 /// them.
 pub fn register_components(registry: &mut ComponentRegistry) {
@@ -255,12 +349,35 @@ pub fn register_components(registry: &mut ComponentRegistry) {
 	registry.register::<DirectionalLight>("zenith_engine.directional_light", version.clone());
 	registry.register::<PointLight>("zenith_engine.point_light", version.clone());
 	registry.register::<SpotLight>("zenith_engine.spot_light", version.clone());
-	registry.register::<Environment>("zenith_engine.environment", version);
+	registry.register::<Environment>("zenith_engine.environment", version.clone());
+	registry.register::<DepthOfField>("zenith_engine.depth_of_field", version);
 }
 
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn a_lens_is_saved_and_loaded() -> Result<(), serde_json::Error> {
+		let lens: DepthOfField = serde_json::from_str(r#"{ "Focus": { "Named": "Hero" }, "Blades": 6 }"#)?;
+		assert_eq!(lens.focus, Focus::Named("Hero".into()));
+		assert_eq!((lens.blades, lens.lens), (6, Lens::default()));
+		for lens in [
+			lens,
+			DepthOfField {
+				focus: Focus::Center,
+				lens: Lens::Plain { sharp: 1.0, full: 4.0 },
+				quality: BlurQuality::High,
+				..DepthOfField::default()
+			},
+		] {
+			assert_eq!(
+				serde_json::from_str::<DepthOfField>(&serde_json::to_string(&lens)?)?,
+				lens
+			);
+		}
+		Ok(())
+	}
 
 	#[test]
 	fn a_camera_with_only_some_fields_gets_the_rest_by_default() -> Result<(), serde_json::Error> {

@@ -6,14 +6,15 @@
   "nodes": [
     { "id": 2, "pass": "zenith.input_meshes", "params": { "phase": "opaque", "culling": "frustum" }, "editor": { "pos": [-480, 120] } },
     { "id": 3, "pass": "zenith.opaque", "params": { "clear_color": [0.1, 0.2, 0.5, 1.0] }, "editor": { "pos": [200, 120] } },
-    { "id": 4, "pass": "zenith.tonemap", "params": { "operator": "aces", "exposure": 1.0 }, "editor": { "pos": [1400, 120] } },
-    { "id": 5, "pass": "zenith.output", "editor": { "pos": [1700, 120] } },
+    { "id": 4, "pass": "zenith.tonemap", "params": { "operator": "aces", "exposure": 1.0 }, "editor": { "pos": [1850, 120] } },
+    { "id": 5, "pass": "zenith.output", "editor": { "pos": [2150, 120] } },
     { "id": 14, "pass": "zenith.input_meshes", "params": { "phase": "opaque" }, "editor": { "pos": [-480, -120] } },
     { "id": 15, "pass": "zenith.light_cull", "editor": { "pos": [-120, 300] } },
     { "id": 16, "pass": "zenith.depth_prepass", "editor": { "pos": [-120, 120] } },
     { "id": 18, "pass": "zenith.occlusion_cull", "editor": { "pos": [-300, 120] } },
     { "id": 19, "pass": "zenith.occlusion_cull", "params": { "ordered": true }, "editor": { "pos": [-300, 500] } },
     { "id": 17, "pass": "zenith.resolve", "editor": { "pos": [1250, 120] } },
+    { "id": 23, "pass": "zenith.depth_of_field", "editor": { "pos": [1550, 120] } },
     { "id": 8, "pass": "zenith.shadow", "params": { "size": 4096, "distance": 100.0, "bias": 0.01 }, "editor": { "pos": [-120, -120] } },
     { "id": 20, "pass": "zenith.light_shadows", "editor": { "pos": [-120, -320] } },
     { "id": 21, "pass": "zenith.environment_light", "editor": { "pos": [-120, -500] } },
@@ -54,7 +55,9 @@
     { "from": [11, "color"], "to": [13, "color"] },
     { "from": [13, "color"], "to": [17, "color"] },
     { "from": [13, "depth"], "to": [17, "depth"] },
-    { "from": [17, "resolved_color"], "to": [4, "hdr"] },
+    { "from": [17, "resolved_color"], "to": [23, "hdr"] },
+    { "from": [17, "resolved_depth"], "to": [23, "depth"] },
+    { "from": [23, "hdr"], "to": [4, "hdr"] },
     { "from": [4, "color"], "to": [5, "color"] }
   ]
 }

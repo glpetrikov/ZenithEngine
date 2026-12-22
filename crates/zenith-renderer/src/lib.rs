@@ -95,6 +95,7 @@ pub fn add_systems(schedule: &mut Schedule) {
 			.run_if(resource_exists::<GpuCache>),
 		(
 			extract::extract_cameras,
+			extract::extract_focus,
 			extract::extract_meshes,
 			extract::extract_sprites,
 			extract::extract_lights,
@@ -142,6 +143,7 @@ pub fn insert_resources(world: &mut World, renderer: Renderer, settings: RenderS
 /// The resources the systems of a frame expect to be there.
 fn init_frame_resources(world: &mut World) {
 	world.init_resource::<extract::ExtractedViews>();
+	world.init_resource::<extract::ViewFocus>();
 	world.init_resource::<extract::ExtractedMeshes>();
 	world.init_resource::<extract::ExtractedSprites>();
 	world.init_resource::<extract::ExtractedLights>();
@@ -176,6 +178,7 @@ fn keep_resources(world: &mut zenith_world::World) {
 	// it to be there, and the views of the host and the targets are not the
 	// world's.
 	world.keep_resource::<extract::ExtractedViews>();
+	world.keep_resource::<extract::ViewFocus>();
 	world.keep_resource::<extract::ExtractedMeshes>();
 	world.keep_resource::<extract::ExtractedSprites>();
 	world.keep_resource::<extract::ExtractedLights>();
@@ -256,6 +259,7 @@ pub fn uninstall(world: &mut zenith_world::World) -> Option<Installed> {
 	};
 	// What the frame held is of no use to another world, and has buffers.
 	ecs.remove_resource::<extract::ExtractedViews>();
+	ecs.remove_resource::<extract::ViewFocus>();
 	ecs.remove_resource::<extract::ExtractedMeshes>();
 	ecs.remove_resource::<extract::ExtractedSprites>();
 	ecs.remove_resource::<extract::ExtractedLights>();

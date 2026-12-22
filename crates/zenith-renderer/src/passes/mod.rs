@@ -10,6 +10,7 @@ pub mod bokeh;
 pub mod cmaa2;
 pub mod color_grade;
 pub mod contact_shadows;
+pub mod depth_of_field;
 pub mod depth_prepass;
 pub mod editor;
 pub mod environment_light;
@@ -66,6 +67,7 @@ pub fn register(passes: &mut PassRegistry) {
 	passes.register::<ao::Ao>();
 	passes.register::<bloom::Bloom>();
 	passes.register::<bokeh::Bokeh>();
+	passes.register::<depth_of_field::DepthOfFieldPass>();
 	passes.register::<motion_blur::MotionBlur>();
 	passes.register::<color_grade::ColorGrade>();
 	passes.register::<fog::Fog>();

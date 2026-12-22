@@ -39,6 +39,9 @@ pub enum In<'a> {
 pub enum Target {
 	/// A color output of the node.
 	Slot(&'static str),
+	/// The same, but the step goes over what is in it: the color of the shader
+	/// is multiplied by its alpha already.
+	Over(&'static str),
 	/// A texture of the pass itself; `true`: it is cleared first.
 	View(wgpu::TextureView, bool),
 }
@@ -174,6 +177,11 @@ impl Steps {
 			};
 			state.blend = Some(wgpu::BlendState { color: add, alpha: add });
 		}
+		if matches!(target, Target::Over(_))
+			&& let Some(Some(state)) = key.targets.first_mut()
+		{
+			state.blend = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
+		}
 		let pipeline = ctx.cache.pipeline(&key);
 		self.0.push(Step {
 			pipeline,
@@ -200,7 +208,7 @@ impl Steps {
 		let cache = ctx.cache;
 		for step in self.0.get(range).unwrap_or_default() {
 			let mut pass = match &step.target {
-				Target::Slot(slot) => ctx
+				Target::Slot(slot) | Target::Over(slot) => ctx
 					.begin_render_pass(label, &[(slot, wgpu::Color::BLACK)], None)
 					.ok_or_else(|| zenith_error::ZenithError::Other(format!("{label}: the target is not bound")))?,
 				Target::View(view, clear) => ctx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

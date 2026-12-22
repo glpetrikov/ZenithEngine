@@ -42,6 +42,8 @@ pub const CMAA2: &str = "Zenith/cmaa2";
 pub const MOTION_BLUR: &str = "Zenith/motion_blur";
 /// Bokeh (the blur of a lens).
 pub const BOKEH: &str = "Zenith/bokeh";
+/// Depth of field, in front of the focus and behind it.
+pub const DEPTH_OF_FIELD: &str = "Zenith/depth_of_field";
 /// Color grading.
 pub const COLOR_GRADE: &str = "Zenith/color_grade";
 /// Ambient occlusion (GTAO).
@@ -79,7 +81,7 @@ pub const MIPMAP_SOURCE: &str = include_str!("mipmap.wesl");
 pub const MAGENTA: &str = "Zenith/magenta";
 
 /// The engine's copies, by name.
-pub const ENGINE: [(&str, &str); 30] = [
+pub const ENGINE: [(&str, &str); 31] = [
 	(COMMON, include_str!("common.wesl")),
 	(STANDARD, include_str!("standard.wesl")),
 	(TONEMAP, include_str!("tonemap.wesl")),
@@ -102,6 +104,7 @@ pub const ENGINE: [(&str, &str); 30] = [
 	(COLOR_GRADE, include_str!("color_grade.wesl")),
 	(MOTION_BLUR, include_str!("motion_blur.wesl")),
 	(BOKEH, include_str!("bokeh.wesl")),
+	(DEPTH_OF_FIELD, include_str!("depth_of_field.wesl")),
 	(FOG, include_str!("fog.wesl")),
 	(DEPTH_PREPASS, include_str!("depth_prepass.wesl")),
 	(DEPTH_RESOLVE, include_str!("depth_resolve.wesl")),
