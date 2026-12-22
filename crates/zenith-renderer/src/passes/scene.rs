@@ -20,7 +20,7 @@ use super::{
 };
 use crate::{
 	assets::{AssetId, json::BlendMode},
-	cache::{GpuMesh, LayoutId, PipelineId, PipelineKey, SamplerKey},
+	cache::{GpuMesh, GpuSubMesh, LayoutId, PipelineId, PipelineKey, SamplerKey},
 	graph::{ExecContext, InitContext, PassAction, PrepareContext},
 	prepare::{CameraUniform, GpuLight, InstanceData, LightsUniform},
 	shaders,
@@ -413,6 +413,8 @@ struct DrawItem {
 	/// The place of the batch in the list.
 	batch: usize,
 	mesh: AssetId,
+	/// The part of the mesh ([`GpuMesh::part`]).
+	part: u32,
 	material: AssetId,
 	instances: Range<u32>,
 }
@@ -523,6 +525,7 @@ impl MeshDraw {
 				pipeline,
 				batch: index,
 				mesh: batch.mesh,
+				part: batch.part,
 				material: batch.material,
 				instances: batch.instances.clone(),
 			});
@@ -558,13 +561,20 @@ impl MeshDraw {
 			pass.set_pipeline(pipeline);
 			pass.set_bind_group(1, &material.bind_group, &[]);
 			mesh.bind(&mut pass, 0);
-			draw_batch(&mut pass, mesh, instances, item.batch, &item.instances, indirect);
+			draw_batch(
+				&mut pass,
+				mesh.part(item.part),
+				instances,
+				item.batch,
+				&item.instances,
+				indirect,
+			);
 		}
 		Ok(())
 	}
 }
 
-/// Draws the submeshes of one batch: with the commands the occlusion pass
+/// Draws `submeshes`, those of one batch: with the commands the occlusion pass
 /// filled in if there are, with the plain list if not.
 ///
 /// `instances` is the buffer of the plain list, and `range` the place of the
@@ -572,7 +582,7 @@ impl MeshDraw {
 /// same place.
 pub fn draw_batch(
 	pass: &mut wgpu::RenderPass<'_>,
-	mesh: &GpuMesh,
+	submeshes: &[GpuSubMesh],
 	instances: &wgpu::Buffer,
 	batch: usize,
 	range: &Range<u32>,
@@ -584,13 +594,13 @@ pub fn draw_batch(
 	if let Some((indirect, first)) = first {
 		let from = u64::from(range.start) * size_of::<InstanceData>() as u64;
 		pass.set_vertex_buffer(1, indirect.instances.slice(from..));
-		for index in 0..mesh.submeshes.len() {
+		for index in 0..submeshes.len() {
 			let at = (u64::from(first) + index as u64) * super::occlusion::COMMAND_SIZE;
 			pass.draw_indexed_indirect(&indirect.commands, at);
 		}
 	} else {
 		pass.set_vertex_buffer(1, instances.slice(..));
-		for submesh in &mesh.submeshes {
+		for submesh in submeshes {
 			pass.draw_indexed(submesh.indices.clone(), submesh.base_vertex, range.clone());
 		}
 	}

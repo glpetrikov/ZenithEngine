@@ -3,6 +3,7 @@
 
 use std::ops::Range;
 
+use glam::{DVec3, Vec3};
 use wgpu::util::DeviceExt;
 use zenith_error::{ZResult, ZenithError};
 
@@ -22,13 +23,28 @@ pub struct GpuSubMesh {
 	pub material: Option<AssetId>,
 }
 
+/// The meshes of a model whose vertices are counted from the same origin. A
+/// model has one part, but for one that was cut
+/// ([`split`](crate::assets::import::split)). Each part is drawn with a matrix
+/// of its own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GpuPart {
+	/// In the space of the model.
+	pub origin: DVec3,
+	/// Its meshes in [`GpuMesh::submeshes`].
+	pub submeshes: Range<usize>,
+	/// The box around its vertices, counted from `origin`.
+	pub bounds: ([f32; 3], [f32; 3]),
+}
+
 /// A model on the GPU.
 #[derive(Debug)]
 pub struct GpuMesh {
 	pub vertices: wgpu::Buffer,
 	pub indices: wgpu::Buffer,
 	pub submeshes: Vec<GpuSubMesh>,
-	/// The box around the vertices: its smallest and its largest corner.
+	pub parts: Vec<GpuPart>,
+	/// The box around the whole model: its smallest and its largest corner.
 	pub bounds: ([f32; 3], [f32; 3]),
 	bytes: u64,
 }
@@ -60,6 +76,7 @@ impl GpuMesh {
 		let mut vertices: Vec<Vertex> = Vec::new();
 		let mut indices: Vec<u32> = Vec::new();
 		let mut submeshes = Vec::new();
+		let mut parts: Vec<GpuPart> = Vec::new();
 		for submesh in &mesh.submeshes {
 			if submesh.indices.is_empty() {
 				continue;
@@ -69,6 +86,18 @@ impl GpuMesh {
 			vertices.extend_from_slice(&submesh.vertices);
 			indices.extend_from_slice(&submesh.indices);
 			let end = u32::try_from(indices.len()).map_err(|_| too_big())?;
+			let (at, bounds) = (submeshes.len(), bounds_of(&submesh.vertices));
+			match parts.last_mut() {
+				Some(part) if part.origin == submesh.origin => {
+					part.submeshes.end = at + 1;
+					part.bounds = around_both(part.bounds, bounds);
+				}
+				_ => parts.push(GpuPart {
+					origin: submesh.origin,
+					submeshes: at..at + 1,
+					bounds,
+				}),
+			}
 			submeshes.push(GpuSubMesh {
 				name: submesh.name.clone(),
 				indices: first..end,
@@ -81,18 +110,26 @@ impl GpuMesh {
 				"{label}: the model has no triangles"
 			)));
 		}
-		Ok(Self::from_parts(device, label, &vertices, &indices, submeshes))
+		Ok(Self::from_buffers(device, label, &vertices, &indices, submeshes, parts))
 	}
 
 	/// The buffers of `vertices` and `indices`, which must not be empty.
-	pub(crate) fn from_parts(
+	pub(crate) fn from_buffers(
 		device: &wgpu::Device,
 		label: &str,
 		vertices: &[Vertex],
 		indices: &[u32],
 		submeshes: Vec<GpuSubMesh>,
+		parts: Vec<GpuPart>,
 	) -> Self {
-		let bounds = bounds_of(vertices);
+		let bounds = parts
+			.iter()
+			.map(|part| {
+				let place = |corner| (part.origin + Vec3::from_array(corner).as_dvec3()).as_vec3().to_array();
+				(place(part.bounds.0), place(part.bounds.1))
+			})
+			.reduce(around_both)
+			.unwrap_or_default();
 		let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
 			label: Some(&format!("{label} vertices")),
 			contents: bytemuck::cast_slice(vertices),
@@ -108,8 +145,18 @@ impl GpuMesh {
 			vertices,
 			indices,
 			submeshes,
+			parts,
 			bounds,
 		}
+	}
+
+	/// The meshes of a part (by its number in [`parts`](Self::parts)); none if
+	/// there is no such part.
+	pub fn part(&self, part: u32) -> &[GpuSubMesh] {
+		self.parts
+			.get(part as usize)
+			.and_then(|part| self.submeshes.get(part.submeshes.clone()))
+			.unwrap_or_default()
 	}
 
 	/// Sets the vertex buffer (slot `slot`) and the index buffer of the model.
@@ -124,8 +171,17 @@ impl GpuMesh {
 	}
 }
 
+type Bounds = ([f32; 3], [f32; 3]);
+
+/// The smallest box that holds two boxes.
+fn around_both(a: Bounds, b: Bounds) -> Bounds {
+	let axis = |at: usize| (a.0[at].min(b.0[at]), a.1[at].max(b.1[at]));
+	let axes = [axis(0), axis(1), axis(2)];
+	(axes.map(|(low, _)| low), axes.map(|(_, high)| high))
+}
+
 /// The smallest box that holds every vertex.
-fn bounds_of(vertices: &[Vertex]) -> ([f32; 3], [f32; 3]) {
+pub(crate) fn bounds_of(vertices: &[Vertex]) -> ([f32; 3], [f32; 3]) {
 	let mut min = [f32::MAX; 3];
 	let mut max = [f32::MIN; 3];
 	for vertex in vertices {

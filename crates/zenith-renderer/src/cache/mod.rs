@@ -25,7 +25,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use bevy_ecs::resource::Resource;
 pub use fallback::Fallbacks;
 pub use materials::{GpuMaterial, MATERIAL_GROUP, MaterialUniform};
-pub use meshes::{GpuMesh, GpuSubMesh};
+pub use meshes::{GpuMesh, GpuPart, GpuSubMesh};
 pub use pipelines::{
 	ComputeKey, ComputePipelineId, LayoutId, PipelineId, PipelineKey, Pipelines, SamplerKey, ShaderId,
 };

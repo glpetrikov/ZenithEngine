@@ -48,6 +48,8 @@ struct DrawItem {
 	/// The place of the batch in the list.
 	batch: usize,
 	mesh: AssetId,
+	/// The part of the mesh ([`GpuMesh::part`]).
+	part: u32,
 	material: AssetId,
 	instances: std::ops::Range<u32>,
 }
@@ -181,6 +183,7 @@ impl RenderPass for DepthPrepass {
 				pipeline,
 				batch: index,
 				mesh: batch.mesh,
+				part: batch.part,
 				material: batch.material,
 				instances: batch.instances.clone(),
 			});
@@ -218,7 +221,14 @@ impl RenderPass for DepthPrepass {
 			pass.set_pipeline(pipeline);
 			pass.set_bind_group(1, &material.bind_group, &[]);
 			mesh.bind(&mut pass, 0);
-			draw_batch(&mut pass, mesh, instances, item.batch, &item.instances, indirect);
+			draw_batch(
+				&mut pass,
+				mesh.part(item.part),
+				instances,
+				item.batch,
+				&item.instances,
+				indirect,
+			);
 		}
 		Ok(())
 	}

@@ -5,3 +5,4 @@ pub mod gltf;
 pub mod image;
 pub mod mesh;
 pub mod obj;
+pub mod split;

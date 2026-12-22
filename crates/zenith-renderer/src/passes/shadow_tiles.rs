@@ -117,6 +117,8 @@ fn lit_ranges(
 
 struct Item {
 	mesh: AssetId,
+	/// The part of the mesh ([`GpuMesh::part`]).
+	part: u32,
 	/// The material, if its texture cuts holes in the mesh.
 	masked: Option<AssetId>,
 	instances: std::ops::Range<u32>,
@@ -259,6 +261,7 @@ impl Casters {
 					}
 					items.push(Item {
 						mesh: batch.mesh,
+						part: batch.part,
 						masked,
 						instances,
 					});
@@ -315,7 +318,7 @@ impl Casters {
 					pass.set_bind_group(1, &material.bind_group, &[]);
 				}
 				mesh.bind(&mut pass, 0);
-				for submesh in &mesh.submeshes {
+				for submesh in mesh.part(item.part) {
 					pass.draw_indexed(submesh.indices.clone(), submesh.base_vertex, item.instances.clone());
 				}
 			}

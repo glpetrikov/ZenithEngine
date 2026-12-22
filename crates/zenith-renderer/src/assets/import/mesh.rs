@@ -1,10 +1,10 @@
 //! What a model becomes, whatever its source: `MeshData`.
 
-use glam::{Vec2, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use zenith_error::{ZResult, ZenithError};
 
-use super::{gltf, obj};
+use super::{gltf, obj, split};
 use crate::assets::AssetId;
 
 /// The import settings of a model, kept in its container.
@@ -60,6 +60,9 @@ pub struct Vertex {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SubMesh {
 	pub name: String,
+	/// What the positions of the vertices are counted from, in the space of the
+	/// model. Zero, but for a model that was cut into parts ([`split`]).
+	pub origin: DVec3,
 	pub vertices: Vec<Vertex>,
 	/// Three per triangle.
 	pub indices: Vec<u32>,
@@ -72,12 +75,25 @@ pub struct MeshData {
 	pub submeshes: Vec<SubMesh>,
 }
 
-/// Reads the source of a model.
+/// Reads the source of a model. One that reaches kilometers from its origin is
+/// cut into parts ([`split`]).
 ///
 /// # Errors
 /// `InvalidAsset` for a source of a format that cannot be read, that cannot be
 /// read, or that has no triangles.
 pub fn parse(source: &[u8], settings: &ModelImport) -> ZResult<MeshData> {
+	let whole = parse_whole(source, settings)?;
+	Ok(MeshData {
+		submeshes: split::split(whole.submeshes),
+	})
+}
+
+/// The same with the meshes as the source has them, in the order of
+/// [`ModelImport::mesh_materials`].
+///
+/// # Errors
+/// See [`parse`].
+pub fn parse_whole(source: &[u8], settings: &ModelImport) -> ZResult<MeshData> {
 	let mut submeshes = match settings.source_format.as_str() {
 		"obj" => obj::submeshes(source, settings)?,
 		"glb" => gltf::submeshes(source, settings)?

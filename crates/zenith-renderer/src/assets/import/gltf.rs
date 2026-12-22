@@ -229,6 +229,7 @@ fn add_mesh(
 		out.push((
 			SubMesh {
 				name,
+				origin: glam::DVec3::ZERO,
 				vertices,
 				indices,
 				material: None,

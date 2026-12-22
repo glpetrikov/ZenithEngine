@@ -5,7 +5,7 @@ use glam::{Vec2, Vec3};
 
 use super::{
 	materials::GpuMaterial,
-	meshes::{GpuMesh, GpuSubMesh},
+	meshes::{GpuMesh, GpuPart, GpuSubMesh, bounds_of},
 	pipelines::{Pipelines, SamplerKey},
 	textures::{GpuTexture, TexturePixels},
 };
@@ -95,7 +95,7 @@ impl Fallbacks {
 			(mesh.vertices.as_slice(), mesh.indices.as_slice())
 		});
 		Self {
-			cube: GpuMesh::from_parts(
+			cube: GpuMesh::from_buffers(
 				device,
 				"Zenith Missing Model",
 				vertices,
@@ -105,6 +105,11 @@ impl Fallbacks {
 					indices: 0..indices.len() as u32,
 					base_vertex: 0,
 					material: None,
+				}],
+				vec![GpuPart {
+					origin: glam::DVec3::ZERO,
+					submeshes: 0..1,
+					bounds: bounds_of(vertices),
 				}],
 			),
 			checker,
@@ -164,6 +169,7 @@ pub fn cube() -> MeshData {
 	MeshData {
 		submeshes: vec![SubMesh {
 			name: "cube".into(),
+			origin: glam::DVec3::ZERO,
 			vertices: mesh::build_vertices(&positions, &uvs, Some(&normals), &indices),
 			indices,
 			material: None,

@@ -16,7 +16,7 @@ use super::{
 		gltf,
 		image::{self, TextureImport, TextureUsage},
 		mesh::{self, ModelImport},
-		obj,
+		obj, split,
 	},
 	json::{self, BlendMode, MaterialData},
 	refuse_lfs_pointer,
@@ -249,21 +249,11 @@ pub fn import_model(
 	result
 }
 
-/// Farther than this from the origin of its model (meters) a vertex moves in
-/// steps of half a millimeter: an `f32` has no more.
-const LARGE_MESH: f32 = 4096.0;
-
-/// How far from the origin the farthest of `positions` is, if that is too far.
-fn too_far(positions: impl Iterator<Item = [f32; 3]>) -> Option<f32> {
-	let reach = positions.flatten().map(f32::abs).fold(0.0, f32::max);
-	(reach > LARGE_MESH).then_some(reach)
-}
-
-fn warn_if_large(source: &Path, positions: impl Iterator<Item = [f32; 3]>) {
-	if let Some(reach) = too_far(positions) {
-		zenith_log::warn!(
-			"{}: a part of it is {reach:.0} m from its origin, where it will shake up close; split it into parts with \
-			 an origin in the middle of each",
+fn tell_if_large(source: &Path, positions: impl Iterator<Item = [f32; 3]>) {
+	if let Some(reach) = split::too_far(positions) {
+		zenith_log::info!(
+			"{}: a part of it is {reach:.0} m from its origin; it is cut into parts with origins of their own when it \
+			 is loaded, so it does not shake up close",
 			source.display()
 		);
 	}
@@ -335,7 +325,7 @@ fn import_obj(
 			.collect(),
 		..ModelImport::for_format("obj")
 	};
-	warn_if_large(
+	tell_if_large(
 		source,
 		models
 			.iter()
@@ -419,7 +409,7 @@ fn import_gltf(
 			.collect(),
 		..settings
 	};
-	warn_if_large(
+	tell_if_large(
 		source,
 		meshes
 			.iter()
@@ -660,7 +650,7 @@ pub fn replace_source(project: &Project, path: &ZPath, source: &Path) -> ZResult
 				},
 				..model.settings
 			};
-			let meshes = mesh::parse(&bytes, &settings)?.submeshes.len();
+			let meshes = mesh::parse_whole(&bytes, &settings)?.submeshes.len();
 			if meshes != settings.mesh_materials.len() {
 				zenith_log::warn!(
 					"{path}: the new source has {meshes} meshes, the old one had materials for {}",
@@ -832,15 +822,6 @@ mod tests {
 	use crate::assets::{AssetProblem, import::image::tests::png, load};
 
 	const NO_PROBLEMS: &[AssetProblem] = &[];
-
-	#[test]
-	fn a_mesh_that_reaches_too_far_is_noticed() {
-		assert_eq!(too_far([[1.0, -4000.0, 3.0], [0.0; 3]].into_iter()), None);
-		assert_eq!(
-			too_far([[1.0, 2.0, 3.0], [0.0, 0.0, -5000.0]].into_iter()),
-			Some(5000.0)
-		);
-	}
 
 	#[allow(clippy::expect_used)] // the paths of the tests are written by hand
 	fn path(text: &str) -> ZPath {

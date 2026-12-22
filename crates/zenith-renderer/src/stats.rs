@@ -14,7 +14,8 @@ use bevy_ecs::resource::Resource;
 
 use crate::graph::ViewKey;
 
-/// The counts of one view, in instances (a model is one).
+/// The counts of one view, in instances (a model is one; what is left of a
+/// large model that was cut is counted by its parts).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ViewStats {
 	/// Every opaque and transparent model of the world.

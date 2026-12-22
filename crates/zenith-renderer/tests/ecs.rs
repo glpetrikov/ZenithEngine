@@ -368,11 +368,13 @@ fn prepare_sorts_the_meshes_of_a_view_into_batches() {
 			MeshBatch {
 				material: id(1),
 				mesh: id(1),
+				part: 0,
 				instances: 0..1
 			},
 			MeshBatch {
 				material: id(2),
 				mesh: id(2),
+				part: 0,
 				instances: 1..3
 			},
 		],

@@ -65,6 +65,7 @@ pub(crate) fn submeshes(source: &[u8], settings: &ModelImport) -> ZResult<Vec<Su
 				.collect();
 			let normals = (normals.len() == positions.len()).then_some(normals.as_slice());
 			SubMesh {
+				origin: glam::DVec3::ZERO,
 				vertices: build_vertices(&positions, &uvs, normals, &mesh.indices),
 				indices: model.mesh.indices.clone(),
 				name: model.name,

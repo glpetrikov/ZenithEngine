@@ -18,7 +18,7 @@ use glam::{DVec3, Mat3, Mat4, Vec3, Vec4};
 
 use crate::{
 	assets::{AssetId, json::BlendMode},
-	cache::GpuCache,
+	cache::{GpuCache, GpuPart},
 	extract::{ExtractedMesh, ExtractedMeshes, ExtractedViews},
 	graph::ViewKey,
 	prepare::{
@@ -77,8 +77,7 @@ impl InstanceData {
 
 	/// `prev`: where the model was the frame before, if it was there.
 	/// `prev_camera`: where the camera was.
-	pub fn of(mesh: &ExtractedMesh, camera: DVec3, prev: Option<Standing>, prev_camera: DVec3) -> Self {
-		let now = Standing::of(mesh);
+	pub fn of(entity: Entity, now: Standing, camera: DVec3, prev: Option<Standing>, prev_camera: DVec3) -> Self {
 		let model = Self::model_matrix(now, camera);
 		let linear = Mat3::from_mat4(model);
 		// A scale of zero has no inverse: the mesh is a flat thing anyway.
@@ -90,7 +89,7 @@ impl InstanceData {
 		let column = |column: Vec3| Vec4::from((column, 0.0)).to_array();
 		// Exact for the first 2^24 numbers.
 		#[allow(clippy::cast_precision_loss)]
-		let id = (mesh.entity.index_u32() + 1) as f32;
+		let id = (entity.index_u32() + 1) as f32;
 		Self {
 			model: model.to_cols_array_2d(),
 			normal: [
@@ -119,6 +118,41 @@ impl Standing {
 			linear: mesh.linear,
 		}
 	}
+
+	/// Where a part of the model stands whose origin is at `origin` in the
+	/// space of the model.
+	fn part(self, origin: DVec3) -> Self {
+		Self {
+			position: self.position + self.linear.as_dmat3() * origin,
+			..self
+		}
+	}
+}
+
+/// A model, or a part of a large one ([`GpuPart`]): what is culled, sorted and
+/// drawn as one thing.
+#[derive(Clone, Copy)]
+struct Piece<'a> {
+	mesh: &'a ExtractedMesh,
+	part: u32,
+	/// `None` while the mesh is not loaded.
+	gpu: Option<&'a GpuPart>,
+	stands: Standing,
+}
+
+/// The pieces of the model `mesh`.
+#[allow(clippy::cast_possible_truncation)] // a model has far fewer than 2^32 parts
+fn pieces<'a>(mesh: &'a ExtractedMesh, cache: &'a GpuCache) -> impl Iterator<Item = Piece<'a>> {
+	let parts = cache.mesh(mesh.mesh).map_or(&[][..], |gpu| &gpu.parts);
+	(0..parts.len().max(1)).map(move |at| {
+		let gpu = parts.get(at);
+		Piece {
+			mesh,
+			part: at as u32,
+			gpu,
+			stands: Standing::of(mesh).part(gpu.map_or(DVec3::ZERO, |part| part.origin)),
+		}
+	})
 }
 
 /// Instances of one mesh with one material.
@@ -126,6 +160,9 @@ impl Standing {
 pub struct MeshBatch {
 	pub material: AssetId,
 	pub mesh: AssetId,
+	/// The part of the mesh, by its number in `GpuMesh::parts`: 0 but for a
+	/// large model that was cut.
+	pub part: u32,
 	/// The range in the instance buffer.
 	pub instances: Range<u32>,
 }
@@ -306,12 +343,11 @@ pub fn prepare_draw_lists(
 
 /// What the camera is given: the model touches the frustum and is not too far
 /// or too small.
-struct Seen<'a> {
+struct Seen {
 	frustum: Frustum,
 	camera: DVec3,
 	/// Where the camera was the frame before.
 	prev_camera: DVec3,
-	cache: &'a GpuCache,
 	limits: Limits,
 	/// The slope of the field of view (the projection's y scale); 0 for an
 	/// orthographic view.
@@ -327,30 +363,34 @@ fn build(
 	gathered: &mut Gathered<'_>,
 ) -> ViewDrawLists {
 	let forward = (view.rotation * Vec3::NEG_Z).as_dvec3();
-	let mut opaque: Vec<&ExtractedMesh> = Vec::new();
-	let mut transparent: Vec<(f64, &ExtractedMesh)> = Vec::new();
+	let mut opaque: Vec<Piece<'_>> = Vec::new();
+	let mut transparent: Vec<(f64, Piece<'_>)> = Vec::new();
 	for mesh in meshes {
 		// A material that is not loaded yet is drawn as the stand-in: opaque.
 		let blend = cache
 			.material(mesh.material)
 			.map_or(BlendMode::Opaque, |material| material.blend);
 		if blend == BlendMode::Blend {
-			transparent.push(((mesh.position - view.position).dot(forward), mesh));
+			transparent
+				.extend(pieces(mesh, cache).map(|piece| ((piece.stands.position - view.position).dot(forward), piece)));
 		} else {
-			opaque.push(mesh);
+			opaque.extend(pieces(mesh, cache));
 		}
 	}
 	// By material and mesh, so equal ones are next to each other. The entity
 	// keeps the order the same every frame.
-	opaque.sort_by_key(|mesh| (mesh.material, mesh.mesh, mesh.entity));
+	opaque.sort_by_key(|piece| (piece.mesh.material, piece.mesh.mesh, piece.part, piece.mesh.entity));
 	// Far to near.
-	transparent.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.entity.cmp(&b.1.entity)));
-	let transparent: Vec<&ExtractedMesh> = transparent.into_iter().map(|(_, mesh)| mesh).collect();
+	transparent.sort_by(|a, b| {
+		b.0.total_cmp(&a.0)
+			.then(a.1.mesh.entity.cmp(&b.1.mesh.entity))
+			.then(a.1.part.cmp(&b.1.part))
+	});
+	let transparent: Vec<Piece<'_>> = transparent.into_iter().map(|(_, piece)| piece).collect();
 	let seen = Seen {
 		frustum: Frustum::from_view_proj(Mat4::from_cols_array_2d(&view.uniform.view_proj)),
 		camera: view.position,
 		prev_camera: view.prev_position,
-		cache,
 		limits,
 		// An orthographic matrix has 1 in the corner, a perspective one 0.
 		proj_y: if view.uniform.proj[3][3] == 0.0 {
@@ -381,18 +421,18 @@ fn build(
 }
 
 /// The models of `list` the camera is given.
-fn seen_of<'a>(list: &[&'a ExtractedMesh], seen: &Seen<'_>) -> Vec<&'a ExtractedMesh> {
-	list.iter().copied().filter(|mesh| is_seen(mesh, seen)).collect()
+fn seen_of<'a>(list: &[Piece<'a>], seen: &Seen) -> Vec<Piece<'a>> {
+	list.iter().copied().filter(|piece| is_seen(piece, seen)).collect()
 }
 
 /// Whether a model is given to the camera: it touches the frustum, and is not
 /// beyond the distance or under the size of the settings. A model whose mesh
 /// is not loaded yet has no bounds, and is kept.
-fn is_seen(mesh: &ExtractedMesh, seen: &Seen<'_>) -> bool {
-	let Some(gpu) = seen.cache.mesh(mesh.mesh) else {
+fn is_seen(piece: &Piece<'_>, seen: &Seen) -> bool {
+	let Some(gpu) = piece.gpu else {
 		return true;
 	};
-	let model = InstanceData::model_matrix(Standing::of(mesh), seen.camera);
+	let model = InstanceData::model_matrix(piece.stands, seen.camera);
 	let (center, half) = transformed_box(model, gpu.bounds);
 	// A box that is not a number (a scale of NaN) is drawn: the GPU decides.
 	if !(center.is_finite() && half.is_finite()) {
@@ -416,36 +456,41 @@ fn is_seen(mesh: &ExtractedMesh, seen: &Seen<'_>) -> bool {
 	true
 }
 
-/// Neighbours with the same material and mesh become one batch.
+/// Neighbours with the same material and mesh (and part of it) become one
+/// batch.
 #[allow(clippy::cast_possible_truncation)] // a frame has far fewer than 2^32 instances
-fn batch(sorted: &[&ExtractedMesh], seen: &Seen<'_>, gathered: &mut Gathered<'_>) -> MeshList {
+fn batch(sorted: &[Piece<'_>], seen: &Seen, gathered: &mut Gathered<'_>) -> MeshList {
 	let mut list = MeshList::default();
-	for mesh in sorted {
+	for piece in sorted {
+		let mesh = piece.mesh;
+		let origin = piece.gpu.map_or(DVec3::ZERO, |part| part.origin);
 		let at = gathered.instances.len() as u32;
 		let instance = InstanceData::of(
-			mesh,
+			mesh.entity,
+			piece.stands,
 			seen.camera,
-			gathered.before.get(&mesh.entity).copied(),
+			gathered.before.get(&mesh.entity).map(|before| before.part(origin)),
 			seen.prev_camera,
 		);
 		let model = Mat4::from_cols_array_2d(&instance.model);
 
 		gathered.instances.push(instance);
-		gathered
-			.spheres
-			.push(seen.cache.mesh(mesh.mesh).map_or([0.0, 0.0, 0.0, -1.0], |gpu| {
-				let (center, half) = transformed_box(model, gpu.bounds);
-				if center.is_finite() && half.is_finite() {
-					[center.x, center.y, center.z, half.length()]
-				} else {
-					[0.0, 0.0, 0.0, -1.0]
-				}
-			}));
+		gathered.spheres.push(piece.gpu.map_or([0.0, 0.0, 0.0, -1.0], |gpu| {
+			let (center, half) = transformed_box(model, gpu.bounds);
+			if center.is_finite() && half.is_finite() {
+				[center.x, center.y, center.z, half.length()]
+			} else {
+				[0.0, 0.0, 0.0, -1.0]
+			}
+		}));
 		match list.batches.last_mut() {
-			Some(last) if last.material == mesh.material && last.mesh == mesh.mesh => last.instances.end = at + 1,
+			Some(last) if last.material == mesh.material && last.mesh == mesh.mesh && last.part == piece.part => {
+				last.instances.end = at + 1;
+			}
 			_ => list.batches.push(MeshBatch {
 				material: mesh.material,
 				mesh: mesh.mesh,
+				part: piece.part,
 				instances: at..at + 1,
 			}),
 		}
@@ -474,7 +519,8 @@ mod tests {
 		// Far from the origin, where an f32 position would lose the detail.
 		let far = 1.0e7;
 		let instance = InstanceData::of(
-			&mesh_at(DVec3::new(far + 2.0, 0.0, 0.0), Vec3::ONE),
+			Entity::PLACEHOLDER,
+			Standing::of(&mesh_at(DVec3::new(far + 2.0, 0.0, 0.0), Vec3::ONE)),
 			DVec3::new(far, 0.0, 0.0),
 			None,
 			DVec3::new(far, 0.0, 0.0),
@@ -488,12 +534,18 @@ mod tests {
 		let mesh = mesh_at(far + DVec3::new(0.1, 0.2, 0.3), Vec3::ONE);
 		let (camera, step) = (far, DVec3::new(0.001, 0.0, 0.0));
 		// Still, seen by a camera that is still: not a bit differs.
-		let still = InstanceData::of(&mesh, camera, Some(Standing::of(&mesh)), camera);
+		let still = InstanceData::of(
+			mesh.entity,
+			Standing::of(&mesh),
+			camera,
+			Some(Standing::of(&mesh)),
+			camera,
+		);
 		assert_eq!(still.model, still.prev_model);
 		// The camera made a small step: the model has not moved, the picture
 		// has. That is so for a model that is new, too.
 		for prev in [Some(Standing::of(&mesh)), None] {
-			let seen = InstanceData::of(&mesh, camera + step, prev, camera);
+			let seen = InstanceData::of(mesh.entity, Standing::of(&mesh), camera + step, prev, camera);
 			let moved = seen.model[3][0] - seen.prev_model[3][0];
 			assert!((moved + 0.001).abs() < 1e-7, "{moved}");
 		}
@@ -502,7 +554,8 @@ mod tests {
 	#[test]
 	fn a_scaled_instance_has_the_inverse_transpose_for_its_normals() {
 		let instance = InstanceData::of(
-			&mesh_at(DVec3::ZERO, Vec3::new(2.0, 1.0, 1.0)),
+			Entity::PLACEHOLDER,
+			Standing::of(&mesh_at(DVec3::ZERO, Vec3::new(2.0, 1.0, 1.0))),
 			DVec3::ZERO,
 			None,
 			DVec3::ZERO,
@@ -514,7 +567,8 @@ mod tests {
 	#[test]
 	fn a_flat_scale_does_not_make_nan() {
 		let instance = InstanceData::of(
-			&mesh_at(DVec3::ZERO, Vec3::new(0.0, 1.0, 1.0)),
+			Entity::PLACEHOLDER,
+			Standing::of(&mesh_at(DVec3::ZERO, Vec3::new(0.0, 1.0, 1.0))),
 			DVec3::ZERO,
 			None,
 			DVec3::ZERO,

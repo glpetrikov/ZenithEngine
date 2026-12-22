@@ -1876,7 +1876,7 @@ the rotation. This section lists what is still open, so nothing shakes.
 | Source | What happens | The fix |
 | --- | --- | --- |
 | Parents and children | a world matrix multiplied in `f32` loses the position | compose the hierarchy in `f64` (the world matrix of an entity is `DMat4`), subtract the camera, then cast; this is the job of the extract step, not the shaders |
-| Big meshes | the vertices of a terrain or a ship 10 km long are `f32` in model space, far from the model's own origin | split big meshes into chunks with the origin in the middle of each; the importer warns when a mesh is more than a few km across |
+| Big meshes | the vertices of a terrain or a ship 10 km long are `f32` in model space, far from the model's own origin | a big mesh is cut into parts with the origin in the middle of each, and each part is drawn with a matrix made in `f64` (done, `assets/import/split.rs`) |
 | The previous matrix (motion blur, TAA, occlusion) | `prev_model` is made with the camera of that frame; if it is mixed with the current camera in `f32`, a still object seems to move | keep the previous camera position in `f64`, express `prev_model` relative to the previous camera, and give the shader the `f64` difference of the two cameras (the occlusion pass already does this: `delta`) |
 | Shadow maps | the box of the light is centered on the camera, so the texels slide over the world when the camera moves, and the edges of shadows swim | snap the center of the box (or of each cascade) to a whole texel of the map, in `f64` world space, then make the relative matrix |
 | Fixed-step physics | the transform changes 50 times a second and the picture 144: the object steps | keep the transform of the last two ticks and interpolate between them (in `f64`) at render time; the render schedule reads the interpolated one |
@@ -1898,8 +1898,12 @@ the rotation. This section lists what is still open, so nothing shakes.
   `prev_model` is relative to the camera of that frame.
 - `PreviousTransform` and `TickAlpha` draw a thing between two ticks. The
   physics does not write them yet (Gleb's side).
-- The importer warns about a vertex more than 4096 m from the origin of its
-  model. It does not split meshes.
+- A model with a vertex more than 4096 m from its origin is cut into parts of
+  2048 m when it is loaded (`assets/import/split.rs`). It stays one asset and
+  one entity; each part is culled, sorted and drawn by itself, so a large
+  terrain also loses what the camera does not see. The parts overlap by 6 cm:
+  two matrices round differently, and edges that only touch let the background
+  through. On a material that blends the overlap is a thin line.
 
 Tests: `tests/large_worlds.rs`, `tests/ecs.rs`, `tests/gbuffer.rs`.
 
