@@ -856,7 +856,7 @@ Every stage ends with something that can be checked.
    parameter), `zenith.input_environment`, `zenith.sky`, `zenith.shadow` (one
    directional light, a box of `distance` around the camera, PCF, the matrices
    go as a `ShadowInfo` note on the map), `zenith.transparent` (blended, far to
-   near, no depth write). `standard.wgsl` has Lambert plus Blinn-Phong from
+   near, no depth write). `standard.wgsl` had Lambert plus Blinn-Phong from
    the roughness, normal maps (the frame from derivatives, so meshes need no
    tangents), the environment as an equirectangular picture (a high mip level
    for the ambient light, a level by roughness for the reflection; a texture
@@ -1276,7 +1276,7 @@ graph):
 | Tone mapping | ACES, Reinhard, AgX, Khronos PBR Neutral, none | done, stage 14.1 |
 | Color grading | a 3D lookup table and the usual sliders (contrast, saturation, white balance) | done, stage 14.5 |
 | Decals | boxes projected onto the depth and the normal | later |
-| Outline | silhouette from `entity_id`, editor selection first | planned, stage 14.7 |
+| Outline | silhouette from `entity_id`, editor selection first | done, stage 14.7 |
 
 **Other**
 
@@ -1691,9 +1691,34 @@ virtual geometry.
 
 ## 24. PBR
 
-### What there is today
+### The material, as it is
 
-`standard.wesl` shades with Lambert for the diffuse part and **Blinn-Phong**
+*Done in pieces; a line is added with each.*
+
+- **The model** (`Zenith/brdf`): GGX, height-correlated Smith, Schlick; the matte
+  part is Lambert less what the highlight took, and the light that bounces
+  between the facets again is added, so a white surface that swallows nothing
+  gives back all it gets at every roughness (tested under a sky of one color).
+  The highlight of a light is widened where the normal changes within a pixel,
+  so bumps far away do not sparkle; the reflection of the sky is not.
+- **The maps** (`Zenith/surface`): base color, normal (with a scale), ORM
+  (occlusion in red, roughness in green, metallic in blue: the layout of glTF),
+  emissive (with an intensity). `ior` and `specular` say how much a surface that
+  is no metal mirrors. The slot says if a picture is sRGB, not the texture: one
+  imported as the wrong kind is read right too.
+- **What a material does not use costs nothing**: the shader is compiled with
+  the parts it uses (WESL conditions, `cache::materials::features`), and the bind
+  group is the same for all, with textures of one pixel in the empty slots.
+- **The tangents are those of the mesh** (from the glTF, or worked out from the
+  uv), a `vec4` with the side of the third direction in `w`.
+- **Flat stays flat**: a glTF without normals gets those of its faces, as the
+  format says; an `.obj` without them is smoothed, as before; normals that are
+  there are never touched.
+- The back of a double-sided material is lit from its own side.
+
+### What there was before
+
+`standard.wesl` shaded with Lambert for the diffuse part and **Blinn-Phong**
 for the highlight; the shininess is made from the roughness, and the Fresnel
 term is a guess. `roughness` and `metallic` exist, but only as two numbers
 per material, and they do the right thing only roughly: `metallic` takes the

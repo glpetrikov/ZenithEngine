@@ -358,8 +358,7 @@ struct Vertex {
     @location(0) position: vec3f,
     @location(1) uv: vec2f,
     @location(2) normal: vec3f,
-    @location(3) tangent: vec3f,
-    @location(4) bitangent: vec3f,
+    @location(3) tangent: vec4f,
 }
 struct Out {
     @builtin(position) position: vec4f,
@@ -372,7 +371,7 @@ fn vs_main(v: Vertex) -> Out {
     var out: Out;
     out.position = vec4f(v.position, 1.0);
     out.uv = v.uv;
-    out.normal = v.normal + v.tangent + v.bitangent;
+    out.normal = v.normal + cross(v.normal, v.tangent.xyz) * v.tangent.w;
     return out;
 }
 

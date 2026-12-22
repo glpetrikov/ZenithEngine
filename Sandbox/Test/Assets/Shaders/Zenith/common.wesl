@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/common 10
+// zenith-shader: Zenith/common 11
 // The structs the passes that draw meshes agree on with the shaders: the
 // camera, the lights and the scene (group 0) and the material (group 1). Their
 // Rust twins are `CameraUniform`, `LightsUniform`, `SceneUniform` and
@@ -123,4 +123,9 @@ struct Material {
 	metallic: f32,
 	alpha_cutoff: f32,
 	flags: u32,
+	// rgb: the light it gives off, w: what it mirrors at a right angle if it is no
+	// metal.
+	emissive: vec4<f32>,
+	// x: how strong the normal map is, y: how strong the occlusion.
+	maps: vec4<f32>,
 }

@@ -24,7 +24,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use bevy_ecs::resource::Resource;
 pub use fallback::Fallbacks;
-pub use materials::{GpuMaterial, MATERIAL_GROUP, MaterialUniform};
+pub use materials::{GpuMaterial, MATERIAL_GROUP, MaterialUniform, TextureSlot};
 pub use meshes::{GpuMesh, GpuPart, GpuSubMesh};
 pub use pipelines::{
 	ComputeKey, ComputePipelineId, LayoutId, PipelineId, PipelineKey, Pipelines, SamplerKey, ShaderId,
@@ -347,29 +347,29 @@ impl GpuCache {
 
 	fn make_material(&mut self, project: &Project, registry: &AssetRegistry, id: AssetId) -> ZResult<GpuMaterial> {
 		let data = load::material(project, registry, id)?;
-		for texture in [data.base_color_texture, data.normal_texture].into_iter().flatten() {
+		for texture in TextureSlot::ALL.into_iter().filter_map(|slot| slot.of(&data)) {
 			self.users.entry(texture).or_default().insert(id);
 			Self::mark(&mut self.textures, texture, self.now);
 			if self.textures.get(&texture).map(Entry::state) == Some(AssetState::Loading) {
 				self.load_texture(project, registry, texture);
 			}
 		}
-		let ready = |texture: Option<AssetId>| match self.textures.get(&texture?)?.slot {
+		let ready = |texture: AssetId| match self.textures.get(&texture)?.slot {
 			Slot::Ready(ref texture) => Some(texture),
 			_ => None,
 		};
-		let base_color = match data.base_color_texture {
-			None => &self.fallback.white,
-			Some(_) => ready(data.base_color_texture).unwrap_or(&self.fallback.checker),
-		};
-		let normal = ready(data.normal_texture).unwrap_or(&self.fallback.flat_normal);
+		let textures = TextureSlot::ALL.map(|slot| {
+			let texture = slot.of(&data);
+			texture
+				.and_then(ready)
+				.unwrap_or_else(|| self.fallback.texture(slot, texture.is_some()))
+		});
 		Ok(GpuMaterial::create(
 			&self.device,
 			&self.material_layout,
 			&label(registry, id),
 			&data,
-			base_color,
-			normal,
+			textures,
 		))
 	}
 

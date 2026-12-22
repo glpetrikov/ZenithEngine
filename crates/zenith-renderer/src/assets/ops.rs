@@ -376,6 +376,21 @@ fn import_gltf(
 			TextureUsage::Normal,
 			&mut made,
 		)?;
+		let surface = GltfSurface::of(&material);
+		let orm_texture = textures.get(
+			writes,
+			registry,
+			pbr.metallic_roughness_texture().map(|info| info.texture()),
+			TextureUsage::Data,
+			&mut made,
+		)?;
+		let emissive_texture = textures.get(
+			writes,
+			registry,
+			material.emissive_texture().map(|info| info.texture()),
+			TextureUsage::Color,
+			&mut made,
+		)?;
 		let fallback = format!("{stem}-{}", material.index().unwrap_or_default());
 		let imported = writes.material(
 			registry,
@@ -386,8 +401,16 @@ fn import_gltf(
 				base_color: pbr.base_color_factor(),
 				base_color_texture,
 				normal_texture,
+				normal_scale: material.normal_texture().map_or(1.0, |info| info.scale()),
 				metallic: pbr.metallic_factor(),
 				roughness: pbr.roughness_factor(),
+				orm_texture,
+				occlusion_strength: surface.occlusion_strength,
+				emissive: material.emissive_factor(),
+				emissive_intensity: material.emissive_strength().unwrap_or(1.0),
+				emissive_texture,
+				ior: material.ior().unwrap_or(1.5),
+				specular: material.specular().map_or(1.0, |specular| specular.specular_factor()),
 				blend: match material.alpha_mode() {
 					::gltf::material::AlphaMode::Opaque => BlendMode::Opaque,
 					::gltf::material::AlphaMode::Mask => BlendMode::Mask,
@@ -417,6 +440,26 @@ fn import_gltf(
 	);
 	made.push(writes.model(registry, model_path, &settings, &glb)?);
 	Ok(made)
+}
+
+/// What of a glTF material needs a second look.
+struct GltfSurface {
+	/// 0 unless the occlusion is in the red of the picture of the roughness:
+	/// that channel says nothing then.
+	occlusion_strength: f32,
+}
+
+impl GltfSurface {
+	fn of(material: &::gltf::Material<'_>) -> Self {
+		let rough = material.pbr_metallic_roughness().metallic_roughness_texture();
+		let picture = rough.map(|info| info.texture().source().index());
+		let occlusion = material
+			.occlusion_texture()
+			.filter(|info| picture == Some(info.texture().source().index()));
+		Self {
+			occlusion_strength: occlusion.map_or(0.0, |info| info.strength()),
+		}
+	}
 }
 
 /// The texture at `wanted`, or at `fallback` when another picture of this

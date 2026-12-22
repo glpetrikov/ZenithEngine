@@ -4,13 +4,13 @@
 use glam::{Vec2, Vec3};
 
 use super::{
-	materials::GpuMaterial,
+	materials::{GpuMaterial, TextureSlot},
 	meshes::{GpuMesh, GpuPart, GpuSubMesh, bounds_of},
 	pipelines::{Pipelines, SamplerKey},
 	textures::{GpuTexture, TexturePixels},
 };
 use crate::assets::{
-	import::mesh::{self, MeshData, SubMesh},
+	import::mesh::{self, Attributes, MeshData, SubMesh},
 	json::MaterialData,
 };
 
@@ -87,8 +87,10 @@ impl Fallbacks {
 			material_layout,
 			"Zenith Standard Material",
 			&MaterialData::default(),
-			&white,
-			&flat_normal,
+			TextureSlot::ALL.map(|slot| match slot {
+				TextureSlot::Normal => &flat_normal,
+				_ => &white,
+			}),
 		);
 		let cube = cube();
 		let (vertices, indices) = cube.submeshes.first().map_or((&[][..], &[][..]), |mesh| {
@@ -116,6 +118,18 @@ impl Fallbacks {
 			white,
 			flat_normal,
 			material,
+		}
+	}
+}
+
+impl Fallbacks {
+	/// What a material has in `slot` if it has no texture there (`lost` is
+	/// false), or one that cannot be used.
+	pub const fn texture(&self, slot: TextureSlot, lost: bool) -> &GpuTexture {
+		match slot {
+			TextureSlot::BaseColor if lost => &self.checker,
+			TextureSlot::Normal => &self.flat_normal,
+			_ => &self.white,
 		}
 	}
 }
@@ -166,11 +180,17 @@ pub fn cube() -> MeshData {
 		let first = face * 4;
 		indices.extend([first, first + 1, first + 2, first, first + 2, first + 3]);
 	}
+	let attributes = Attributes {
+		positions,
+		uvs,
+		normals: Some(normals),
+		tangents: None,
+	};
 	MeshData {
 		submeshes: vec![SubMesh {
 			name: "cube".into(),
 			origin: glam::DVec3::ZERO,
-			vertices: mesh::build_vertices(&positions, &uvs, Some(&normals), &indices),
+			vertices: mesh::build_vertices(&attributes, &indices),
 			indices,
 			material: None,
 		}],

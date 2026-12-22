@@ -1,6 +1,8 @@
 //! What a model becomes, whatever its source: `MeshData`.
 
-use glam::{DVec3, Vec2, Vec3};
+use std::collections::HashMap;
+
+use glam::{DVec3, Vec2, Vec3, Vec4};
 use serde::{Deserialize, Serialize};
 use zenith_error::{ZResult, ZenithError};
 
@@ -44,16 +46,60 @@ impl ModelImport {
 }
 
 /// What the vertex shader reads for every vertex: the position, where the
-/// texture is, and the tangent space (normal, tangent, bitangent) that a
-/// normal map needs.
+/// texture is, and the tangent space that a normal map needs.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Vertex {
 	pub position: [f32; 3],
 	pub uv: [f32; 2],
 	pub normal: [f32; 3],
-	pub tangent: [f32; 3],
-	pub bitangent: [f32; 3],
+	/// The way `u` grows, across the normal; `w` is 1 or -1, for the third
+	/// direction: `cross(normal, tangent) * w` goes up the picture (as glTF has
+	/// it).
+	pub tangent: [f32; 4],
+}
+
+/// What a source says about the vertices of a mesh, a list for each thing.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Attributes {
+	pub positions: Vec<Vec3>,
+	/// Zero where there are none.
+	pub uvs: Vec<Vec2>,
+	/// As many as there are positions, like the lists below.
+	pub normals: Option<Vec<Vec3>>,
+	pub tangents: Option<Vec<Vec4>>,
+}
+
+fn face_normal([a, b, c]: [Vec3; 3]) -> Vec3 {
+	(b - a).cross(c - a).normalize_or_zero()
+}
+
+impl Attributes {
+	/// The mesh with the normals of its faces: a vertex that faces of different
+	/// directions share becomes one for each. `indices` are changed to match.
+	#[must_use]
+	pub fn flat(&self, indices: &mut [u32]) -> Self {
+		let mut made: HashMap<(u32, [u32; 3]), u32> = HashMap::new();
+		let mut flat = Self::default();
+		let mut normals = Vec::new();
+		for triangle in indices.as_chunks_mut::<3>().0 {
+			let corners = triangle.map(|i| self.positions.get(i as usize).copied().unwrap_or_default());
+			// Plus zero: -0 and 0 are the same direction.
+			let normal = face_normal(corners) + Vec3::ZERO;
+			for index in triangle {
+				let key = (*index, normal.to_array().map(f32::to_bits));
+				*index = *made.entry(key).or_insert_with(|| {
+					let at = *index as usize;
+					flat.positions.push(self.positions.get(at).copied().unwrap_or_default());
+					flat.uvs.push(self.uvs.get(at).copied().unwrap_or_default());
+					normals.push(normal);
+					u32::try_from(normals.len() - 1).unwrap_or(u32::MAX)
+				});
+			}
+		}
+		flat.normals = Some(normals);
+		flat
+	}
 }
 
 /// One mesh of a model: one material.
@@ -112,14 +158,16 @@ pub fn parse_whole(source: &[u8], settings: &ModelImport) -> ZResult<MeshData> {
 	Ok(MeshData { submeshes })
 }
 
-/// The vertices of a mesh, with the tangent space worked out. `normals` may
-/// be missing: then each vertex gets the normal of the triangles around it.
-pub(crate) fn build_vertices(
-	positions: &[Vec3],
-	uvs: &[Vec2],
-	normals: Option<&[Vec3]>,
-	indices: &[u32],
-) -> Vec<Vertex> {
+/// The vertices of a mesh, with the tangent space worked out where the source
+/// has none. The normals may be missing: then each vertex gets the normal of
+/// the triangles around it (see [`Attributes::flat`] for the other way).
+pub(crate) fn build_vertices(attributes: &Attributes, indices: &[u32]) -> Vec<Vertex> {
+	let Attributes {
+		positions,
+		uvs,
+		normals,
+		tangents: given,
+	} = attributes;
 	let count = positions.len();
 	let uv = |i: usize| uvs.get(i).copied().unwrap_or(Vec2::ZERO);
 	let mut tangents = vec![Vec3::ZERO; count];
@@ -162,24 +210,27 @@ pub(crate) fn build_vertices(
 	(0..count)
 		.map(|i| {
 			let normal = normals
+				.as_ref()
 				.and_then(|normals| normals.get(i).copied())
 				.unwrap_or_else(|| face_normals[i].normalize_or_zero());
-			let tangent = tangents[i].normalize_or_zero();
-			let (tangent, bitangent) = if tangent == Vec3::ZERO {
-				// No texture to follow (or a degenerate one): any pair of
-				// directions across the normal will do.
-				let helper = if normal.x.abs() < 0.9 { Vec3::X } else { Vec3::Y };
-				let tangent = normal.cross(helper).normalize_or_zero();
-				(tangent, normal.cross(tangent))
-			} else {
-				(tangent, bitangents[i].normalize_or_zero())
-			};
+			let given = given.as_ref().and_then(|given| given.get(i).copied());
+			let tangent = given.filter(|given| given.truncate() != Vec3::ZERO).unwrap_or_else(|| {
+				let along = tangents[i] - normal * normal.dot(tangents[i]);
+				let tangent = along.normalize_or_zero();
+				if tangent == Vec3::ZERO {
+					// No texture to follow (or a degenerate one): any direction
+					// across the normal will do.
+					let helper = if normal.x.abs() < 0.9 { Vec3::X } else { Vec3::Y };
+					return normal.cross(helper).normalize_or_zero().extend(1.0);
+				}
+				let up = normal.cross(tangent).dot(bitangents[i]);
+				tangent.extend(if up < 0.0 { -1.0 } else { 1.0 })
+			});
 			Vertex {
 				position: positions[i].to_array(),
 				uv: uv(i).to_array(),
 				normal: normal.to_array(),
 				tangent: tangent.to_array(),
-				bitangent: bitangent.to_array(),
 			}
 		})
 		.collect()
@@ -198,6 +249,64 @@ pub(crate) mod tests {
 		let fbx = ModelImport::for_format("fbx");
 		assert!(parse(b"anything", &fbx).is_err());
 		assert!(parse(b"not a glb", &ModelImport::for_format("glb")).is_err());
+	}
+
+	/// Two triangles with a common edge, like a roof.
+	fn roof() -> (Attributes, Vec<u32>) {
+		let positions = [[0.0, 1.0, 0.0], [0.0, 1.0, -1.0], [-1.0, 0.0, 0.0], [1.0, 0.0, 0.0]];
+		let attributes = Attributes {
+			positions: positions.map(Vec3::from_array).to_vec(),
+			..Attributes::default()
+		};
+		(attributes, vec![0, 1, 2, 0, 3, 1])
+	}
+
+	#[test]
+	fn a_flat_mesh_has_the_normals_of_its_faces() {
+		let (roof, mut indices) = roof();
+		let smooth = build_vertices(&roof, &indices);
+		assert!(approx(smooth[0].normal, [0.0, 1.0, 0.0]), "between the two: {smooth:?}");
+
+		let flat = roof.flat(&mut indices);
+		let vertices = build_vertices(&flat, &indices);
+		assert_eq!(vertices.len(), 6, "nothing is shared over the edge");
+		let half = std::f32::consts::FRAC_1_SQRT_2;
+		for (triangle, x) in indices.as_chunks::<3>().0.iter().zip([-half, half]) {
+			for &corner in triangle {
+				let normal = vertices[corner as usize].normal;
+				assert!(approx(normal, [x, half, 0.0]), "{normal:?}");
+			}
+		}
+	}
+
+	#[test]
+	fn a_flat_face_of_two_triangles_shares_its_vertices() {
+		let positions = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]];
+		let square = Attributes {
+			positions: positions.map(Vec3::from_array).to_vec(),
+			..Attributes::default()
+		};
+		let mut indices = vec![0, 1, 2, 0, 2, 3];
+		assert_eq!(square.flat(&mut indices).positions.len(), 4);
+		assert_eq!(indices, [0, 1, 2, 0, 2, 3]);
+	}
+
+	#[test]
+	fn the_tangent_follows_the_texture_and_knows_a_mirrored_one() {
+		let positions = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0]];
+		for (mirror, along) in [(1.0, 1.0), (-1.0, -1.0)] {
+			let mesh = Attributes {
+				positions: positions.map(Vec3::from_array).to_vec(),
+				// The picture counts v from the top.
+				uvs: [[0.0, 1.0], [mirror, 1.0], [mirror, 0.0]]
+					.map(Vec2::from_array)
+					.to_vec(),
+				..Attributes::default()
+			};
+			for vertex in build_vertices(&mesh, &[0, 1, 2]) {
+				assert_eq!(vertex.tangent, [along, 0.0, 0.0, mirror]);
+			}
+		}
 	}
 
 	#[test]

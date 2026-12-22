@@ -5,7 +5,7 @@ use std::io::Cursor;
 use glam::{Vec2, Vec3};
 use zenith_error::{ZResult, ZenithError};
 
-use super::mesh::{ModelImport, SubMesh, build_vertices};
+use super::mesh::{Attributes, ModelImport, SubMesh, build_vertices};
 use crate::assets::refuse_lfs_pointer;
 
 /// The meshes of an `.obj` as `tobj` reads them, without those that have no
@@ -63,10 +63,15 @@ pub(crate) fn submeshes(source: &[u8], settings: &ModelImport) -> ZResult<Vec<Su
 				.iter()
 				.map(|n| Vec3::from_array(*n))
 				.collect();
-			let normals = (normals.len() == positions.len()).then_some(normals.as_slice());
+			let attributes = Attributes {
+				normals: (normals.len() == positions.len()).then_some(normals),
+				positions,
+				uvs,
+				tangents: None,
+			};
 			SubMesh {
 				origin: glam::DVec3::ZERO,
-				vertices: build_vertices(&positions, &uvs, normals, &mesh.indices),
+				vertices: build_vertices(&attributes, &mesh.indices),
 				indices: model.mesh.indices.clone(),
 				name: model.name,
 				material: None,
@@ -119,8 +124,7 @@ f 1/1/1 2/2/1 3/3/1 4/4/1
 		assert!(corner.is_some(), "scaled: {:?}", mesh.vertices);
 		for vertex in &mesh.vertices {
 			assert!(approx(vertex.normal, [0.0, 0.0, 1.0]));
-			assert!(approx(vertex.tangent, [1.0, 0.0, 0.0]), "u grows along x: {vertex:?}");
-			assert!(approx(vertex.bitangent, [0.0, 1.0, 0.0]), "{vertex:?}");
+			assert_eq!(vertex.tangent, [1.0, 0.0, 0.0, 1.0], "u grows along x: {vertex:?}");
 		}
 		let top = mesh.vertices.iter().find(|v| approx(v.position, [0.0, 2.0, 0.0]));
 		assert_eq!(top.map(|v| v.uv), Some([0.0, 0.0]), "v counted from the top");

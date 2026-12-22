@@ -85,8 +85,27 @@ pub struct MaterialData {
 	pub base_color: [f32; 4],
 	pub base_color_texture: Option<AssetId>,
 	pub normal_texture: Option<AssetId>,
+	/// How strong the normal map is.
+	pub normal_scale: f32,
+	/// Multiplied with the green of `orm_texture`.
 	pub roughness: f32,
+	/// Multiplied with the blue of `orm_texture`.
 	pub metallic: f32,
+	/// The occlusion in red, the roughness in green, the metallic in blue (the
+	/// layout of glTF).
+	pub orm_texture: Option<AssetId>,
+	/// How much of the occlusion counts.
+	pub occlusion_strength: f32,
+	/// Linear RGB: the light the surface gives off, multiplied with the
+	/// texture.
+	pub emissive: [f32; 3],
+	pub emissive_intensity: f32,
+	pub emissive_texture: Option<AssetId>,
+	/// The index of refraction: how much a surface that is no metal mirrors.
+	/// 1.5 is plastic and glass (4 percent), 1.33 water.
+	pub ior: f32,
+	/// Multiplied with what the surface mirrors, if it is no metal.
+	pub specular: f32,
 	pub blend: BlendMode,
 	pub alpha_cutoff: f32,
 	pub double_sided: bool,
@@ -99,7 +118,8 @@ impl Default for MaterialData {
 }
 
 impl MaterialData {
-	pub const VERSION: u32 = 1;
+	/// 2: the maps of the surface (ORM, emissive) and what goes with them.
+	pub const VERSION: u32 = 2;
 
 	/// A plain white material.
 	pub fn new(uuid: AssetId) -> Self {
@@ -111,8 +131,16 @@ impl MaterialData {
 			base_color: [1.0; 4],
 			base_color_texture: None,
 			normal_texture: None,
+			normal_scale: 1.0,
 			roughness: 0.5,
 			metallic: 0.0,
+			orm_texture: None,
+			occlusion_strength: 1.0,
+			emissive: [0.0; 3],
+			emissive_intensity: 1.0,
+			emissive_texture: None,
+			ior: 1.5,
+			specular: 1.0,
 			blend: BlendMode::Opaque,
 			alpha_cutoff: 0.5,
 			double_sided: false,

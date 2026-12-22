@@ -51,7 +51,8 @@ pub struct GpuMesh {
 
 impl GpuMesh {
 	/// How the vertex shader reads a [`Vertex`]: `@location(0)` the position,
-	/// `1` the uv, `2` the normal, `3` the tangent, `4` the bitangent.
+	/// `1` the uv, `2` the normal, `3` the tangent (`w`: the side of the third
+	/// direction).
 	pub const LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
 		array_stride: size_of::<Vertex>() as wgpu::BufferAddress,
 		step_mode: wgpu::VertexStepMode::Vertex,
@@ -59,8 +60,7 @@ impl GpuMesh {
 			0 => Float32x3,
 			1 => Float32x2,
 			2 => Float32x3,
-			3 => Float32x3,
-			4 => Float32x3,
+			3 => Float32x4,
 		],
 	};
 

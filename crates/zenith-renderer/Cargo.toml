@@ -24,7 +24,7 @@ glam = { workspace = true }
 bytemuck = { version = "1.25.2", features = ["derive"] }
 tobj = { version = "4", default-features = false }
 # glTF and GLB models. `import` reads the buffers of a `.gltf` next to it.
-gltf = { version = "1.4.1", default-features = false, features = ["import", "utils", "names"] }
+gltf = { version = "1.4.1", default-features = false, features = ["import", "utils", "names", "KHR_materials_emissive_strength", "KHR_materials_ior", "KHR_materials_specular", "KHR_materials_transmission", "KHR_materials_volume", "KHR_texture_transform", "extensions"] }
 # The pictures a `.gltf` names: in a `data:` URI, or a file name with `%20`s.
 base64 = "0.23"
 urlencoding = "2.1.3"

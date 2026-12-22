@@ -1,20 +1,21 @@
-// zenith-shader: Zenith/standard 12
+// zenith-shader: Zenith/standard 13
 // The standard material, as drawn by `zenith.opaque` and `zenith.transparent`.
 //
 // Group 0: what the pass was given (camera, lights, scene, environment,
-// shadow map). Group 1: the material. Everything is in world space relative
-// to the camera, so the view matrix has no translation.
+// shadow map). Group 1: the material (`surface.wesl`). Everything is in world
+// space relative to the camera, so the view matrix has no translation.
 //
-// The lighting is Lambert for the diffuse part and Blinn-Phong for the
-// specular one, with the shininess taken from the roughness. The environment
-// is an equirectangular picture with a level for each roughness, for the
-// reflections, and spherical harmonics for the matte part. If the graph has no
+// How the light is given back is in `brdf.wesl`. The environment is an
+// equirectangular picture with a level for each roughness, for the reflections,
+// and spherical harmonics for the matte part. If the graph has no
 // `zenith.environment_light` node it is the picture of the sky itself, and a
 // blurry look at it (a high mip level) is the ambient light.
 
 import package::Zenith::common::{
-	Camera, Lights, GpuLight, Scene, ShadowTile, Material, GRID_X, GRID_Y, GRID_Z, world_position, clip_position,
+	Camera, Lights, GpuLight, Scene, ShadowTile, GRID_X, GRID_Y, GRID_Z, world_position, clip_position,
 };
+import package::Zenith::brdf::{PI, Facets, facets, reflected, environment_brdf, widened, main_direction, mirror_occlusion};
+import package::Zenith::surface::{material, DOUBLE_SIDED, Place, Surface, surface_at, is_cut};
 import package::Zenith::shadows::{pixel_noise, sun_tile_light, point_side, light_tile_light};
 
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -31,16 +32,12 @@ import package::Zenith::shadows::{pixel_noise, sun_tile_light, point_side, light
 @group(0) @binding(11) var<storage, read> sky_harmonics: array<vec4<f32>, 9>;
 @group(0) @binding(12) var contact_shadows: texture_2d<f32>;
 
-@group(1) @binding(0) var<uniform> material: Material;
-@group(1) @binding(1) var base_texture: texture_2d<f32>;
-@group(1) @binding(2) var base_sampler: sampler;
-@group(1) @binding(3) var normal_texture: texture_2d<f32>;
-@group(1) @binding(4) var normal_sampler: sampler;
 
 struct Vertex {
 	@location(0) position: vec3<f32>,
 	@location(1) uv: vec2<f32>,
 	@location(2) normal: vec3<f32>,
+	@if(normal_map) @location(3) tangent: vec4<f32>,
 }
 
 struct Instance {
@@ -58,6 +55,8 @@ struct VertexOutput {
 	@location(0) uv: vec2<f32>,
 	@location(1) normal: vec3<f32>,
 	@location(2) world: vec3<f32>,
+	@if(normal_map) @location(3) tangent: vec3<f32>,
+	@if(normal_map) @location(4) bitangent: vec3<f32>,
 }
 
 @vertex
@@ -70,34 +69,19 @@ fn vs_main(vertex: Vertex, instance: Instance) -> VertexOutput {
 	out.uv = vertex.uv;
 	out.normal = normalize(normal_matrix * vertex.normal);
 	out.world = world.xyz;
+	@if(normal_map) {
+		let place = mat3x3<f32>(model[0].xyz, model[1].xyz, model[2].xyz);
+		out.tangent = normalize(place * vertex.tangent.xyz);
+		out.bitangent = normalize(place * (cross(vertex.normal, vertex.tangent.xyz) * vertex.tangent.w));
+	}
 	return out;
 }
-
-const MASKED: u32 = 1u;
-const PI: f32 = 3.14159265;
 
 // The direction as a place in an equirectangular picture.
 fn equirect(direction: vec3<f32>) -> vec2<f32> {
 	let u = atan2(direction.z, direction.x) / (2.0 * PI) + 0.5;
 	let v = acos(clamp(direction.y, -1.0, 1.0)) / PI;
 	return vec2<f32>(u, v);
-}
-
-// The normal of the surface turned by the normal map, with the frame of the
-// surface taken from the derivatives of the position and the uv.
-fn perturbed_normal(normal: vec3<f32>, world: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
-	let tangent_space = textureSample(normal_texture, normal_sampler, uv).xyz * 2.0 - 1.0;
-	let dp1 = dpdx(world);
-	let dp2 = dpdy(world);
-	let duv1 = dpdx(uv);
-	let duv2 = dpdy(uv);
-	let dp2perp = cross(dp2, normal);
-	let dp1perp = cross(normal, dp1);
-	let tangent = dp2perp * duv1.x + dp1perp * duv2.x;
-	let bitangent = dp2perp * duv1.y + dp1perp * duv2.y;
-	let inv_max = inverseSqrt(max(max(dot(tangent, tangent), dot(bitangent, bitangent)), 1e-12));
-	let frame = mat3x3<f32>(tangent * inv_max, bitangent * inv_max, normal);
-	return normalize(frame * tangent_space);
 }
 
 // How much of the light of a point or a spot light gets past the things
@@ -121,21 +105,9 @@ fn point_light_shadow(light: GpuLight, world: vec3<f32>, normal: vec3<f32>, nois
 	);
 }
 
-// The light of a point or a spot light on the surface: the diffuse and the
-// specular part, times the color and the way the light fades. `face` is the
+// The light of a point or a spot light that the surface gives back. `face` is the
 // normal without the normal map.
-fn point_light_color(
-	light: GpuLight,
-	world: vec3<f32>,
-	face: vec3<f32>,
-	noise: f32,
-	normal: vec3<f32>,
-	view_dir: vec3<f32>,
-	diffuse_color: vec3<f32>,
-	specular_color: vec3<f32>,
-	shininess: f32,
-	normalization: f32,
-) -> vec3<f32> {
+fn point_light_color(light: GpuLight, world: vec3<f32>, face: vec3<f32>, noise: f32, s: Facets) -> vec3<f32> {
 	let offset = light.position.xyz - world;
 	let distance = length(offset);
 	let to_light = offset / max(distance, 1e-4);
@@ -148,14 +120,11 @@ fn point_light_color(
 		let cone = clamp((cos_angle - light.direction.w) / max(light.params.x - light.direction.w, 1e-4), 0.0, 1.0);
 		attenuation *= cone * cone;
 	}
-	let n_dot_l = max(dot(normal, to_light), 0.0);
-	if (n_dot_l * attenuation <= 0.0) {
+	if (dot(s.normal, to_light) * attenuation <= 0.0) {
 		return vec3<f32>(0.0);
 	}
 	attenuation *= point_light_shadow(light, world, face, noise);
-	let half_vector = normalize(to_light + view_dir);
-	let specular = specular_color * normalization * pow(max(dot(normal, half_vector), 0.0), shininess);
-	return (diffuse_color / PI + specular) * light.color.rgb * n_dot_l * attenuation;
+	return reflected(s, to_light) * light.color.rgb * attenuation;
 }
 
 // The place of the bits of the cell of a pixel in `light_grid`.
@@ -227,43 +196,85 @@ fn sky_reflection(direction: vec3<f32>, roughness: f32) -> vec3<f32> {
 	return textureSampleLevel(env_texture, env_sampler, uv, level).rgb;
 }
 
-// How much of the reflected light a surface gives back, summed over the lobe of
-// GGX: x times the color at a right angle, plus y (the fit of Karis to the usual
-// lookup table).
-fn environment_brdf(roughness: f32, facing: f32) -> vec2<f32> {
-	let r = roughness * vec4<f32>(-1.0, -0.0275, -0.572, 0.022) + vec4<f32>(1.0, 0.0425, 1.04, -0.04);
-	let a = min(r.x * r.x, exp2(-9.28 * facing)) * r.x + r.y;
-	return vec2<f32>(-1.04, 1.04) * a + r.zw;
+// The light of the lamps: those of the cell of the pixel, or all of them if the
+// graph has no grid.
+fn lamps(frag: vec4<f32>, world: vec3<f32>, face: vec3<f32>, noise: f32, s: Facets) -> vec3<f32> {
+	var color = vec3<f32>(0.0);
+	if (scene.cluster.z > 0.5) {
+		let first = cell_start(frag, world);
+		let words = (lights.counts.y + 31u) / 32u;
+		for (var word = 0u; word < words; word++) {
+			var bits = light_grid[first + word];
+			while (bits != 0u) {
+				let index = word * 32u + countTrailingZeros(bits);
+				bits &= bits - 1u;
+				color += point_light_color(point_lights[index], world, face, noise, s);
+			}
+		}
+	} else {
+		for (var i = 0u; i < lights.counts.y; i++) {
+			color += point_light_color(point_lights[i], world, face, noise, s);
+		}
+	}
+	return color;
+}
+
+// The light from all sides. `occlusion` is how open the point is.
+fn ambient(s: Facets, roughness: f32, occlusion: f32) -> vec3<f32> {
+	var color = scene.ambient.rgb * s.diffuse * occlusion;
+	if (scene.params.y < 0.5) {
+		return color;
+	}
+	var irradiance: vec3<f32>;
+	if (scene.params.y > 1.5) {
+		irradiance = sky_irradiance(s.normal);
+	} else {
+		irradiance = textureSampleLevel(env_texture, env_sampler, equirect(s.normal), scene.params.w).rgb;
+	}
+	let share = environment_brdf(roughness, s.n_dot_v);
+	let given_back = (s.f0 * share.x + s.f90 * share.y) * s.again;
+	let reflection = sky_reflection(main_direction(s.normal, s.view, roughness), roughness);
+	// What is mirrored does not go into the matte part.
+	color += scene.params.z * irradiance * s.diffuse * (vec3<f32>(1.0) - given_back) * occlusion;
+	color += scene.params.x * reflection * given_back * mirror_occlusion(s.n_dot_v, occlusion, roughness);
+	return color;
 }
 
 @fragment
-fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
-	// The alpha test is at level 0 of the texture, like the pre-pass: they keep the
-	// same pixels.
-	let texel = textureSample(base_texture, base_sampler, in.uv);
-	let albedo = material.base_color * texel;
-	let cut_alpha = material.base_color.a * textureSampleLevel(base_texture, base_sampler, in.uv, 0.0).a;
-	let normal = perturbed_normal(normalize(in.normal), in.world, in.uv);
-	if ((material.flags & MASKED) != 0u && cut_alpha < material.alpha_cutoff) {
+fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+	var place: Place;
+	place.uv = in.uv;
+	place.normal = normalize(in.normal);
+	@if(normal_map) {
+		place.tangent = in.tangent;
+		place.bitangent = in.bitangent;
+	}
+	var surface = surface_at(place);
+	var face = place.normal;
+	if (!front && (material.flags & DOUBLE_SIDED) != 0u) {
+		// The back of a thin thing: what stands out of the front goes in here.
+		surface.normal = -surface.normal;
+		face = -face;
+	}
+	let for_lights = widened(surface.roughness, surface.normal);
+	if (is_cut(in.uv)) {
 		discard;
 	}
+	let ready = facets(
+		surface.normal,
+		normalize(-in.world),
+		surface.albedo.rgb,
+		surface.metallic,
+		surface.roughness,
+		material.emissive.w,
+		for_lights,
+	);
 
-	let roughness = clamp(material.roughness, 0.04, 1.0);
-	let metallic = clamp(material.metallic, 0.0, 1.0);
-	let diffuse_color = albedo.rgb * (1.0 - metallic);
-	let specular_color = mix(vec3<f32>(0.04), albedo.rgb, metallic);
-	let view_dir = normalize(-in.world);
-	let shininess = clamp(2.0 / (roughness * roughness * roughness * roughness) - 2.0, 1.0, 4096.0);
-	let normalization = (shininess + 8.0) / (8.0 * PI);
-
-	var color = vec3<f32>(0.0);
+	var color = surface.emissive;
 	let noise = pixel_noise(in.clip.xy);
-	let face = normalize(in.normal);
-
 	for (var i = 0u; i < lights.counts.x; i++) {
 		let light = lights.directional[i];
 		let to_light = -normalize(light.direction.xyz);
-		let n_dot_l = max(dot(normal, to_light), 0.0);
 		var visibility = 1.0;
 		if (light.color.w > 0.5) {
 			visibility = sun_light(in.world, face, to_light, noise);
@@ -271,52 +282,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 				visibility = min(visibility, textureLoad(contact_shadows, vec2<i32>(in.clip.xy), 0).r);
 			}
 		}
-		let half_vector = normalize(to_light + view_dir);
-		let specular = specular_color * normalization * pow(max(dot(normal, half_vector), 0.0), shininess);
-		color += (diffuse_color / PI + specular) * light.color.rgb * n_dot_l * visibility;
+		color += reflected(ready, to_light) * light.color.rgb * visibility;
 	}
-
-	// The point and spot lights: those of the cell of the pixel, or all of them
-	// if the graph has no grid.
-	if (scene.cluster.z > 0.5) {
-		let first = cell_start(in.clip, in.world);
-		let words = (lights.counts.y + 31u) / 32u;
-		for (var word = 0u; word < words; word++) {
-			var bits = light_grid[first + word];
-			while (bits != 0u) {
-				let index = word * 32u + countTrailingZeros(bits);
-				bits &= bits - 1u;
-				color += point_light_color(
-					point_lights[index], in.world, face, noise, normal, view_dir, diffuse_color, specular_color, shininess, normalization,
-				);
-			}
-		}
-	} else {
-		for (var i = 0u; i < lights.counts.y; i++) {
-			color += point_light_color(
-				point_lights[i], in.world, face, noise, normal, view_dir, diffuse_color, specular_color, shininess, normalization,
-			);
-		}
-	}
-
-	var ambient = scene.ambient.rgb * diffuse_color;
-	if (scene.params.y > 1.5) {
-		let brdf = environment_brdf(roughness, max(dot(normal, view_dir), 0.0));
-		let given_back = specular_color * brdf.x + brdf.y;
-		let reflection = sky_reflection(reflect(-view_dir, normal), roughness);
-		// What is mirrored does not go into the matte part.
-		ambient += scene.params.z * sky_irradiance(normal) * diffuse_color * (vec3<f32>(1.0) - given_back);
-		ambient += scene.params.x * reflection * given_back;
-	} else if (scene.params.y > 0.5) {
-		let max_lod = scene.params.w;
-		let irradiance = textureSampleLevel(env_texture, env_sampler, equirect(normal), max_lod).rgb;
-		let reflected = reflect(-view_dir, normal);
-		let reflection = textureSampleLevel(env_texture, env_sampler, equirect(reflected), roughness * max_lod).rgb;
-		let facing = 1.0 - max(dot(normal, view_dir), 0.0);
-		let fresnel = specular_color + (vec3<f32>(1.0) - specular_color) * pow(facing, 5.0) * (1.0 - roughness);
-		ambient += scene.params.x * (irradiance * diffuse_color + reflection * fresnel);
-	}
-	color += ambient;
-
-	return vec4<f32>(color, albedo.a);
+	color += lamps(in.clip, in.world, face, noise, ready);
+	color += ambient(ready, surface.roughness, surface.occlusion);
+	return vec4<f32>(color, surface.albedo.a);
 }

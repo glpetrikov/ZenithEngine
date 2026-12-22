@@ -83,6 +83,8 @@ fn crossing(a: &Corner, b: &Corner, axis: usize, plane: f64) -> Corner {
 	let mut position = a.position.lerp(b.position, t);
 	position[axis] = plane;
 	let (from, to, t) = (&a.vertex, &b.vertex, t as f32);
+	let [from_along, to_along] = [from, to].map(|vertex| glam::Vec4::from_array(vertex.tangent));
+	let along = from_along.truncate().lerp(to_along.truncate(), t).normalize_or_zero();
 	Corner {
 		position,
 		vertex: Vertex {
@@ -91,8 +93,8 @@ fn crossing(a: &Corner, b: &Corner, axis: usize, plane: f64) -> Corner {
 				.lerp(glam::Vec2::from_array(to.uv), t)
 				.to_array(),
 			normal: between(from.normal, to.normal, t).normalize_or_zero().to_array(),
-			tangent: between(from.tangent, to.tangent, t).normalize_or_zero().to_array(),
-			bitangent: between(from.bitangent, to.bitangent, t).normalize_or_zero().to_array(),
+			// The two ends are of one triangle: its texture is mirrored or not.
+			tangent: along.extend(from_along.w).to_array(),
 		},
 	}
 }

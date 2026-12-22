@@ -8,7 +8,7 @@
 use std::{borrow::Cow, path::Path};
 
 use base64::Engine;
-use glam::{Mat4, Vec2, Vec3};
+use glam::{Mat4, Vec2, Vec3, Vec4};
 use gltf::{
 	Gltf,
 	binary::{Glb, Header},
@@ -17,7 +17,7 @@ use gltf::{
 };
 use zenith_error::{ZResult, ZenithError};
 
-use super::mesh::{ModelImport, SubMesh, build_vertices};
+use super::mesh::{Attributes, ModelImport, SubMesh, build_vertices};
 use crate::assets::refuse_lfs_pointer;
 
 fn bad(what: impl std::fmt::Display) -> ZenithError {
@@ -224,8 +224,27 @@ fn add_mesh(
 				triangle.swap(1, 2);
 			}
 		}
-		let normals = normals.filter(|normals| normals.len() == positions.len());
-		let vertices = build_vertices(&positions, &uvs, normals.as_deref(), &indices);
+		let tangents: Option<Vec<Vec4>> = reader.read_tangents().map(|tangents| {
+			let side = if mirrored { -1.0 } else { 1.0 };
+			tangents
+				.map(|[x, y, z, w]| {
+					let along = world.transform_vector3(Vec3::new(x, y, z)).normalize_or_zero();
+					along.extend(if w < 0.0 { -side } else { side })
+				})
+				.collect()
+		});
+		let mut attributes = Attributes {
+			normals: normals.filter(|normals| normals.len() == positions.len()),
+			tangents: tangents.filter(|tangents| tangents.len() == positions.len()),
+			positions,
+			uvs,
+		};
+		if attributes.normals.is_none() {
+			// A mesh without normals is flat, says glTF, and its tangents do
+			// not count.
+			attributes = attributes.flat(&mut indices);
+		}
+		let vertices = build_vertices(&attributes, &indices);
 		out.push((
 			SubMesh {
 				name,
@@ -334,7 +353,7 @@ pub(crate) mod tests {
 		);
 		for vertex in &mesh.vertices {
 			assert!(approx(vertex.normal, [0.0, 0.0, 1.0]), "made from the triangles");
-			assert!(approx(vertex.tangent, [1.0, 0.0, 0.0]), "{vertex:?}");
+			assert_eq!(vertex.tangent, [1.0, 0.0, 0.0, 1.0], "{vertex:?}");
 		}
 		let top = mesh.vertices.iter().find(|v| approx(v.position, [10.0, 1.0, 0.0]));
 		assert_eq!(
@@ -353,8 +372,13 @@ pub(crate) mod tests {
 			.replace(r#""translation": [10, 0, 0]"#, r#""scale": [-1, 1, 1]"#);
 		let glb = to_glb(&read(text.as_bytes(), dir.path())?)?;
 		let data = parse(&glb, &ModelImport::for_format("glb"))?;
-		let indices = data.submeshes.first().map_or_default(|m| m.indices.clone());
-		assert_eq!(indices, [0, 2, 1, 0, 3, 2]);
+		// The other way round, and so the triangles still face out.
+		for mesh in &data.submeshes {
+			for triangle in mesh.indices.as_chunks::<3>().0 {
+				let [a, b, c] = triangle.map(|i| Vec3::from(mesh.vertices[i as usize].position));
+				assert!((b - a).cross(c - a).z > 0.0, "{a} {b} {c}");
+			}
+		}
 		let normals: Vec<_> = data
 			.submeshes
 			.iter()

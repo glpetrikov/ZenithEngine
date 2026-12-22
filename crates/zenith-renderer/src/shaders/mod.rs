@@ -14,6 +14,10 @@ use std::collections::BTreeMap;
 
 /// The standard material.
 pub const STANDARD: &str = "Zenith/standard";
+/// How a surface gives light back.
+pub const BRDF: &str = "Zenith/brdf";
+/// The material, and what its textures say about a point.
+pub const SURFACE: &str = "Zenith/surface";
 /// The tone mapping of an HDR picture.
 pub const TONEMAP: &str = "Zenith/tonemap";
 /// The depth of the meshes seen from a light.
@@ -81,8 +85,10 @@ pub const MIPMAP_SOURCE: &str = include_str!("mipmap.wesl");
 pub const MAGENTA: &str = "Zenith/magenta";
 
 /// The engine's copies, by name.
-pub const ENGINE: [(&str, &str); 31] = [
+pub const ENGINE: [(&str, &str); 33] = [
 	(COMMON, include_str!("common.wesl")),
+	(BRDF, include_str!("brdf.wesl")),
+	(SURFACE, include_str!("surface.wesl")),
 	(STANDARD, include_str!("standard.wesl")),
 	(TONEMAP, include_str!("tonemap.wesl")),
 	(SHADOW, include_str!("shadow.wesl")),

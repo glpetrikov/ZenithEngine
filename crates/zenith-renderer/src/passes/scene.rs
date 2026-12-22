@@ -12,6 +12,7 @@ use bytemuck::{Pod, Zeroable};
 use zenith_error::{ZResult, ZenithError};
 
 use super::{
+
 	contact_shadows::ContactShadowInfo,
 	environment_light::EnvironmentLightData,
 	inputs::{CameraData, EnvironmentData, IndirectDraws, LightsData, MeshesData},
@@ -21,7 +22,7 @@ use super::{
 };
 use crate::{
 	assets::{AssetId, json::BlendMode},
-	cache::{GpuMesh, GpuSubMesh, LayoutId, PipelineId, PipelineKey, SamplerKey},
+	cache::{GpuMesh, GpuSubMesh, LayoutId, PipelineId, PipelineKey, SamplerKey, ShaderId},
 	graph::{ExecContext, InitContext, PassAction, PrepareContext},
 	prepare::{CameraUniform, GpuLight, InstanceData, LightsUniform},
 	shaders,
@@ -41,6 +42,7 @@ pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 13] {
 		},
 		count: None,
 	};
+
 	let storage = |binding, element: u64| wgpu::BindGroupLayoutEntry {
 		binding,
 		visibility: wgpu::ShaderStages::FRAGMENT,
@@ -314,6 +316,7 @@ impl SceneBindings {
 		let has_contact = if contact.is_some() { 1.0 } else { 0.0 };
 		let contact = contact.unwrap_or_else(|| defaults.environment.clone());
 		scene.render = [render.0 as f32, render.1 as f32, has_contact, 0.0];
+
 		let shadow_view = match (&shadow, shadow_info) {
 			(Some(view), Some(info)) => {
 				scene.sun = info;
@@ -424,6 +427,7 @@ impl SceneBindings {
 						binding: 12,
 						resource: wgpu::BindingResource::TextureView(&contact),
 					},
+
 				],
 			),
 		);
@@ -499,6 +503,9 @@ impl MeshDraw {
 		// it.
 		let prepassed = !self.blended && ctx.is_loaded("depth");
 		let material_layout = ctx.cache.material_layout();
+		// Equal materials are next to each other: the shader is looked for
+		// once.
+		let mut last: Option<(AssetId, ShaderId)> = None;
 		for (index, batch) in meshes.list.batches.iter().enumerate() {
 			let Some(material) = ctx.cache.material(batch.material) else {
 				continue;
@@ -506,14 +513,22 @@ impl MeshDraw {
 			if ctx.cache.mesh(batch.mesh).is_none() {
 				continue;
 			}
-			let (double_sided, name) = (material.double_sided, shader_name(&material.shader));
+			let double_sided = material.double_sided;
 			let blend = self.blended || material.blend == BlendMode::Blend;
-			let shader = ctx
-				.cache
-				.named_shader(&name)
-				.or_else(|| ctx.cache.named_shader(shaders::STANDARD));
-			let Some(shader) = shader else {
-				continue;
+			let shader = match last {
+				Some((of, shader)) if of == batch.material => shader,
+				_ => {
+					let (name, features) = (shader_name(&material.shader), material.features.clone());
+					let shader = ctx
+						.cache
+						.named_shader_with(&name, &features)
+						.or_else(|| ctx.cache.named_shader_with(shaders::STANDARD, &features));
+					let Some(shader) = shader else {
+						continue;
+					};
+					last = Some((batch.material, shader));
+					shader
+				}
 			};
 			let key = PipelineKey {
 				layouts: vec![scene_layout, material_layout],

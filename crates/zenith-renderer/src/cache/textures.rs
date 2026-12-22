@@ -9,7 +9,7 @@ use crate::assets::import::image::{Filter, ImageData, Pixels, TextureImport, Wra
 #[derive(Debug)]
 pub struct GpuTexture {
 	pub texture: wgpu::Texture,
-	/// All of its mip levels.
+	/// All of its mip levels, read as its import settings say.
 	pub view: wgpu::TextureView,
 	pub sampler: wgpu::Sampler,
 	bytes: u64,
@@ -142,7 +142,13 @@ impl GpuTexture {
 			dimension: wgpu::TextureDimension::D2,
 			format,
 			usage,
-			view_formats: &[],
+			// A slot of a material says how it is read
+			// ([`GpuTexture::view_as`]).
+			view_formats: match format {
+				wgpu::TextureFormat::Rgba8UnormSrgb => &[wgpu::TextureFormat::Rgba8Unorm],
+				wgpu::TextureFormat::Rgba8Unorm => &[wgpu::TextureFormat::Rgba8UnormSrgb],
+				_ => &[],
+			},
 		});
 		queue.write_texture(
 			wgpu::TexelCopyTextureInfo {
@@ -171,6 +177,24 @@ impl GpuTexture {
 			texture,
 			bytes,
 		}
+	}
+
+	/// All of its mip levels, read as sRGB colors or as they are, whatever it
+	/// was imported as. (Its light is always read as it is.)
+	pub fn view_as(&self, srgb: bool) -> wgpu::TextureView {
+		let format = self.texture.format();
+		let wanted = if srgb {
+			format.add_srgb_suffix()
+		} else {
+			format.remove_srgb_suffix()
+		};
+		if wanted == format {
+			return self.view.clone();
+		}
+		self.texture.create_view(&wgpu::TextureViewDescriptor {
+			format: Some(wanted),
+			..wgpu::TextureViewDescriptor::default()
+		})
 	}
 
 	/// What it takes of the memory of the GPU.
