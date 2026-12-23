@@ -28,12 +28,12 @@ use zenith_renderer::{
 	RenderSettings,
 	assets::{
 		AssetId, AssetRegistry,
-		import::image::TextureUsage,
+		import::image::{Filter, TextureUsage},
 		json::{
 			Anisotropy, BlendMode, ClearCoat, Cloth, Detail, Layer, MaterialData, Parallax, PlanarSpace, Transmission,
 			Triplanar, UvTransform, VertexColors,
 		},
-		ops::{import_model, import_texture},
+		ops::{import_model, import_texture, set_texture_settings, texture_settings},
 	},
 	components::{DirectionalLight, Model, PointLight, Projection},
 	extract::{ExtraViews, ExtractedView},
@@ -1898,6 +1898,212 @@ fn write_occlusion_pictures() {
 	write_sheet(&picture_name("occlusion"), size, &pictures);
 }
 
+/// A floor from 10 meters behind the camera to 300 before it, 100 to a side.
+/// Its textures repeat every 2 meters.
+const FLOOR: &str = "v -100 0 10\nv 100 0 10\nv 100 0 -300\nv -100 0 -300\nvt 0 0\nvt 100 0\nvt 100 155\n\
+                     vt 0 155\nvn 0 1 0\nf 1/1/1 2/2/1 3/3/1 4/4/1\n";
+
+/// A floor of each of the materials, one far under the other, and the camera 1
+/// meter above the first: it looks along it.
+fn floors(make: impl FnOnce(&mut Assets<'_>) -> Vec<MaterialData>) -> Option<Spheres> {
+	let (mut floor, mut count) = (None, 0);
+	let mut spheres = Spheres::with(|assets| {
+		floor = Some(import_obj(
+			assets.project,
+			assets.registry,
+			assets.sources,
+			"floor",
+			FLOOR,
+		));
+		let materials = make(assets);
+		count = materials.len();
+		materials
+	})?;
+	for at in 0..count {
+		spheres.spawn(floor?, at, DVec3::new(0.0, -100.0 * at as f64, 0.0), 1.0);
+	}
+	spheres.scene.look(DVec3::Y, 0.0, 0.0);
+	Some(spheres)
+}
+
+/// Reads the textures with this level of anisotropic filtering.
+fn filter(spheres: &mut Spheres, anisotropic_filtering: u32) {
+	spheres.scene.world.world_mut().insert_resource(RenderSettings {
+		anisotropic_filtering,
+		..RenderSettings::default()
+	});
+}
+
+/// Black and white stripes that run up the picture, 32 pixels each.
+fn stripes(assets: &mut Assets<'_>, name: &str) -> Option<AssetId> {
+	assets.texture(name, 64, TextureUsage::Color, |x, _| {
+		if x < 32 { [0, 0, 0, 255] } else { [255; 4] }
+	})
+}
+
+/// How far apart the darkest and the brightest pixel are in the middle of the
+/// row `below` pixels under the horizon.
+fn contrast(picture: &Image, side: u32, below: u32) -> u8 {
+	let row = ((side / 2 + below) * side) as usize;
+	let middle = &picture[row + side as usize / 4..row + side as usize * 3 / 4];
+	let green = || middle.iter().map(|pixel| pixel[1]);
+	green().max().unwrap_or(0) - green().min().unwrap_or(0)
+}
+
+/// Stripes that go away from the camera are as wide as many pixels across, and
+/// a pixel is meters long along them. Without the filtering the length decides
+/// what level of the texture is read, and they are gray.
+#[test]
+fn a_floor_stays_sharp_far_away() {
+	let Some(mut spheres) = floors(|assets| vec![glow(stripes(assets, "stripes"))]) else {
+		return;
+	};
+	spheres.as_it_is();
+	let side = 256;
+	// 25 meters away.
+	let below = 9;
+	let mut at_level = |level, frames| {
+		filter(&mut spheres, level);
+		contrast(&spheres.image((side, side), frames), side, below)
+	};
+	let off = at_level(1, 12);
+	// The setting works at once: nothing is loaded again.
+	let some = at_level(4, 1);
+	let all = at_level(16, 1);
+	eprintln!("contrast: off {off}, 4x {some}, 16x {all}");
+	assert!(off < 60, "blurred without it: {off}");
+	assert!(all > 200, "sharp with 16x: {all}");
+	assert!(off < some && some < all, "4x is between them: {off} {some} {all}");
+	assert_eq!(at_level(1, 1), off, "it is turned off the same way");
+}
+
+/// A texture with sharp pixels cannot have it, and one with a height map is
+/// searched without it: both are drawn at every level (the GPU refuses a
+/// sampler that is not right).
+#[test]
+fn textures_with_sharp_pixels_are_not_filtered_along() {
+	let Some(mut spheres) = floors(|assets| {
+		let sharp = stripes(assets, "sharp");
+		let entry = sharp.and_then(|id| assets.registry.get(id)).expect("it is listed");
+		let path = entry.path.clone();
+		let mut settings = texture_settings(assets.project, &path).expect("its settings");
+		settings.filter = Filter::Nearest;
+		set_texture_settings(assets.project, &path, &settings).expect("change them");
+		let deep = MaterialData {
+			parallax: Some(Parallax {
+				height_texture: assets.color("height", TextureUsage::Data, [128; 4]),
+				..Parallax::default()
+			}),
+			..glow(stripes(assets, "soft"))
+		};
+		vec![glow(sharp), deep]
+	}) else {
+		return;
+	};
+	spheres.as_it_is();
+	let side = 256;
+	filter(&mut spheres, 1);
+	let off = spheres.image((side, side), 12);
+	filter(&mut spheres, 16);
+	assert!(
+		off == spheres.image((side, side), 1),
+		"sharp pixels are read the same way"
+	);
+	assert!(contrast(&off, side, 60) > 200, "the floor is there");
+
+	spheres.view().position.y = -99.0;
+	let all = contrast(&spheres.image((side, side), 3), side, 9);
+	filter(&mut spheres, 1);
+	let off = contrast(&spheres.image((side, side), 1), side, 9);
+	assert!(off < 60 && all > 200, "the color over a height map: {off} {all}");
+}
+
+/// The materials of the floors to look at and to measure: a checkered one, and
+/// one of bricks with bumps.
+fn floor_materials(assets: &mut Assets<'_>) -> Vec<MaterialData> {
+	let checkers = assets.texture("checkers", 256, TextureUsage::Color, |x, y| {
+		if (x / 64 + y / 64) % 2 == 0 {
+			[225, 225, 220, 255]
+		} else {
+			[45, 48, 55, 255]
+		}
+	});
+	let size = 512;
+	let color = assets.texture("bricks", size, TextureUsage::Color, |x, y| {
+		let (u, v) = (x as f32 / size as f32, y as f32 / size as f32);
+		let brick = ((bricks(u, v) - 0.3) * 4.0).clamp(0.0, 1.0);
+		let shade = 0.65 + 0.35 * noise(u, v, 9);
+		let mix = |mortar: f32, stone: f32| ((mortar + (stone - mortar) * brick) * shade) as u8;
+		[mix(170.0, 190.0), mix(165.0, 92.0), mix(155.0, 70.0), 255]
+	});
+	let bumps = normal_of(bricks, size, 0.02);
+	let normal_texture = assets.texture("bricks_normal", size, TextureUsage::Normal, bumps);
+	vec![
+		MaterialData {
+			base_color_texture: checkers,
+			roughness: 0.6,
+			..MaterialData::default()
+		},
+		MaterialData {
+			base_color_texture: color,
+			normal_texture,
+			roughness: 0.85,
+			..MaterialData::default()
+		},
+	]
+}
+
+/// The floors without and with anisotropic filtering.
+#[test]
+#[ignore = "writes pictures of a floor to the horizon to target/tmp"]
+fn write_floor_pictures() {
+	let Some(mut spheres) = floors(floor_materials) else {
+		return;
+	};
+	spheres.sun(Vec3::new(-0.5, -0.6, -0.6), 3.0);
+	let size = (640, 448);
+	for (at, name) in ["checkers", "bricks"].into_iter().enumerate() {
+		let place = DVec3::new(0.0, 1.0 - 100.0 * at as f64, 0.0);
+		spheres.scene.look(place, 0.35, -0.12);
+		for (level, set) in [(1, "before"), (16, "after")] {
+			filter(&mut spheres, level);
+			let picture = spheres.image(size, 16);
+			write_sheet(&format!("floor_{name}_{set}"), size, &[picture]);
+		}
+	}
+}
+
+/// The levels are taken in turns: what else the GPU does falls on all of them.
+#[test]
+#[ignore = "a measurement, not a check: the times depend on the machine"]
+fn how_long_the_filtering_takes() {
+	let Some(mut spheres) = floors(floor_materials) else {
+		return;
+	};
+	spheres.sun(Vec3::new(-0.5, -0.6, -0.6), 3.0);
+	spheres.scene.resize((1920, 1080));
+	let levels = [1, 2, 4, 8, 16];
+	for (at, name) in ["checkers", "bricks"].into_iter().enumerate() {
+		let place = DVec3::new(0.0, 1.0 - 100.0 * at as f64, 0.0);
+		spheres.scene.look(place, 0.35, -0.12);
+		spheres.scene.render_frames(30);
+		let mut best = [None; 5];
+		for _ in 0..3 {
+			for (level, best) in levels.into_iter().zip(&mut best) {
+				filter(&mut spheres, level);
+				let Some(now) = quickest(&mut spheres.scene, 2) else {
+					eprintln!("the adapter has no timestamp queries");
+					return;
+				};
+				*best = Some(best.map_or(now, |best| quicker(best, now)));
+			}
+		}
+		for (level, (opaque, total)) in levels.into_iter().zip(best.into_iter().flatten()) {
+			eprintln!("{name}, {level:>2}x: opaque {opaque:.3} ms, frame {total:.3} ms (1920x1080)");
+		}
+	}
+}
+
 /// `cargo test --release -p zenith-renderer --test materials -- --ignored
 /// --nocapture how_long`
 #[test]
@@ -1982,21 +2188,35 @@ fn measure(title: &str, materials: &[MaterialData], lamps: i32) {
 	spheres.sun(Vec3::new(-0.5, -0.7, -0.6), 3.0);
 	spheres.scene.resize((1920, 1080));
 	spheres.scene.render_frames(60);
+	match quickest(&mut spheres.scene, 8) {
+		Some((opaque, total)) => {
+			eprintln!("{title:>16}: opaque {opaque:.3} ms, frame {total:.3} ms (1920x1080)");
+		}
+		None => eprintln!("{title}: the adapter has no timestamp queries"),
+	}
+}
+
+/// The lesser of each time.
+const fn quicker(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
+	(a.0.min(b.0), a.1.min(b.1))
+}
+
+/// The milliseconds the opaque pass and the whole frame take, the best of a few
+/// rounds: other programs use the GPU too. `None`: they cannot be measured.
+fn quickest(scene: &mut Scene, rounds: usize) -> Option<(f64, f64)> {
 	let timings = GpuTimings::default();
-	spheres.scene.world.world_mut().insert_resource(timings.clone());
-	// The best of a few rounds: other programs use the GPU too.
+	scene.world.world_mut().insert_resource(timings.clone());
 	let mut best: Option<(f64, f64)> = None;
-	for _ in 0..8 {
-		spheres.scene.wait_for_gpu();
+	for _ in 0..rounds {
+		scene.wait_for_gpu();
 		timings.reset();
 		for _ in 0..25 {
-			spheres.scene.render_frames(1);
-			spheres.scene.wait_for_gpu();
+			scene.render_frames(1);
+			scene.wait_for_gpu();
 		}
 		let nodes = timings.averages();
 		if nodes.is_empty() {
-			eprintln!("{title}: the adapter has no timestamp queries");
-			return;
+			return None;
 		}
 		if std::env::var_os("ZENITH_NODES").is_some() {
 			eprintln!("{nodes:?}");
@@ -2007,9 +2227,7 @@ fn measure(title: &str, materials: &[MaterialData], lamps: i32) {
 			.filter(|(label, _)| label.starts_with("Opaque"))
 			.map(|(_, millis)| millis)
 			.sum();
-		best = Some(best.map_or((opaque, total), |best| (opaque.min(best.0), total.min(best.1))));
+		best = Some(best.map_or((opaque, total), |best| quicker(best, (opaque, total))));
 	}
-	if let Some((opaque, total)) = best {
-		eprintln!("{title:>16}: opaque {opaque:.3} ms, frame {total:.3} ms (1920x1080)");
-	}
+	best
 }

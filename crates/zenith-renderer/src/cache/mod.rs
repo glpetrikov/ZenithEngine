@@ -145,6 +145,8 @@ pub struct GpuCache {
 	users: HashMap<AssetId, HashSet<AssetId>>,
 	pinned: HashSet<AssetId>,
 	settings: CacheSettings,
+	/// The anisotropic filtering the textures are read with, 1 to 16.
+	anisotropy: u16,
 	/// The time of the frame ([`GpuCache::begin_frame`]).
 	now: Instant,
 	/// What the ready assets take of the GPU, in bytes.
@@ -192,6 +194,7 @@ impl GpuCache {
 			users: HashMap::new(),
 			pinned: HashSet::new(),
 			settings,
+			anisotropy: 1,
 			now: Instant::now(),
 			memory: 0,
 			sources: ShaderSources::default(),
@@ -233,6 +236,36 @@ impl GpuCache {
 		self.memory
 	}
 
+	/// The anisotropic filtering the textures are read with, 1 (off) to 16.
+	pub const fn anisotropy(&self) -> u16 {
+		self.anisotropy
+	}
+
+	/// Reads the textures with anisotropic filtering of `level` from now on, 1
+	/// (off) to 16 (see [`RenderSettings::anisotropic_filtering`]). Nothing is
+	/// loaded again: the textures get other samplers, and the materials are
+	/// bound to them anew.
+	///
+	/// [`RenderSettings::anisotropic_filtering`]: crate::RenderSettings::anisotropic_filtering
+	pub fn set_anisotropy(&mut self, level: u16) {
+		let level = level.clamp(1, 16);
+		if self.anisotropy == level {
+			return;
+		}
+		self.anisotropy = level;
+		for entry in self.textures.values_mut() {
+			if let Slot::Ready(texture) = &mut entry.slot {
+				texture.set_anisotropy(&mut self.pipelines, level);
+			}
+		}
+		for entry in self.materials.values_mut() {
+			if let Slot::Ready(material) = &mut entry.slot {
+				let textures = textures_of(&self.textures, &self.fallback, &material.textures);
+				material.bind_again(&self.device, &self.material_layout, textures);
+			}
+		}
+	}
+
 	// --- Assets -----------------------------------------------------------
 
 	/// The model `id` is needed this frame.
@@ -258,7 +291,7 @@ impl GpuCache {
 			..
 		}) = self.materials.get(&id)
 		{
-			for texture in &material.textures {
+			for texture in material.textures.iter().flatten() {
 				if let Some(entry) = self.textures.get_mut(texture) {
 					entry.last_used = self.now;
 				}
@@ -342,6 +375,10 @@ impl GpuCache {
 				&settings,
 			)
 		});
+		let texture = texture.map(|mut texture| {
+			texture.set_anisotropy(&mut self.pipelines, self.anisotropy);
+			texture
+		});
 		settle(&mut self.textures, &mut self.memory, id, texture);
 	}
 
@@ -366,16 +403,8 @@ impl GpuCache {
 				self.load_texture(project, registry, texture);
 			}
 		}
-		let ready = |texture: AssetId| match self.textures.get(&texture)?.slot {
-			Slot::Ready(ref texture) => Some(texture),
-			_ => None,
-		};
-		let textures = TextureSlot::ALL.map(|slot| {
-			let texture = slot.of(&data);
-			texture
-				.and_then(ready)
-				.unwrap_or_else(|| self.fallback.texture(slot, texture.is_some()))
-		});
+		let asked = TextureSlot::ALL.map(|slot| slot.of(&data));
+		let textures = textures_of(&self.textures, &self.fallback, &asked);
 		Ok(GpuMaterial::create(
 			&self.device,
 			&self.material_layout,
@@ -578,6 +607,23 @@ fn label(registry: &AssetRegistry, id: AssetId) -> String {
 	registry
 		.get(id)
 		.map_or_else(|| id.to_string(), |entry| entry.path.to_string())
+}
+
+/// The textures `asked` for by a material, in the order of
+/// [`TextureSlot::ALL`]: a stand-in for the ones it has not, or that are not
+/// ready.
+fn textures_of<'a>(
+	table: &'a Table<GpuTexture>,
+	fallback: &'a Fallbacks,
+	asked: &[Option<AssetId>; TextureSlot::ALL.len()],
+) -> [&'a GpuTexture; TextureSlot::ALL.len()] {
+	TextureSlot::ALL.map(|slot| {
+		let asked = asked[slot as usize];
+		match asked.and_then(|id| table.get(&id)).map(|entry| &entry.slot) {
+			Some(Slot::Ready(texture)) => texture,
+			_ => fallback.texture(slot, asked.is_some()),
+		}
+	})
 }
 
 /// Puts what loading `id` gave into its entry (if it is still there).

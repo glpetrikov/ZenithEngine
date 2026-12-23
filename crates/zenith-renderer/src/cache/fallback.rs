@@ -79,6 +79,7 @@ impl Fallbacks {
 					min_filter: wgpu::FilterMode::Nearest,
 					mipmap_filter: wgpu::MipmapFilterMode::Nearest,
 					compare: None,
+					anisotropy: 1,
 				},
 			},
 		);

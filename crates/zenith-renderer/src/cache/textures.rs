@@ -11,7 +11,13 @@ pub struct GpuTexture {
 	pub texture: wgpu::Texture,
 	/// All of its mip levels, read as its import settings say.
 	pub view: wgpu::TextureView,
+	/// As its import settings say, with the anisotropic filtering of the
+	/// render settings ([`GpuTexture::set_anisotropy`]).
 	pub sampler: wgpu::Sampler,
+	/// The same without it, for what is read many times a pixel.
+	pub plain_sampler: wgpu::Sampler,
+	/// What makes `plain_sampler`.
+	key: SamplerKey,
 	bytes: u64,
 }
 
@@ -171,12 +177,21 @@ impl GpuTexture {
 		let bytes = (0..levels)
 			.map(|level| u64::from((width >> level).max(1)) * u64::from((height >> level).max(1)) * pixel_size)
 			.sum();
+		let made = pipelines.sampler(&sampler);
 		Self {
 			view: texture.create_view(&wgpu::TextureViewDescriptor::default()),
-			sampler: pipelines.sampler(&sampler),
+			plain_sampler: made.clone(),
+			sampler: made,
+			key: sampler,
 			texture,
 			bytes,
 		}
+	}
+
+	/// Reads it with anisotropic filtering of `level` from now on (1: off), if
+	/// it can have it ([`SamplerKey::with_anisotropy`]).
+	pub(crate) fn set_anisotropy(&mut self, pipelines: &mut Pipelines, level: u16) {
+		self.sampler = pipelines.sampler(&self.key.with_anisotropy(level));
 	}
 
 	/// All of its mip levels, read as sRGB colors or as they are, whatever it
@@ -235,6 +250,7 @@ pub const fn sampler_key(settings: &TextureImport) -> SamplerKey {
 			wgpu::MipmapFilterMode::Nearest
 		},
 		compare: None,
+		anisotropy: 1,
 	}
 }
 
@@ -374,6 +390,13 @@ mod tests {
 			..TextureImport::default()
 		});
 		assert_eq!(pixel_art.mag_filter, wgpu::FilterMode::Nearest);
+
+		// Only what is linear in everything can be filtered along: the GPU
+		// refuses such a sampler otherwise.
+		assert_eq!(color.with_anisotropy(16).anisotropy, 16);
+		assert_eq!(color.with_anisotropy(0).anisotropy, 1);
+		assert_eq!(sky.with_anisotropy(16), sky);
+		assert_eq!(pixel_art.with_anisotropy(16), pixel_art);
 		assert_eq!(pixel_art.address_mode, wgpu::AddressMode::MirrorRepeat);
 	}
 }

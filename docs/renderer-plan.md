@@ -937,22 +937,31 @@ Every stage ends with something that can be checked.
 
 With stages 17, 19, 20 and 21 done the list of effects is close to HDRP, and
 the picture still is not: the light does not bounce, metals reflect only the
-sky, and floors blur at a shallow angle. Stages 25 to 33 are for that. They
-have new numbers so that the old ones stay valid; the number is not the
-order.
+sky, and floors blur at a shallow angle (not since 25.1). Stages 25 to 33 are for
+that. They have new numbers so that the old ones stay valid; the number is not
+the order.
 
 **The order of what is left [decided: 25.1 and 33 early; the rest proposed]:**
-17, 25.1 (anisotropic filtering), 33 (the sample scene), 19, 20, 26, 27, 28,
-25.2, 29, 30, 31, 32, and only then 21 (it is expensive, and only machines with
+17 (done), 25.1 (anisotropic filtering, done), 33 (the sample scene), 19, 20,
+26, 27, 28, 25.2, 29, 30, 31, 32, and only then 21 (it is expensive, and only machines with
 ray tracing show it) and 24. Stage 22 goes with the scripting. The stages of
 the editor, E1 to E4 in [Editor.md](Editor.md), go beside them; E1 (Details)
 and E2 (the material editor) come first: without them what stage 17 made can
 only be turned on by editing JSON.
 
 25. **Sharp and small textures.** Two parts, apart in the order.
-    *25.1, anisotropic filtering*: a setting, up to 16x; the samplers have none
-    today, so a floor seen at a shallow angle is blurred. Check: a checkered
-    floor to the horizon before and after, with the time of both.
+    *25.1, anisotropic filtering: done* (`src/cache/`, `tests/materials.rs`): the
+    setting `anisotropic_filtering`, 1 (off) to 16, 16 by default, at once: the
+    textures get other samplers and the materials are bound to them anew,
+    nothing is loaded again. Only textures that are linear in everything have it
+    (WebGPU refuses it to the others): not the ones with sharp pixels or without
+    mipmaps. The height map of a parallax is read without it, since the search
+    reads it at every step. Checked: stripes 25 meters away on a floor 1 meter
+    under the camera have a contrast of 0 of 255 without it, 224 with 4x and 255
+    with 16x. The time of the GPU at 1920 x 1080 with a floor over most of the
+    picture, 1x against 16x: 2.64 and 2.71 ms of the opaque pass for a
+    checkered floor (one texture), 3.10 and 3.42 ms for bricks with bumps (two
+    textures); 2x to 8x cost no more than the noise of the measurement.
     *25.2, block compression*: BC7 for color and packed data, BC5 for normal
     maps (the shader rebuilds z), BC6H for HDR; 4 times less memory than
     `Rgba8` for BC7 and BC5. It needs `TEXTURE_COMPRESSION_BC`; without it the
@@ -1828,7 +1837,9 @@ virtual geometry.
   `usage`, `mipmaps`, `filter`, `wrap`, `flip_green` for a normal map made for
   Direct3D). It is guessed from the last word of the file name (`wall_roughness`
   is data, `rough_wall_color` is a color), taken from the sampler of a glTF, and
-  changed with `ops::set_texture_settings`, which keeps the id.
+  changed with `ops::set_texture_settings`, which keeps the id. How sharp it
+  stays at a shallow angle is not of the texture but of the renderer: the
+  setting `anisotropic_filtering`.
 - **What a material does not use costs nothing**: the shader is compiled with
   the parts it uses (WESL conditions, `cache::materials::features`), and the bind
   group is the same for all, with textures of one pixel in the empty slots.

@@ -123,11 +123,12 @@ fn the_sample_cube_loads_with_its_material_and_its_textures() {
 	cache.request_material(material);
 	assert_eq!(cache.load(&project, &registry, None), 1, "the textures come with it");
 	let gpu_material = cache.material(material).expect("the material is ready");
-	assert_eq!(gpu_material.textures.len(), 2, "a color texture and a normal map");
-	for &texture in &gpu_material.textures {
+	let textures: Vec<_> = gpu_material.textures.iter().flatten().copied().collect();
+	assert_eq!(textures.len(), 2, "a color texture and a normal map");
+	for &texture in &textures {
 		assert_eq!(cache.state(texture), Some(AssetState::Ready));
 	}
-	let [color, normal] = [0, 1].map(|at| cache.texture(gpu_material.textures[at]).expect("loaded"));
+	let [color, normal] = [0, 1].map(|at| cache.texture(textures[at]).expect("loaded"));
 	assert_eq!(color.texture.format(), wgpu::TextureFormat::Rgba8UnormSrgb);
 	assert!(color.texture.mip_level_count() > 1, "with mipmaps");
 	assert_eq!(normal.texture.format(), wgpu::TextureFormat::Rgba8Unorm);

@@ -13,6 +13,7 @@ use crate::{
 	assets::AssetRegistry,
 	cache::GpuCache,
 	extract::{ExtractedMeshes, ExtractedSprites, ExtractedViews},
+	settings::RenderSettings,
 };
 
 /// The project the assets are read from.
@@ -24,6 +25,9 @@ pub struct ProjectRes(pub Arc<Project>);
 /// The cache loads what is missing within its time budget; what is not loaded
 /// yet is drawn with a stand-in. Without a project or its registry nothing can
 /// be loaded: everything is drawn with stand-ins.
+///
+/// What is loaded already is read as the settings say now (their anisotropic
+/// filtering).
 #[allow(clippy::needless_pass_by_value)] // a system takes its parameters by value
 pub fn prepare_assets(
 	meshes: Res<ExtractedMeshes>,
@@ -31,8 +35,13 @@ pub fn prepare_assets(
 	views: Res<ExtractedViews>,
 	project: Option<Res<ProjectRes>>,
 	registry: Option<Res<AssetRegistry>>,
+	settings: Option<Res<RenderSettings>>,
 	mut cache: ResMut<GpuCache>,
 ) {
+	cache.set_anisotropy(settings.map_or_else(
+		|| RenderSettings::default().anisotropy(),
+		|settings| settings.anisotropy(),
+	));
 	for mesh in &meshes.0 {
 		cache.request_mesh(mesh.mesh);
 		cache.request_material(mesh.material);

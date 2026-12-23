@@ -272,6 +272,13 @@ impl TextureSlot {
 		matches!(self, Self::BaseColor | Self::Emissive | Self::SecondColor)
 	}
 
+	/// Is it read many times a pixel? The search for the surface of a height
+	/// map reads it at every step, and each read of an anisotropic sampler is
+	/// up to 16: that is too much for heights, which need not be sharp.
+	const fn is_searched(self) -> bool {
+		matches!(self, Self::Height)
+	}
+
 	/// The name of it, for a message.
 	pub const fn name(self) -> &'static str {
 		match self {
@@ -428,8 +435,10 @@ pub struct GpuMaterial {
 	/// The name of its shader, and the conditions it is compiled with.
 	pub shader: String,
 	pub features: Vec<(&'static str, bool)>,
-	/// The textures it uses: they are kept while it is used.
-	pub textures: Vec<AssetId>,
+	/// The textures it uses, in the order of [`TextureSlot::ALL`]: they are
+	/// kept while it is used.
+	pub textures: [Option<AssetId>; TextureSlot::ALL.len()],
+	label: String,
 }
 
 impl GpuMaterial {
@@ -448,35 +457,61 @@ impl GpuMaterial {
 			contents: bytemuck::bytes_of(&MaterialUniform::of(data)),
 			usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
 		});
+		Self {
+			bind_group: Self::group(device, layout, label, &uniform, textures),
+			uniform,
+			blend: data.blend,
+			double_sided: data.double_sided,
+			shader: data.shader.clone(),
+			features: features(data),
+			textures: TextureSlot::ALL.map(|slot| slot.of(data)),
+			label: label.to_owned(),
+		}
+	}
+
+	/// Uses `textures` as they are now: their samplers changed. In the order
+	/// of [`TextureSlot::ALL`], as in [`GpuMaterial::create`].
+	pub(crate) fn bind_again(
+		&mut self,
+		device: &wgpu::Device,
+		layout: &wgpu::BindGroupLayout,
+		textures: [&GpuTexture; TextureSlot::ALL.len()],
+	) {
+		self.bind_group = Self::group(device, layout, &self.label, &self.uniform, textures);
+	}
+
+	fn group(
+		device: &wgpu::Device,
+		layout: &wgpu::BindGroupLayout,
+		label: &str,
+		uniform: &wgpu::Buffer,
+		textures: [&GpuTexture; TextureSlot::ALL.len()],
+	) -> wgpu::BindGroup {
 		let views = TextureSlot::ALL.map(|slot| textures[slot as usize].view_as(slot.is_srgb()));
 		let mut entries = vec![wgpu::BindGroupEntry {
 			binding: 0,
 			resource: uniform.as_entire_binding(),
 		}];
-		for ((binding, texture), view) in (0..).zip(textures).zip(&views) {
+		for (((binding, slot), texture), view) in (0..).zip(TextureSlot::ALL).zip(textures).zip(&views) {
+			let sampler = if slot.is_searched() {
+				&texture.plain_sampler
+			} else {
+				&texture.sampler
+			};
 			entries.push(wgpu::BindGroupEntry {
 				binding: 1 + 2 * binding,
 				resource: wgpu::BindingResource::TextureView(view),
 			});
 			entries.push(wgpu::BindGroupEntry {
 				binding: 2 + 2 * binding,
-				resource: wgpu::BindingResource::Sampler(&texture.sampler),
+				resource: wgpu::BindingResource::Sampler(sampler),
 			});
 		}
-		let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+		device.create_bind_group(&wgpu::BindGroupDescriptor {
 			label: Some(label),
 			layout,
 			entries: &entries,
-		});
-		Self {
-			bind_group,
-			uniform,
-			blend: data.blend,
-			double_sided: data.double_sided,
-			shader: data.shader.clone(),
-			features: features(data),
-			textures: TextureSlot::ALL.iter().filter_map(|slot| slot.of(data)).collect(),
-		}
+		})
 	}
 
 	/// Light goes through it: it is drawn after the opaque things, over a copy

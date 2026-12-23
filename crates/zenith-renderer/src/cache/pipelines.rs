@@ -80,6 +80,10 @@ pub struct SamplerKey {
 	pub mipmap_filter: wgpu::MipmapFilterMode,
 	/// A comparison sampler (shadows).
 	pub compare: Option<wgpu::CompareFunction>,
+	/// How many times a texture may be read along a pixel it is seen at a
+	/// shallow angle through: 1 to 16, 1 is off. More than 1 only with linear
+	/// filters ([`SamplerKey::with_anisotropy`] sees to it).
+	pub anisotropy: u16,
 }
 
 impl SamplerKey {
@@ -90,7 +94,22 @@ impl SamplerKey {
 		min_filter: wgpu::FilterMode::Linear,
 		mipmap_filter: wgpu::MipmapFilterMode::Linear,
 		compare: None,
+		anisotropy: 1,
 	};
+
+	/// The same with anisotropic filtering of `level`, if it can have it: only
+	/// one that is linear in everything can (a texture with sharp pixels, or
+	/// without mipmaps, stays as it is).
+	#[must_use]
+	pub fn with_anisotropy(self, level: u16) -> Self {
+		let linear = self.mag_filter == wgpu::FilterMode::Linear
+			&& self.min_filter == wgpu::FilterMode::Linear
+			&& self.mipmap_filter == wgpu::MipmapFilterMode::Linear;
+		Self {
+			anisotropy: if linear { level.clamp(1, 16) } else { 1 },
+			..self
+		}
+	}
 }
 
 struct Shader {
@@ -234,6 +253,7 @@ impl Pipelines {
 					min_filter: key.min_filter,
 					mipmap_filter: key.mipmap_filter,
 					compare: key.compare,
+					anisotropy_clamp: key.anisotropy,
 					..Default::default()
 				})
 			})

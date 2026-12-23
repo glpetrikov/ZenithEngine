@@ -42,6 +42,11 @@ pub struct RenderSettings {
 	/// view itself, more is supersampling, less is cheaper and softer (50 to
 	/// 200). The last pass scales it to the target. At once.
 	pub render_scale: u32,
+	/// How sharp the textures stay on what is seen at a shallow angle (a floor
+	/// to the horizon): how many times one may be read along a pixel, 1 (off:
+	/// such a floor is blurred) to 16. Textures with sharp pixels (`Nearest`)
+	/// or without mipmaps have none of it. At once.
+	pub anisotropic_filtering: u32,
 	/// Models farther than this many meters from the camera are not drawn to
 	/// it (they still cast shadows). 0: no limit. At once.
 	pub cull_distance: f32,
@@ -67,6 +72,7 @@ impl Default for RenderSettings {
 			max_frame_latency: 2,
 			msaa: 1,
 			render_scale: 100,
+			anisotropic_filtering: 16,
 			cull_distance: 0.0,
 			cull_min_size: 0.0,
 			occlusion_culling: true,
@@ -78,6 +84,11 @@ impl RenderSettings {
 	/// The sample count the scene textures are made with: 1 or 4.
 	pub const fn samples(&self) -> u32 {
 		if self.msaa > 1 { 4 } else { 1 }
+	}
+
+	/// The level the textures are read with: 1 (off) to 16.
+	pub(crate) fn anisotropy(&self) -> u16 {
+		u16::try_from(self.anisotropic_filtering.clamp(1, 16)).unwrap_or(1)
 	}
 
 	/// The size of a scene texture for a view of `size`, scaled by
@@ -343,6 +354,7 @@ mod tests {
 			present_mode: PresentMode::Immediate,
 			alpha_mode: AlphaMode::Transparent,
 			max_frame_latency: 3,
+			anisotropic_filtering: 1,
 			..RenderSettings::default()
 		};
 		let device = RenderSettings {
@@ -354,12 +366,25 @@ mod tests {
 	}
 
 	#[test]
+	fn the_filtering_of_a_file_is_moved_to_one_the_gpu_has() {
+		let level = |anisotropic_filtering| {
+			RenderSettings {
+				anisotropic_filtering,
+				..RenderSettings::default()
+			}
+			.anisotropy()
+		};
+		assert_eq!([level(0), level(1), level(8), level(1000)], [1, 1, 8, 16]);
+	}
+
+	#[test]
 	fn the_settings_survive_being_saved() -> Result<(), toml::de::Error> {
 		let settings = RenderSettings {
 			power: PowerPreference::LowPower,
 			validation: Some(false),
 			present_mode: PresentMode::Mailbox,
 			alpha_mode: AlphaMode::Transparent,
+			anisotropic_filtering: 4,
 			..RenderSettings::default()
 		};
 		let text = toml::to_string(&settings).unwrap_or_default();

@@ -120,6 +120,8 @@ final grade) is part of the plan.
   the project (`Assets/Shaders/Zenith/`) wins over the engine one and is never
   overwritten; newer engine versions are only reported.
 - **Assets and cache.** Import of glTF, textures, materials; `GpuCache`.
+- **Anisotropic filtering (stage 25.1).** The setting `anisotropic_filtering`, 1
+  (off) to 16 (the default): a floor stays sharp to the horizon.
 
 ## Next (by the plan's stages)
 
@@ -139,8 +141,9 @@ ones. What is missing next to HDRP is in the stages after them: 25 sharp and sma
 textures, 26 reflections, 27 bounced light without ray tracing, 28 skeletal
 animation, 29 area lights and physical units, 30 skin, hair and leaves, 31 an
 upscaler, 32 volumes and loading, 33 the sample scene. The number is not the
-order: anisotropic filtering (25.1) and the sample scene come right after 17, and
-21 and 24 last; see section 16 of the plan. The editor stages are in [Editor.md](Editor.md).
+order: anisotropic filtering (25.1, done) and the sample scene come right after
+17, and 21 and 24 last; see section 16 of the plan. The editor stages are in
+[Editor.md](Editor.md).
 
 ## Rules for the graph
 
