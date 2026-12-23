@@ -6,9 +6,13 @@
 // A test that cannot go on has to stop: panicking is how it fails.
 #![allow(clippy::expect_used, clippy::panic)]
 
+#[path = "common/device.rs"]
+mod device;
+
 use std::sync::Mutex;
 
 use bevy_ecs::world::World;
+use device::device;
 use serde_json::Map;
 use zenith_error::ZResult;
 use zenith_renderer::{
@@ -314,14 +318,7 @@ struct Gpu {
 
 impl Gpu {
 	fn new() -> Option<Self> {
-		let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-		let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
-		let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-			label: Some("test device"),
-			required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
-			..Default::default()
-		}))
-		.ok()?;
+		let (device, queue) = device()?;
 		let target = device
 			.create_texture(&wgpu::TextureDescriptor {
 				label: Some("target"),

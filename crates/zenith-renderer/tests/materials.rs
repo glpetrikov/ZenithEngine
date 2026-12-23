@@ -280,6 +280,27 @@ fn apart(a: &Image, b: &Image) -> u8 {
 	steps.max().unwrap_or(0)
 }
 
+/// The pictures are the same but for `most` of 255. If not, it says where and
+/// in how many pixels: a few pixels, a whole thing and the whole picture have
+/// other causes.
+fn assert_alike(a: &Image, b: &Image, most: u8, what: &str) {
+	let off = |a: &[u8; 4], b: &[u8; 4]| (0..3).map(|c| a[c].abs_diff(b[c])).max().unwrap_or(0);
+	let (mut count, mut worst) = (0, (0, 0));
+	for (at, (a, b)) in a.iter().zip(b).enumerate() {
+		let off = off(a, b);
+		count += usize::from(off > most);
+		worst = worst.max((off, at));
+	}
+	let (off, at) = worst;
+	assert!(
+		off <= most,
+		"{what}: {off} apart, not {most}, in {count} pixels of {}; the most at {at}: {:?} and {:?}",
+		a.len(),
+		a[at],
+		b[at]
+	);
+}
+
 fn matte() -> MaterialData {
 	MaterialData {
 		roughness: 1.0,
@@ -665,7 +686,7 @@ fn a_glass_shows_what_is_behind_it() {
 			return;
 		};
 		assert_eq!(letters(&pictures[0], QUARTERS), "rgbw", "the wall itself");
-		assert!(apart(&pictures[0], &pictures[1]) <= 2, "clear: nothing is changed");
+		assert_alike(&pictures[0], &pictures[1], 2, "clear: nothing is changed");
 		let white = |of: usize| {
 			let [r, g, b, _] = at(&pictures[of], 0.73, 0.73);
 			[r, g, b].map(linear)
@@ -1165,15 +1186,15 @@ fn a_detail_is_seen_from_near_only() {
 		return;
 	};
 	let middle = |at: usize| pictures[at][32 * SIZE as usize + 32][1];
-	assert!(apart(&pictures[0], &pictures[1]) <= 2, "middle gray changes nothing");
-	assert!(apart(&pictures[0], &pictures[5]) <= 1, "nor does an empty one");
+	assert_alike(&pictures[0], &pictures[1], 2, "middle gray changes nothing");
+	assert_alike(&pictures[0], &pictures[5], 1, "nor does an empty one");
 	assert!(
 		middle(2) + 20 < middle(0),
 		"a dark one darkens: {} of {}",
 		middle(2),
 		middle(0)
 	);
-	assert!(apart(&pictures[0], &pictures[3]) <= 1, "it is gone at 10 meters");
+	assert_alike(&pictures[0], &pictures[3], 1, "it is gone at 10 meters");
 	assert!(
 		middle(4) > middle(0) + 5,
 		"its bumps catch the light: {} of {}",
@@ -1428,8 +1449,8 @@ fn a_map_is_multiplied_with_the_number_of_the_material() {
 	) else {
 		return;
 	};
-	assert!(apart(&pictures[0], &pictures[1]) <= 1);
-	assert!(apart(&pictures[0], &pictures[2]) <= 1);
+	assert_alike(&pictures[0], &pictures[1], 1, "the same picture");
+	assert_alike(&pictures[0], &pictures[2], 1, "the same picture");
 	assert!(apart(&pictures[0], &pictures[3]) > 20, "the red hides the sky");
 }
 
@@ -1459,9 +1480,11 @@ fn a_surface_that_gives_off_light_is_seen_in_the_dark() {
 	for (found, expected) in center.into_iter().zip([137_u8, 188, 0]) {
 		assert!(found.abs_diff(expected) <= 2, "{center:?}");
 	}
-	assert!(
-		apart(&pictures[0], &pictures[1]) <= 2,
-		"twice as strong, half as bright a texture"
+	assert_alike(
+		&pictures[0],
+		&pictures[1],
+		2,
+		"twice as strong, half as bright a texture",
 	);
 }
 
@@ -1608,9 +1631,12 @@ fn write_brick_pictures() {
 	let size = (768, 512);
 	scene.resize(size);
 	scene.spawn_box(DVec3::new(0.0, -1.0, 0.0), DVec3::new(8.0, 1.0, 8.0));
+	// The cube of the sample is 1.5 meters a side. Cubes that go into each
+	// other have faces in one plane, and those flicker through each other.
 	for x in -2..=2 {
 		for y in 0..2 {
-			scene.spawn_cube(DVec3::new(f64::from(x), f64::from(y), -1.0));
+			let place = DVec3::new(f64::from(x), f64::from(y), -1.0);
+			scene.spawn_box(place, DVec3::splat(1.0 / 1.5));
 		}
 	}
 	scene.spawn_cube(DVec3::new(0.8, 0.0, 0.6));

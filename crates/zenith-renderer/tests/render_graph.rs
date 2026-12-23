@@ -4,7 +4,11 @@
 // A test that cannot go on has to stop: panicking is how it fails.
 #![allow(clippy::expect_used, clippy::panic)]
 
+#[path = "common/device.rs"]
+mod device;
+
 use bevy_ecs::world::World;
+use device::device;
 use serde_json::{Map, json};
 use zenith_error::{ZResult, ZenithError};
 use zenith_renderer::{
@@ -495,17 +499,6 @@ fn a_graph_that_stops_compiling_keeps_running_its_last_version() {
 }
 
 // --- Running ----------------------------------------------------------------
-
-fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
-	let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-	let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
-	pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-		label: Some("test device"),
-		required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
-		..Default::default()
-	}))
-	.ok()
-}
 
 /// What a test draws with: the GPU, a cache, a pool, a target of 4x4.
 struct Gpu {

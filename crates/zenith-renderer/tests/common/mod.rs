@@ -5,9 +5,12 @@
 // A test that cannot go on has to stop: panicking is how it fails.
 #![allow(clippy::expect_used, clippy::panic, dead_code)]
 
+mod device;
+
 use std::{path::Path, sync::Arc};
 
 use bevy_ecs::schedule::Schedule;
+pub use device::device;
 use glam::{DVec3, Quat};
 use zenith_components::Transform;
 use zenith_filesystem::{Project, ZPath};
@@ -24,19 +27,6 @@ use zenith_renderer::{
 
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 pub const SIZE: u32 = 64;
-
-pub fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
-	let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-	let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
-	pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-		label: Some("test device"),
-		// For the measurements of the nodes, where the adapter has it.
-		required_features: adapter.features() & wgpu::Features::TIMESTAMP_QUERY,
-		required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
-		..Default::default()
-	}))
-	.ok()
-}
 
 pub fn id_of(registry: &AssetRegistry, path: &str) -> AssetId {
 	registry

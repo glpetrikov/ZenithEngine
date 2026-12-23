@@ -4,6 +4,10 @@
 // A test that cannot go on has to stop: panicking is how it fails.
 #![allow(clippy::expect_used, clippy::panic)]
 
+#[path = "common/device.rs"]
+mod device;
+
+use device::device;
 use web_time::{Duration, Instant};
 use zenith_filesystem::{Project, ZPath};
 use zenith_renderer::{
@@ -17,17 +21,6 @@ use zenith_renderer::{
 	cache::{AssetState, GpuMesh, PipelineKey, textures::GpuTexture},
 	wgpu,
 };
-
-fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
-	let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-	let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
-	pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-		label: Some("test device"),
-		required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
-		..Default::default()
-	}))
-	.ok()
-}
 
 fn cache(settings: CacheSettings) -> Option<GpuCache> {
 	let Some((device, queue)) = device() else {

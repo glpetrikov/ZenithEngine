@@ -4,7 +4,11 @@
 // A test that cannot go on has to stop: panicking is how it fails.
 #![allow(clippy::expect_used)]
 
+#[path = "common/device.rs"]
+mod device;
+
 use bevy_ecs::{hierarchy::ChildOf, schedule::Schedule, world::World};
+use device::device;
 use glam::{DVec3, Quat, Vec3};
 use zenith_components::{IsActive, Transform};
 use zenith_renderer::{
@@ -261,17 +265,6 @@ fn the_same_camera_has_the_same_key_and_two_cameras_do_not() {
 }
 
 // --- Prepare and render -----------------------------------------------------
-
-fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
-	let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-	let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
-	pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-		label: Some("test device"),
-		required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
-		..Default::default()
-	}))
-	.ok()
-}
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
