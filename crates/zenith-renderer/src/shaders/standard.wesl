@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/standard 17
+// zenith-shader: Zenith/standard 18
 // The standard material, as drawn by `zenith.opaque` and `zenith.transparent`.
 //
 // Group 0: what the pass was given (camera, lights, scene, environment,
@@ -20,6 +20,7 @@ import package::Zenith::brdf::{
 @if(anisotropy) import package::Zenith::brdf::{stretched, bent_normal};
 @if(cloth) import package::Zenith::brdf::with_cloth;
 @if(coat) import package::Zenith::brdf::with_coat;
+@if(transmission) import package::Zenith::surface::BLENDED;
 import package::Zenith::surface::{material, DOUBLE_SIDED, Place, Surface, placed_uv, surface_at, is_cut};
 import package::Zenith::shadows::{pixel_noise, sun_tile_light, point_side, light_tile_light};
 
@@ -37,6 +38,8 @@ import package::Zenith::shadows::{pixel_noise, sun_tile_light, point_side, light
 @group(0) @binding(11) var<storage, read> sky_harmonics: array<vec4<f32>, 9>;
 @group(0) @binding(12) var contact_shadows: texture_2d<f32>;
 @group(0) @binding(13) var ambient_occlusion: texture_2d<f32>;
+// The picture without what light goes through, a blurrier one at each level.
+@if(transmission) @group(0) @binding(14) var scene_color: texture_2d<f32>;
 
 
 struct Vertex {
@@ -70,6 +73,8 @@ struct VertexOutput {
 	@if(object_planes) @location(7) @interpolate(flat) axis_x: vec3<f32>,
 	@if(object_planes) @location(8) @interpolate(flat) axis_y: vec3<f32>,
 	@if(object_planes) @location(9) @interpolate(flat) axis_z: vec3<f32>,
+	// How large the thing is made: its thickness grows with it.
+	@if(transmission) @location(10) @interpolate(flat) scale: f32,
 }
 
 @vertex
@@ -84,6 +89,9 @@ fn vs_main(vertex: Vertex, instance: Instance) -> VertexOutput {
 	out.world = world.xyz;
 	@if(vertex_color || layer) {
 		out.color = vertex.color;
+	}
+	@if(transmission) {
+		out.scale = pow(abs(determinant(mat3x3<f32>(model[0].xyz, model[1].xyz, model[2].xyz))), 1.0 / 3.0);
 	}
 	@if(object_planes) {
 		let size = vec3<f32>(length(model[0].xyz), length(model[1].xyz), length(model[2].xyz));
@@ -312,6 +320,22 @@ fn sky_on(
 		+ scene.params.x * reflection * given_back * mirror_occlusion(s.n_dot_v, occlusion, roughness);
 }
 
+// The light that comes from behind through a glass of `thickness` meters: the
+// picture where the bent ray comes out, as if there was nothing between that
+// place and what is seen there. The rougher, the blurrier.
+@if(transmission)
+fn light_from_behind(s: Facets, world: vec3<f32>, thickness: f32, roughness: f32) -> vec3<f32> {
+	let ior = material.glass.z;
+	let way = refract(-s.view, s.normal, 1.0 / ior) * thickness;
+	let clip = clip_position(camera.view_proj, vec4<f32>(world + way, 1.0));
+	let there = clip.xy / max(clip.w, 1e-6) * vec2<f32>(0.5, -0.5) + 0.5;
+	// What bends no light does not scatter it either.
+	let level = roughness * clamp(ior * 2.0 - 2.0, 0.0, 1.0) * (scene.lamps.w - 1.0);
+	let edge = 0.5 / vec2<f32>(textureDimensions(scene_color, u32(ceil(level))));
+	let light = textureSampleLevel(scene_color, env_sampler, clamp(there, edge, 1.0 - edge), level).rgb;
+	return light * exp(-material.absorption.rgb * length(way));
+}
+
 @fragment
 fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
 	var place: Place;
@@ -363,6 +387,14 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
 	);
 
 	var color = surface.emissive;
+	@if(transmission) {
+		// Of what is not mirrored, this part goes through and the rest is matte.
+		let goes_through = material.glass.x * surface.own * (1.0 - surface.metallic);
+		let share = environment_brdf(surface.roughness, ready.n_dot_v);
+		let mirrored = (ready.f0 * share.x + ready.f90 * share.y) * ready.again;
+		var passes = surface.albedo.rgb * (vec3<f32>(1.0) - mirrored) * goes_through;
+		ready.diffuse *= 1.0 - goes_through;
+	}
 	var stretch = 0.0;
 	@if(anisotropy) {
 		stretch = material.stretch.z * surface.own;
@@ -391,5 +423,23 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
 	}
 	color += lamps(in.clip, in.world, face, noise, ready);
 	color += ambient(ready, face, surface.roughness, openness(in.clip, surface.occlusion), stretch);
-	return vec4<f32>(color, surface.albedo.a);
+	var alpha = surface.albedo.a;
+	@if(transmission) {
+		@if(cloth) {
+			passes *= ready.under_cloth;
+		}
+		@if(coat) {
+			passes *= ready.under_coat;
+		}
+		alpha = select(1.0, alpha, (material.flags & BLENDED) != 0u);
+		if (scene.lamps.w > 0.5) {
+			color += passes * light_from_behind(ready, in.world, material.glass.y * in.scale, surface.roughness);
+		} else {
+			// There is no picture to read: it lets through what blending can.
+			let solid = clamp(1.0 - dot(passes, vec3<f32>(1.0 / 3.0)), 0.02, 1.0);
+			color /= solid;
+			alpha *= solid;
+		}
+	}
+	return vec4<f32>(color, alpha);
 }

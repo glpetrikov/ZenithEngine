@@ -1,6 +1,7 @@
-// zenith-shader: Zenith/depth_resolve 1
+// zenith-shader: Zenith/depth_resolve 2
 // One depth per pixel from a multisampled depth texture: the nearest of the
-// samples (the largest, as the depth is reversed).
+// samples (the largest, as the depth is reversed). `fs_same` copies every sample
+// into a texture that has as many.
 
 @group(0) @binding(0) var depth: texture_depth_multisampled_2d;
 
@@ -23,4 +24,9 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> Out {
 		nearest = max(nearest, textureLoad(depth, pixel, i));
 	}
 	return Out(nearest);
+}
+
+@fragment
+fn fs_same(@builtin(position) position: vec4<f32>, @builtin(sample_index) index: u32) -> Out {
+	return Out(textureLoad(depth, vec2<i32>(position.xy), i32(index)));
 }

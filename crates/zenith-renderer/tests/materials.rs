@@ -25,18 +25,19 @@ use glam::{DVec3, Quat, Vec3};
 use zenith_components::Transform;
 use zenith_filesystem::{Project, ZPath};
 use zenith_renderer::{
+	RenderSettings,
 	assets::{
 		AssetId, AssetRegistry,
 		import::image::TextureUsage,
 		json::{
-			Anisotropy, BlendMode, ClearCoat, Cloth, Detail, Layer, MaterialData, Parallax, PlanarSpace, Triplanar,
-			UvTransform, VertexColors,
+			Anisotropy, BlendMode, ClearCoat, Cloth, Detail, Layer, MaterialData, Parallax, PlanarSpace, Transmission,
+			Triplanar, UvTransform, VertexColors,
 		},
 		ops::{import_model, import_texture},
 	},
 	components::{DirectionalLight, Model, PointLight, Projection},
 	extract::{ExtraViews, ExtractedView},
-	graph::{NodeId, SlotRef},
+	graph::{GraphDesc, NodeId, SlotRef},
 	timing::GpuTimings,
 };
 
@@ -331,6 +332,18 @@ fn a_surface_gives_back_all_the_light_it_gets() {
 		}),
 		..data
 	});
+	let glazed = white(0.0).map(|data| MaterialData {
+		clear_coat: Some(ClearCoat {
+			strength: 0.5,
+			..ClearCoat::default()
+		}),
+		transmission: Some(Transmission {
+			strength: 0.8,
+			thickness: 0.3,
+			..Transmission::default()
+		}),
+		..data
+	});
 	let everything = white(1.0).map(|data| MaterialData {
 		clear_coat: Some(ClearCoat::default()),
 		anisotropy: Some(Anisotropy::default()),
@@ -344,19 +357,20 @@ fn a_surface_gives_back_all_the_light_it_gets() {
 			.chain(varnished)
 			.chain(woolly)
 			.chain(everything)
+			.chain(glazed)
 			.collect()
 	}) else {
 		return;
 	};
-	for at in 0..25_usize {
+	for at in 0..30_usize {
 		spheres.spawn(spheres.round, at, DVec3::new(at as f64 * 10.0, 0.0, 0.0), 1.0);
 	}
 	spheres.through_a_long_lens(6.0, 0.18);
 	spheres.as_it_is();
 	spheres.view().environment = sky.map(|sky| (sky, 0.5));
-	for at in 0..25_usize {
+	for at in 0..30_usize {
 		spheres.view().position.x = at as f64 * 10.0;
-		let picture = spheres.image((SIZE, SIZE), if at == 0 { 40 } else { 3 });
+		let picture = spheres.image((SIZE, SIZE), if at == 0 { 50 } else { 3 });
 		let background = f32::from(picture[0][1]);
 		for x in [32, 24, 14, 8] {
 			let found = f32::from(picture[32 * SIZE as usize + x][1]) / background;
@@ -522,6 +536,348 @@ fn a_cloth_shines_at_its_edges() {
 		pictures[1][32 * SIZE as usize + edge][0] <= pictures[0][32 * SIZE as usize + edge][0],
 		"the shine has its own color"
 	);
+}
+
+/// A node of the built-in graph.
+const SCENE_COLOR: NodeId = NodeId(24);
+
+/// Two squares that look along z: a red one, and a green one behind it that
+/// comes later in the list.
+const TWO_SIDES: &str = "v -1 -1 0 1 0 0\nv 1 -1 0 1 0 0\nv 1 1 0 1 0 0\nv -1 1 0 1 0 0\nv -1 -1 -0.5 0 1 0\n\
+                         v 1 -1 -0.5 0 1 0\nv 1 1 -0.5 0 1 0\nv -1 1 -0.5 0 1 0\nvn 0 0 1\n\
+                         f 1//1 2//1 3//1 4//1\nf 5//1 6//1 7//1 8//1\n";
+
+/// Glass that mirrors nothing, so that only what comes through is seen.
+fn clear() -> MaterialData {
+	MaterialData {
+		roughness: 0.0,
+		specular: 0.0,
+		transmission: Some(Transmission::default()),
+		..MaterialData::default()
+	}
+}
+
+/// A pane of glass, how it stands before the four colors.
+struct Pane {
+	material: MaterialData,
+	/// Around y, in degrees.
+	turn: f64,
+	scale: f64,
+	mesh: &'static str,
+}
+
+impl Pane {
+	const fn of(material: MaterialData) -> Self {
+		Self {
+			material,
+			turn: 0.0,
+			scale: 1.0,
+			mesh: SQUARE,
+		}
+	}
+}
+
+/// Four colors that shine in the dark, seen through each of the panes, and
+/// first through nothing.
+fn through(msaa: u32, panes: &[Pane], change: impl FnOnce(&mut GraphDesc)) -> Option<Vec<Image>> {
+	let (mut sky, mut meshes) = (None, Vec::new());
+	let mut spheres = Spheres::with(|assets| {
+		sky = assets.color("sky", TextureUsage::Hdr, [255; 4]);
+		let squares = std::iter::once(SQUARE).chain(panes.iter().map(|pane| pane.mesh));
+		for (at, obj) in squares.enumerate() {
+			meshes.push(import_obj(
+				assets.project,
+				assets.registry,
+				assets.sources,
+				&format!("square{at}"),
+				obj,
+			));
+		}
+		let wall = glow(four_colors(assets));
+		std::iter::once(wall)
+			.chain(panes.iter().map(|pane| pane.material.clone()))
+			.collect()
+	})?;
+	spheres.scene.world.world_mut().insert_resource(RenderSettings {
+		msaa,
+		..RenderSettings::default()
+	});
+	let place = |at: usize| DVec3::new(at as f64 * 10.0, 0.0, 0.0);
+	for at in 0..=panes.len() {
+		spheres.spawn(meshes[0], 0, place(at), 1.0);
+	}
+	for (at, pane) in (1..).zip(panes) {
+		let model = Model {
+			mesh: meshes[at],
+			material: material_id(at),
+		};
+		let transform = Transform {
+			position: place(at) + DVec3::Z,
+			orientation: Quat::from_rotation_y(pane.turn.to_radians() as f32),
+			scale: DVec3::splat(pane.scale),
+		};
+		spheres.scene.world.world_mut().spawn((model, transform));
+	}
+	spheres.through_a_long_lens(20.0, 0.105);
+	spheres.as_it_is();
+	edit_graph(&mut spheres.scene, change);
+	spheres.view().environment = sky.map(|sky| (sky, 0.0));
+	let pictures = (0..=panes.len()).map(|at| {
+		spheres.view().position.x = place(at).x;
+		spheres.image((SIZE, SIZE), if at == 0 { 30 } else { 4 })
+	});
+	Some(pictures.collect())
+}
+
+/// The pixel at this place of a picture (0 to 1, from the top left).
+fn at(picture: &Image, x: f32, y: f32) -> [u8; 4] {
+	let side = SIZE as f32;
+	picture[(y * side) as usize * SIZE as usize + (x * side) as usize]
+}
+
+#[test]
+fn a_glass_shows_what_is_behind_it() {
+	for msaa in [1, 4] {
+		let glass = |change: fn(&mut MaterialData, &mut Transmission)| {
+			let (mut data, mut glass) = (clear(), Transmission::default());
+			change(&mut data, &mut glass);
+			Pane::of(MaterialData {
+				transmission: Some(glass),
+				..data
+			})
+		};
+		let panes = vec![
+			glass(|_, _| {}),
+			glass(|data, _| data.base_color = [1.0, 0.5, 0.0, 1.0]),
+			glass(|_, glass| {
+				glass.thickness = 0.5;
+				glass.attenuation_distance = 0.25;
+				glass.attenuation_color = [1.0, 0.5, 0.0];
+			}),
+			glass(|data, _| data.roughness = 0.5),
+			glass(|_, glass| glass.strength = 0.25),
+			glass(|data, _| {
+				data.blend = BlendMode::Blend;
+				data.base_color = [0.0, 0.0, 0.0, 0.5];
+			}),
+		];
+		let Some(pictures) = through(msaa, &panes, |_| {}) else {
+			return;
+		};
+		assert_eq!(letters(&pictures[0], QUARTERS), "rgbw", "the wall itself");
+		assert!(apart(&pictures[0], &pictures[1]) <= 2, "clear: nothing is changed");
+		let white = |of: usize| {
+			let [r, g, b, _] = at(&pictures[of], 0.73, 0.73);
+			[r, g, b].map(linear)
+		};
+		let near = |of: usize, wanted: [f32; 3]| {
+			let found = white(of);
+			let off = found.iter().zip(wanted).map(|(a, b)| (a - b).abs());
+			assert!(
+				off.fold(0.0, f32::max) < 0.02,
+				"{msaa} samples, {of}: {found:?}, not {wanted:?}"
+			);
+		};
+		near(2, [1.0, 0.5, 0.0]);
+		near(3, [1.0, 0.25, 0.0]);
+		near(5, [0.25; 3]);
+		near(6, [0.5; 3]);
+		// How many columns of the lower half it takes to go from blue to white.
+		let border = |of: usize| {
+			let row = &pictures[of][46 * SIZE as usize..][..SIZE as usize];
+			row[8..56].iter().filter(|pixel| (13..242).contains(&pixel[0])).count()
+		};
+		assert!(border(1) <= 3, "clear glass is sharp: {}", border(1));
+		assert!(border(4) >= 10, "rough glass is not: {}", border(4));
+	}
+}
+
+#[test]
+fn a_thick_glass_moves_what_is_behind_it() {
+	let pane = |thickness, scale, ior| Pane {
+		turn: 45.0,
+		scale,
+		..Pane::of(MaterialData {
+			ior,
+			transmission: Some(Transmission {
+				thickness,
+				..Transmission::default()
+			}),
+			..clear()
+		})
+	};
+	let panes = vec![
+		pane(0.0, 1.0, 1.5),
+		pane(0.6, 1.0, 1.5),
+		pane(0.3, 2.0, 1.5),
+		pane(0.6, 1.0, 1.0),
+	];
+	let Some(pictures) = through(4, &panes, |_| {}) else {
+		return;
+	};
+	// The column where blue ends and white begins.
+	let border = |of: usize| {
+		let row = &pictures[of][46 * SIZE as usize..][..SIZE as usize];
+		(16..48).find(|&x| row[x][0] > 128).map_or(99.0, |x| x as f32)
+	};
+	// The ray goes in at 45 degrees and on at asin(sin(45) / 1.5) = 28.1: at
+	// the back of 0.6 m it is 0.6 / cos(28.1) * sin(45 - 28.1) = 0.198 m to the
+	// side, where the picture is 2 m high.
+	let moved = 0.6 / 28.13_f32.to_radians().cos() * 16.87_f32.to_radians().sin() * SIZE as f32 / 2.0;
+	// The glass bends the ray to its own normal, which points to the right and
+	// at the eye: what is seen lies to the left, so the border is to the right.
+	let found = [0, 1, 2, 3, 4].map(border);
+	assert!(
+		(found[1] - found[0]).abs() <= 1.0,
+		"a thin one bends nothing: {found:?}"
+	);
+	assert!((found[2] - found[0] - moved).abs() <= 1.5, "{moved}: {found:?}");
+	assert!((found[3] - found[2]).abs() <= 1.0, "it grows with the thing: {found:?}");
+	assert!((found[4] - found[0]).abs() <= 1.0, "air bends nothing: {found:?}");
+}
+
+#[test]
+fn of_a_glass_thing_the_near_side_is_seen() {
+	for msaa in [1, 4] {
+		let pane = Pane {
+			mesh: TWO_SIDES,
+			..Pane::of(MaterialData {
+				vertex_colors: VertexColors::Multiply,
+				..clear()
+			})
+		};
+		let Some(pictures) = through(msaa, &[pane], |_| {}) else {
+			return;
+		};
+		let [r, g, _, _] = at(&pictures[1], 0.73, 0.73);
+		assert!(r > 240 && g < 10, "{msaa} samples: {r} {g}");
+	}
+}
+
+#[test]
+fn without_the_picture_behind_it_a_glass_blends() {
+	let panes = vec![
+		Pane::of(clear()),
+		Pane::of(MaterialData {
+			transmission: Some(Transmission {
+				strength: 0.5,
+				..Transmission::default()
+			}),
+			..clear()
+		}),
+	];
+	let Some(pictures) = through(4, &panes, |desc| desc.remove_node(SCENE_COLOR)) else {
+		return;
+	};
+	assert_eq!(letters(&pictures[1], QUARTERS), "rgbw");
+	let half = linear(at(&pictures[2], 0.73, 0.73)[1]);
+	assert!((half - 0.5).abs() < 0.03, "half goes through: {half}");
+}
+
+#[test]
+fn the_picture_is_copied_only_for_a_glass() {
+	let Some(mut spheres) = Spheres::new(&[matte(), clear()]) else {
+		return;
+	};
+	spheres.spawn(spheres.round, 0, DVec3::ZERO, 1.0);
+	spheres.spawn(spheres.round, 1, DVec3::new(10.0, 0.0, 0.0), 1.0);
+	spheres.through_a_long_lens(6.0, 0.18);
+	let timings = GpuTimings::default();
+	spheres.scene.world.world_mut().insert_resource(timings.clone());
+	let mut copied = |x: f64| {
+		spheres.view().position.x = x;
+		spheres.scene.render_frames(12);
+		spheres.scene.wait_for_gpu();
+		timings.reset();
+		for _ in 0..3 {
+			spheres.scene.render_frames(1);
+			spheres.scene.wait_for_gpu();
+		}
+		let nodes = timings.averages();
+		(!nodes.is_empty()).then(|| nodes.iter().any(|(label, _)| label.starts_with("Scene Color")))
+	};
+	let found = [0.0, 10.0].map(&mut copied);
+	if found[0].is_none() {
+		eprintln!("no timestamp queries: skipped");
+		return;
+	}
+	assert_eq!(found, [Some(false), Some(true)], "out of sight, then in sight");
+}
+
+/// Where the glass of [`write_glass_pictures`] stands, and what it is.
+fn glasses() -> Vec<MaterialData> {
+	let thick = Transmission {
+		thickness: 0.8,
+		..Transmission::default()
+	};
+	let glass = |roughness, transmission| MaterialData {
+		roughness,
+		transmission: Some(transmission),
+		..MaterialData::default()
+	};
+	let bottle = Transmission {
+		attenuation_color: [0.15, 0.6, 0.3],
+		attenuation_distance: 0.6,
+		..thick
+	};
+	vec![
+		glass(0.0, Transmission::default()),
+		glass(0.0, thick),
+		glass(0.3, thick),
+		glass(0.6, thick),
+		glass(0.05, bottle),
+		MaterialData {
+			base_color: [0.9, 0.35, 0.1, 1.0],
+			..glass(0.15, thick)
+		},
+	]
+}
+
+#[test]
+#[ignore = "writes a picture of things of glass to target/tmp"]
+fn write_glass_pictures() {
+	let kinds = glasses();
+	let mut square = None;
+	let Some(mut spheres) = Spheres::with(|assets| {
+		square = Some(import_obj(
+			assets.project,
+			assets.registry,
+			assets.sources,
+			"square",
+			SQUARE,
+		));
+		let checks = assets.texture("checks", 256, TextureUsage::Color, |x, y| {
+			let (column, row) = (x / 16, y / 16);
+			match ((column + row) % 2, (column / 2 + row) % 3) {
+				(0, _) => [235, 230, 215, 255],
+				(_, 0) => [190, 60, 45, 255],
+				(_, 1) => [45, 90, 160, 255],
+				_ => [50, 55, 60, 255],
+			}
+		});
+		let mut materials = kinds.clone();
+		materials.push(MaterialData {
+			base_color_texture: checks,
+			..matte()
+		});
+		materials
+	}) else {
+		return;
+	};
+	let wall = square.expect("the wall");
+	for x in -1..=1 {
+		spheres.spawn(wall, kinds.len(), DVec3::new(f64::from(x) * 3.0, 0.0, -1.0), 1.5);
+	}
+	let mesh = spheres.round;
+	for at in 0..kinds.len() {
+		let x = (at as f64 - (kinds.len() - 1) as f64 / 2.0) * 1.1;
+		spheres.spawn(mesh, at, DVec3::new(x, 0.0, 0.0), 1.0);
+	}
+	spheres.sun(Vec3::new(-0.4, -0.6, -0.7), 3.0);
+	spheres.through_a_long_lens(12.0, 0.13);
+	let size = (1536, 352);
+	let picture = spheres.image(size, 40);
+	write_sheet(&picture_name("glass"), size, &[picture]);
 }
 
 /// A square of 2 by 2 that looks along z.
@@ -1571,11 +1927,20 @@ fn how_long_the_parts_of_a_material_take() {
 		cloth: Some(Cloth::default()),
 		..plain.clone()
 	};
+	let glass = MaterialData {
+		transmission: Some(Transmission {
+			thickness: 0.5,
+			..Transmission::default()
+		}),
+		..plain.clone()
+	};
 	for (title, material) in [
 		("plain", plain),
 		("varnish", coat),
 		("anisotropy", long),
 		("cloth", cloth),
+		// It is not among the opaque ones: look at the frame.
+		("glass", glass),
 	] {
 		for lamps in [0, 24] {
 			measure(

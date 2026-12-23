@@ -75,6 +75,10 @@ pub struct MaterialUniform {
 	pub stretch: [f32; 4],
 	/// The color of the fibers of a cloth and their roughness.
 	pub cloth: [f32; 4],
+	/// How much light goes through, how thick it is, the index of refraction.
+	pub glass: [f32; 4],
+	/// How much of each color a meter of it takes, as the exponent.
+	pub absorption: [f32; 4],
 }
 
 /// The matrix of the uv, as two rows, and its columns, each of length 1.
@@ -104,6 +108,8 @@ impl MaterialUniform {
 	/// The textures are laid on by the place in space, not by the uv: the alpha
 	/// of the texture does not cut holes.
 	pub const PLANAR: u32 = 4;
+	/// The alpha of the material says how much of it is there.
+	pub const BLENDED: u32 = 8;
 
 	/// Smoother fibers would give back more light at the edges than they get.
 	const SMOOTHEST_CLOTH: f32 = 0.3;
@@ -118,6 +124,7 @@ impl MaterialUniform {
 			(Self::MASKED, masked),
 			(Self::DOUBLE_SIDED, data.double_sided),
 			(Self::PLANAR, data.triplanar.is_some()),
+			(Self::BLENDED, data.blend == BlendMode::Blend),
 		] {
 			flags |= if on { flag } else { 0 };
 		}
@@ -185,6 +192,19 @@ impl MaterialUniform {
 				let [r, g, b] = cloth.color.map(|channel| channel.clamp(0.0, 1.0));
 				[r, g, b, cloth.roughness.clamp(Self::SMOOTHEST_CLOTH, 1.0)]
 			}),
+			glass: data.transmission.map_or([0.0; 4], |glass| {
+				let strength = glass.strength.clamp(0.0, 1.0);
+				[strength, glass.thickness.max(0.0), data.ior.max(1.0), 0.0]
+			}),
+			absorption: data
+				.transmission
+				.filter(|glass| glass.attenuation_distance > 0.0)
+				.map_or([0.0; 4], |glass| {
+					let [r, g, b] = glass
+						.attenuation_color
+						.map(|left| -left.clamp(1e-4, 1.0).ln() / glass.attenuation_distance);
+					[r, g, b, 0.0]
+				}),
 		}
 	}
 }
@@ -270,9 +290,10 @@ impl TextureSlot {
 /// Materials with every part alone, with every two of them, and with all.
 #[cfg(test)]
 pub(crate) fn examples() -> Vec<MaterialData> {
-	use crate::assets::json::{Anisotropy, ClearCoat, Cloth, Detail, Layer, Parallax, Triplanar};
+	use crate::assets::json::{Anisotropy, ClearCoat, Cloth, Detail, Layer, Parallax, Transmission, Triplanar};
 	const TEXTURE: Option<AssetId> = Some(AssetId::from_bytes([1; 16]));
-	let parts: [fn(&mut MaterialData); 12] = [
+	let parts: [fn(&mut MaterialData); 13] = [
+		|data| data.transmission = Some(Transmission::default()),
 		|data| data.clear_coat = Some(ClearCoat::default()),
 		|data| data.anisotropy = Some(Anisotropy::default()),
 		|data| data.cloth = Some(Cloth::default()),
@@ -314,6 +335,9 @@ pub(crate) fn examples() -> Vec<MaterialData> {
 #[cfg(test)]
 pub(crate) const MATERIAL_SHADERS: [&str; 1] = [crate::shaders::STANDARD];
 
+/// The condition of a material that light goes through.
+const TRANSMISSION: &str = "transmission";
+
 /// The conditions (`@if(...)`) the shader of `data` is compiled with: the parts
 /// it uses.
 pub fn features(data: &MaterialData) -> Vec<(&'static str, bool)> {
@@ -327,6 +351,10 @@ pub fn features(data: &MaterialData) -> Vec<(&'static str, bool)> {
 	let parallax = data.parallax.is_some_and(|parallax| parallax.height_texture.is_some()) && !triplanar;
 	let anisotropy = data.anisotropy.is_some_and(|given| given.strength > 0.0);
 	[
+		(
+			TRANSMISSION,
+			data.transmission.is_some_and(|glass| glass.strength > 0.0),
+		),
 		("coat", data.clear_coat.is_some_and(|coat| coat.strength > 0.0)),
 		("anisotropy", anisotropy),
 		(
@@ -451,6 +479,12 @@ impl GpuMaterial {
 		}
 	}
 
+	/// Light goes through it: it is drawn after the opaque things, over a copy
+	/// of their picture (`zenith.scene_color`).
+	pub fn is_glass(&self) -> bool {
+		self.features.contains(&(TRANSMISSION, true))
+	}
+
 	/// What it takes of the memory of the GPU (its textures are counted on
 	/// their own).
 	pub fn bytes(&self) -> u64 {
@@ -562,6 +596,30 @@ mod tests {
 		});
 		assert_eq!(features(&data), [("layer", true), ("bumps", true), ("tangents", true)]);
 		assert_eq!(TextureSlot::SecondColor.of(&data), second);
+	}
+
+	#[test]
+	fn a_glass_takes_its_color_over_the_distance() {
+		use crate::assets::json::Transmission;
+		let of = |attenuation_distance| {
+			MaterialUniform::of(&MaterialData {
+				transmission: Some(Transmission {
+					attenuation_color: [0.5, 1.0, 0.0],
+					attenuation_distance,
+					thickness: 0.2,
+					..Transmission::default()
+				}),
+				..MaterialData::default()
+			})
+		};
+		let left = |uniform: &MaterialUniform, meters: f32| uniform.absorption.map(|takes| (-takes * meters).exp());
+		let bottle = of(2.0);
+		assert!((left(&bottle, 2.0)[0] - 0.5).abs() < 1e-5, "{bottle:?}");
+		assert!((left(&bottle, 4.0)[0] - 0.25).abs() < 1e-5, "{bottle:?}");
+		assert!((left(&bottle, 2.0)[1] - 1.0).abs() < 1e-5, "{bottle:?}");
+		assert!(left(&bottle, 2.0)[2] < 1e-3 && bottle.absorption[2].is_finite());
+		assert_eq!(of(0.0).absorption, [0.0; 4], "clear");
+		assert_eq!(bottle.glass, [1.0, 0.2, 1.5, 0.0]);
 	}
 
 	#[test]

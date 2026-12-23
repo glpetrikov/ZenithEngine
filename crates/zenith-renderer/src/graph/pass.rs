@@ -53,6 +53,8 @@ pub mod data {
 	pub const HIZ: &str = "hiz";
 	/// The exposure measured from the picture.
 	pub const EXPOSURE: &str = "exposure";
+	/// The picture so far, sharp and blurred, for what light goes through.
+	pub const SCENE_COLOR: &str = "scene_color";
 }
 
 /// What a pass does with an input.

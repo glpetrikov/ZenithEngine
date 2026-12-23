@@ -1,6 +1,6 @@
-//! `zenith.transparent`: the meshes that blend, from far to near, over the
-//! color the passes before drew. They are tested against the depth and do not
-//! write it.
+//! `zenith.transparent`: the meshes that blend and those light goes through,
+//! from far to near, over the color the passes before drew. They are tested
+//! against the depth and do not write it.
 
 use zenith_error::ZResult;
 
@@ -30,6 +30,8 @@ impl RenderPass for Transparent {
 			.input(InputDesc::read("light_shadows", SlotKind::Depth).optional())
 			.input(InputDesc::read("environment_light", SlotKind::data(data::ENVIRONMENT_LIGHT)).optional())
 			.input(InputDesc::read("light_grid", SlotKind::Buffer).optional())
+			// The output of `zenith.scene_color`: what is seen through a glass.
+			.input(InputDesc::read("scene_color", SlotKind::data(data::SCENE_COLOR)).optional())
 			.input(InputDesc::write("color", SlotKind::Color))
 			.input(InputDesc::read("depth", SlotKind::Depth))
 			.output(OutputDesc::pass_through("color", SlotKind::Color, "color"))

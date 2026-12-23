@@ -69,6 +69,15 @@ pub fn to_glb(source: &Source) -> ZResult<Vec<u8>> {
 		buffer.byte_length = USize64(bin.len() as u64);
 		buffer.uri = None;
 	}
+	// "Endless" is what a file that does not say it means, and JSON has no
+	// number for it.
+	let volumes = root
+		.materials
+		.iter_mut()
+		.filter_map(|material| material.extensions.as_mut()?.volume.as_mut());
+	for volume in volumes {
+		volume.attenuation_distance.0 = volume.attenuation_distance.0.min(f32::MAX);
+	}
 	let json = serde_json::to_vec(&root).map_err(|e| ZenithError::Json(e.to_string()))?;
 	let length = u32::try_from(json.len() + bin.len()).map_err(|_| bad("the model is larger than 4 GiB"))?;
 	Glb {

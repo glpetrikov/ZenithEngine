@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/surface 4
+// zenith-shader: Zenith/surface 5
 // The material (group 1) and what its textures say about a point.
 //
 // A material is compiled with the parts it uses, and pays for no other. The
@@ -12,6 +12,7 @@
 //   space, and the uv of the mesh is not used;
 // - `parallax`: the textures are read where the eye meets a map of heights;
 // - `anisotropy`, `cloth`, `coat`: how it gives light back (`brdf.wesl`);
+// - `transmission`: light goes through it (`standard.wesl`);
 // - `bumps`: one of these has a normal map;
 // - `tangents`: one of these needs the tangents of the mesh.
 //
@@ -45,6 +46,8 @@ const MASKED: u32 = 1u;
 const DOUBLE_SIDED: u32 = 2u;
 // The textures are not laid on by the uv.
 const PLANAR: u32 = 4u;
+// The alpha says how much of it is there.
+const BLENDED: u32 = 8u;
 
 struct Surface {
 	albedo: vec4<f32>,

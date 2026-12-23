@@ -21,6 +21,7 @@
     { "id": 22, "pass": "zenith.contact_shadows", "editor": { "pos": [40, 240] } },
     { "id": 9, "pass": "zenith.sky", "params": { "intensity": 1.0 }, "editor": { "pos": [500, 120] } },
     { "id": 10, "pass": "zenith.input_meshes", "params": { "phase": "transparent", "culling": "frustum" }, "editor": { "pos": [-480, 500] } },
+    { "id": 24, "pass": "zenith.scene_color", "editor": { "pos": [650, 420] } },
     { "id": 11, "pass": "zenith.transparent", "editor": { "pos": [800, 120] } },
     { "id": 12, "pass": "zenith.input_sprites", "editor": { "pos": [-480, 620] } },
     { "id": 13, "pass": "zenith.sprites", "params": { "depth_test": true }, "editor": { "pos": [1100, 120] } }
@@ -50,6 +51,9 @@
     { "from": [10, "meshes"], "to": [19, "meshes"] },
     { "from": [18, "hiz"], "to": [19, "pyramid"] },
     { "from": [19, "visible"], "to": [11, "meshes"] },
+    { "from": [19, "visible"], "to": [24, "meshes"] },
+    { "from": [9, "color"], "to": [24, "color"] },
+    { "from": [24, "scene_color"], "to": [11, "scene_color"] },
     { "from": [3, "depth"], "to": [13, "depth"] },
     { "from": [12, "sprites"], "to": [13, "sprites"] },
     { "from": [11, "color"], "to": [13, "color"] },

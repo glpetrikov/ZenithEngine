@@ -517,7 +517,8 @@ together.
 | `zenith.shadow` | `camera`, `lights`, `meshes` | `shadow_map` (creates, `Depth`, `FromParam("size")`, with a `ShadowInfo` note) | `size`, `distance`, `cascades`, `split`, `blend`, `caster_distance`, `filter`, `samples`, `softness`, `sun_angle`, `bias`, `normal_bias` |
 | `zenith.opaque` | `camera`, `meshes`, `lights` (optional), `environment` (optional), `shadow_map` (optional, read) | `color` (creates, `Hdr`), `depth` (creates) | `clear_color` |
 | `zenith.sky` | `camera`, `environment`, `color` (write), `depth` (read) | `color` (pass-through) | `intensity` |
-| `zenith.transparent` | `camera`, `meshes`, `lights` (optional), `environment` (optional), `color` (write), `depth` (read), `shadow_map` (optional) | `color` (pass-through) | none |
+| `zenith.scene_color` | `meshes` (the transparent ones), `color` (read) | `scene_color` (data: a copy of the color with blurred levels; made only while a glass is in sight) | none |
+| `zenith.transparent` | `camera`, `meshes`, `lights` (optional), `environment` (optional), `color` (write), `depth` (read), `shadow_map` (optional), `scene_color` (optional) | `color` (pass-through) | none |
 | `zenith.sprites` | `camera`, `sprites`, `color` (write), `depth` (write) | `color`, `depth` (pass-through) | `depth_test` |
 | `zenith.tonemap` | `hdr` (read), `exposure` (optional data) | `color` (creates, `ViewTarget`) | `operator`, `exposure`, `vignette` |
 | `zenith.bloom` | `hdr` (read, write) | `hdr` (pass-through) | `threshold`, `knee`, `intensity`, `levels`, `radius`, `flare_intensity`, `ghosts`, `streak_intensity`, `star_intensity`, `star_rays`, `star_length`, `star_rotation`, ... |
@@ -917,7 +918,7 @@ Every stage ends with something that can be checked.
     blur, the middle one is sharp, and the focus distance changes in the
     Details of the camera.
 16. **PBR: the surface model.** Cook-Torrance (GGX, Smith visibility, Schlick Fresnel) with energy-conserving diffuse, so plastic is plastic (a dielectric: a dull base color and a small white highlight) and metal is metal (the highlight takes the color of the metal, no diffuse); roughness and metallic as numbers and as textures (the packed metallic-roughness texture of glTF), occlusion and emissive maps, a normal scale; image based lighting by the split-sum method (a GGX-prefiltered environment with roughness in the mips, irradiance as spherical harmonics, a BRDF lookup), specular occlusion (from the occlusion map and from the SSAO buffer of stage 14.4) and horizon fade. See section 24. Check: a row of spheres, roughness from 0 to 1 across and metallic 0 and 1 in two rows, under the sky and a sun, that looks like the reference pictures of the same test in other engines.
-17. **PBR: detail from textures.** Texture slots and import settings per kind (sRGB for color, linear for data, channel packing into one texture), UV scale and offset per material, tiling detail maps, parallax occlusion mapping from a height map, triplanar mapping, vertex colors, and the extra layers: clear coat, anisotropy, sheen, transmission (with the frame buffers of stage 13). Check: a brick wall with a height map that has depth when looked at from the side, and a floor that does not look tiled from afar.
+17. **PBR: detail from textures.** *Done* (`src/cache/materials.rs`, `src/shaders/surface.wesl`, `src/shaders/brdf.wesl`, `src/passes/scene_color.rs`, `tests/materials.rs`; the panel is stage E2). Texture slots and import settings per kind (sRGB for color, linear for data, channel packing into one texture), UV scale and offset per material, tiling detail maps, parallax occlusion mapping from a height map, triplanar mapping, vertex colors, and the extra layers: clear coat, anisotropy, sheen, transmission (with the frame buffers of stage 13). Check: a brick wall with a height map that has depth when looked at from the side, and a floor that does not look tiled from afar.
 18. **Shadows and ambient light.** Cascaded maps, spot and point shadows in an atlas, soft edges, contact shadows, a better bias; prefiltered environment, spherical harmonics, BRDF lookup. Check: a shadow of a cube from each kind of light, no shimmering when the camera moves.
 19. **Atmosphere, volumetric fog and decals.** Atmospheric scattering (lookup tables), height fog, froxel volumetric fog with temporal reprojection, the decal pass. Check: a light shaft through a window, the cost shown in the frame time stays under a set budget.
 20. **Line rendering and debug views.** A line renderer in the engine (not only for the editor): world-space lines with a thickness, a color and an optional depth test, batched, as an API for games and tools (`DebugDraw`: line, polyline, box, sphere, circle, arrow, frustum, grid) and as the `zenith.lines` pass; the editor passes (grid, gizmos, outline) move onto it. Debug views: a node `zenith.debug_view` that shows a buffer of the graph instead of the picture, with a mode and a palette: depth (a color ramp from near to far, linear or logarithmic, with the range as parameters), normals, roughness, velocity, entity id (a color per id), overdraw, lights per cluster (a heat map), shadow cascades (a color per cascade), mip level, wireframe. A Debug view menu in the Viewport chooses the mode; every texture slot of any graph can be viewed from the graph editor with a click on its pin. Check: the depth of the sample scene as colors that change with distance, and the lights-per-cluster heat map once stage 13 is there.
@@ -1507,8 +1508,8 @@ What a transparent material can do, from cheap to costly:
    moved along the refracted direction by the normal and the index of
    refraction. Roughness picks a blurrier mip (frosted glass). Cheap, looks
    right for bottles and windows; it cannot show what is not on the screen or
-   what is in front of the glass. Stage 13 (it needs the frame buffers and the
-   copy of the color).
+   what is in front of the glass. *Done* in stage 17 (`zenith.scene_color`),
+   with the absorption of 2.
 4. **Dispersion**: the index of refraction depends on the color, so the
    colors bend by different amounts. In screen space it is done by sampling
    the copy three times (red, green, blue) with three slightly different
@@ -1743,7 +1744,7 @@ virtual geometry.
 - **`layer`**: a second surface (color, normal, ORM) where the red of the colors
   of the vertices says so, with a `sharpness`. It has the texture slots of the
   detail: a material with both has the layer, with a warning. This keeps a
-  material at 8 textures of the 16 a shader may read (the scene has 5).
+  material at 8 textures of the 16 a shader may read (the scene has 5, and one more for a glass).
 - **`vertex_colors`**: `multiply` tints the base color with them (the imports of
   glTF and `.obj` set it if the mesh has some), `unused` leaves them to the layer.
 - **`clear_coat`** (`strength`, `roughness`): a varnish that mirrors like glass,
@@ -1875,6 +1876,22 @@ will have them in this order:
 What it will look like with 1 and 2 only: a convincing lit floor and wall with
 a sky reflecting in the glossy parts and a sun with a hard single-map shadow
 (the one we have now); with 3 it starts to look like the demos of other
+- **`transmission`** (`strength`, `thickness`, `attenuation_color`,
+  `attenuation_distance`): light goes through. Such a material is drawn after the
+  opaque things, from far to near with those that blend, and reads a copy of their
+  picture (`zenith.scene_color`) where the ray bent by the `ior` comes out at the
+  back; a rough one reads a blurry level, and a thick one takes its color over
+  the way (Beer-Lambert). With a `thickness` of 0 it is a thin pane that bends
+  nothing. The base color tints what comes through. The copy is made only while
+  a glass is in sight, and a graph without the node blends it by alpha instead.
+  The glass writes into its own copy of the depth, so of a bottle the near side
+  is seen, and the passes after it see the depth without it. The glTF import reads
+  the numbers of `KHR_materials_transmission` and `KHR_materials_volume`.
+- **What a glass cannot do**: another glass, a blending thing or a sprite is not
+  seen through it; what is out of the picture is not there (the edge of the
+  picture is stretched); a thing just in front of it may be seen in it; it casts
+  no shadow; it is not in the depth, so the depth of field, the fog, the motion
+  blur and the ambient occlusion treat it as what is behind it.
 engines; with 4 it has the glow and the contrast. "Walking in it" is not the
 renderer: it needs a character, input and collision, which belong to the
 game side (scripting and physics) and are not in this plan; a camera that

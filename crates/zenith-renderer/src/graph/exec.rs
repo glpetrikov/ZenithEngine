@@ -328,16 +328,26 @@ impl<'a> ExecContext<'a> {
 		colors: &[(&str, wgpu::Color)],
 		depth: Option<&str>,
 	) -> Option<wgpu::RenderPass<'_>> {
+		let depth = match depth {
+			Some(slot) => Some(self.depth_attachment(slot)?),
+			None => None,
+		};
+		self.begin_render_pass_with(label, colors, depth)
+	}
+
+	/// The same with a depth that is not of a slot.
+	pub fn begin_render_pass_with(
+		&mut self,
+		label: &str,
+		colors: &[(&str, wgpu::Color)],
+		depth: Option<wgpu::RenderPassDepthStencilAttachment<'_>>,
+	) -> Option<wgpu::RenderPass<'_>> {
 		let attachments: Vec<Option<wgpu::RenderPassColorAttachment<'a>>> = colors
 			.iter()
 			.map(|&(slot, clear)| {
 				color_attachment(self.slots, self.resources, self.views, self.view, slot, clear).map(Some)
 			})
 			.collect::<Option<_>>()?;
-		let depth = match depth {
-			Some(slot) => Some(depth_attachment(self.slots, self.views, slot)?),
-			None => None,
-		};
 		let into_target = colors.iter().any(|&(slot, _)| {
 			self.slots
 				.get(slot)

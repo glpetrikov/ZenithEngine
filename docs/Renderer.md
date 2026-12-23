@@ -51,7 +51,9 @@ final grade) is part of the plan.
   is. The importer warns about a mesh that reaches more than 4 km from its
   origin.
 - **Passes.** `input_meshes`, `input_sprites`, `shadow`, `opaque`, `sky`,
-  `transparent`, `sprites`, `tonemap` (`operator`: aces, reinhard, agx, neutral, none; `exposure`;
+  `scene_color` (a copy of the picture, sharp and blurred, that `transparent`
+  reads for the materials with a `transmission`; it works only while one is in
+  sight), `transparent`, `sprites`, `tonemap` (`operator`: aces, reinhard, agx, neutral, none; `exposure`;
   `vignette`; reads the optional `exposure` data of `auto_exposure`),
   `bloom` (glow of bright light plus lens ghosts, halo and anamorphic streaks;
   params `threshold`, `knee`, `intensity`, `levels`, `radius`,

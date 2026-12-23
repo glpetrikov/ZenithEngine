@@ -367,10 +367,10 @@ fn build(
 	let mut transparent: Vec<(f64, Piece<'_>)> = Vec::new();
 	for mesh in meshes {
 		// A material that is not loaded yet is drawn as the stand-in: opaque.
-		let blend = cache
+		let see_through = cache
 			.material(mesh.material)
-			.map_or(BlendMode::Opaque, |material| material.blend);
-		if blend == BlendMode::Blend {
+			.is_some_and(|material| material.blend == BlendMode::Blend || material.is_glass());
+		if see_through {
 			transparent
 				.extend(pieces(mesh, cache).map(|piece| ((piece.stands.position - view.position).dot(forward), piece)));
 		} else {

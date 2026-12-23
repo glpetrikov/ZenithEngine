@@ -18,7 +18,7 @@ use super::{
 		mesh::{self, ModelImport},
 		obj, split,
 	},
-	json::{self, Anisotropy, BlendMode, ClearCoat, Cloth, MaterialData, UvTransform, VertexColors},
+	json::{self, Anisotropy, BlendMode, ClearCoat, Cloth, MaterialData, Transmission, UvTransform, VertexColors},
 	refuse_lfs_pointer,
 	registry::read_id,
 };
@@ -518,6 +518,7 @@ fn import_gltf(
 				clear_coat: gltf_coat(stem, &material),
 				anisotropy: gltf_anisotropy(stem, &material, uv),
 				cloth: gltf_cloth(stem, &material),
+				transmission: gltf_transmission(stem, &material),
 				uv,
 				vertex_colors: if painted {
 					VertexColors::Multiply
@@ -665,6 +666,35 @@ fn gltf_cloth(stem: &str, material: &::gltf::Material<'_>) -> Option<Cloth> {
 		roughness: part.number("sheenRoughnessFactor"),
 	};
 	cloth.color.iter().any(|channel| *channel > 0.0).then_some(cloth)
+}
+
+fn gltf_transmission(stem: &str, material: &::gltf::Material<'_>) -> Option<Transmission> {
+	let given = material.transmission()?;
+	let volume = material.volume();
+	if given.transmission_texture().is_some()
+		|| volume
+			.as_ref()
+			.is_some_and(|volume| volume.thickness_texture().is_some())
+	{
+		zenith_log::warn!(
+			"{stem}: the textures of the transmission of the material {} are not read and are left out",
+			material.name().unwrap_or_default()
+		);
+	}
+	let glass = Transmission {
+		strength: given.transmission_factor(),
+		..volume.map_or_default(|volume| {
+			let distance = volume.attenuation_distance();
+			Transmission {
+				thickness: volume.thickness_factor(),
+				attenuation_color: volume.attenuation_color(),
+				// It is endless if the file does not say.
+				attenuation_distance: if distance < f32::MAX { distance } else { 0.0 },
+				..Transmission::default()
+			}
+		})
+	};
+	(glass.strength > 0.0).then_some(glass)
 }
 
 /// How a picture of a glTF is read: as its sampler says.
@@ -1737,6 +1767,32 @@ mod tests {
 			(None, None, None),
 			"a part of nothing"
 		);
+		Ok(())
+	}
+
+	#[test]
+	fn a_gltf_can_be_of_glass() -> ZResult<()> {
+		let (_, _, bottle) = import_surface(
+			r#"{ "emissiveTexture": { "index": 0 }, "extensions": {
+			"KHR_materials_transmission": { "transmissionFactor": 0.75 },
+			"KHR_materials_volume": { "thicknessFactor": 0.5, "attenuationDistance": 2,
+				"attenuationColor": [0.25, 1, 0.5] } } }"#,
+		)?;
+		assert_eq!(
+			bottle.transmission,
+			Some(Transmission {
+				strength: 0.75,
+				thickness: 0.5,
+				attenuation_color: [0.25, 1.0, 0.5],
+				attenuation_distance: 2.0
+			})
+		);
+		let (_, _, pane) = import_surface(
+			r#"{ "emissiveTexture": { "index": 0 }, "extensions": {
+			"KHR_materials_transmission": { "transmissionFactor": 1 }, "KHR_materials_volume": { } } }"#,
+		)?;
+		assert_eq!(pane.transmission, Some(Transmission::default()), "thin and clear");
+		assert_eq!(pane.blend, BlendMode::Opaque);
 		Ok(())
 	}
 

@@ -17,6 +17,7 @@ use super::{
 	environment_light::EnvironmentLightData,
 	inputs::{CameraData, EnvironmentData, IndirectDraws, LightsData, MeshesData},
 	light_shadows::LightShadowInfo,
+	scene_color::{GlassDepth, SceneColorData},
 	shadow::ShadowInfo,
 	shadow_tiles::ShadowTile,
 };
@@ -31,7 +32,7 @@ use crate::{
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 /// The layout of group 0 of the passes that draw meshes.
-pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 14] {
+pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 15] {
 	let uniform = |binding, size: usize| wgpu::BindGroupLayoutEntry {
 		binding,
 		visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -105,6 +106,7 @@ pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 14] {
 		storage(11, HARMONICS_SIZE),
 		color(12),
 		color(13),
+		color(14),
 	]
 }
 
@@ -133,7 +135,8 @@ pub struct SceneUniform {
 	/// are for (0: none), the filter, the samples, the bias in texels.
 	pub light_shadows: [f32; 4],
 	/// The radius of the point and spot lights; the strength and the power of
-	/// the ambient occlusion (a strength of 0: there is none).
+	/// the ambient occlusion (a strength of 0: there is none); the levels of
+	/// the picture seen through a glass (0: there is none).
 	pub lamps: [f32; 4],
 }
 
@@ -334,6 +337,13 @@ impl SceneBindings {
 			}
 			_ => (defaults.shadow.clone(), defaults.no_tiles.clone()),
 		};
+		let behind = ctx.data::<SceneColorData>("scene_color").map_or_else(
+			|| defaults.environment.clone(),
+			|picture| {
+				scene.lamps[3] = picture.levels as f32;
+				picture.texture.clone()
+			},
+		);
 		let device = ctx.device;
 		let scene_buffer = ctx
 			.view_state::<ViewScene>()
@@ -430,6 +440,10 @@ impl SceneBindings {
 						binding: 13,
 						resource: wgpu::BindingResource::TextureView(&open),
 					},
+					wgpu::BindGroupEntry {
+						binding: 14,
+						resource: wgpu::BindingResource::TextureView(&behind),
+					},
 				],
 			),
 		);
@@ -466,6 +480,8 @@ pub struct MeshDraw {
 	scene: SceneBindings,
 	/// Blend and do not write depth.
 	blended: bool,
+	/// The depth it is drawn with if there is glass.
+	glass: GlassDepth,
 	// The pass of one view is prepared and recorded before the next view's.
 	items: Vec<DrawItem>,
 }
@@ -482,6 +498,7 @@ impl MeshDraw {
 	/// There is no standard shader.
 	pub fn init(&mut self, ctx: &mut InitContext<'_>) -> ZResult<()> {
 		self.scene.init(ctx);
+		self.glass.init(ctx);
 		if ctx.cache.named_shader(shaders::STANDARD).is_none() {
 			return Err(ZenithError::Other(format!("no shader {}", shaders::STANDARD)));
 		}
@@ -490,6 +507,7 @@ impl MeshDraw {
 
 	pub fn prepare(&mut self, ctx: &mut PrepareContext<'_>) -> PassAction {
 		self.items.clear();
+		self.glass.clear();
 		let (Some(meshes), Some(scene_layout)) = (ctx.data::<MeshesData>("meshes").cloned(), self.scene.layout())
 		else {
 			return PassAction::Skip;
@@ -504,6 +522,9 @@ impl MeshDraw {
 		// The depth was drawn by the pre-pass: draw what is as near, and leave
 		// it.
 		let prepassed = !self.blended && ctx.is_loaded("depth");
+		// The picture behind the glass is there only if there is glass in
+		// sight.
+		let with_glass = self.blended && ctx.data::<SceneColorData>("scene_color").is_some() && self.glass.prepare(ctx);
 		let material_layout = ctx.cache.material_layout();
 		// Equal materials are next to each other: the shader is looked for
 		// once.
@@ -516,6 +537,11 @@ impl MeshDraw {
 				continue;
 			}
 			let double_sided = material.double_sided;
+			let writes_depth = if self.blended {
+				with_glass && material.is_glass()
+			} else {
+				!prepassed
+			};
 			let blend = self.blended || material.blend == BlendMode::Blend;
 			let shader = match last {
 				Some((of, shader)) if of == batch.material => shader,
@@ -542,7 +568,7 @@ impl MeshDraw {
 				})],
 				depth_stencil: Some(wgpu::DepthStencilState {
 					format: DEPTH_FORMAT,
-					depth_write_enabled: Some(!self.blended && !prepassed),
+					depth_write_enabled: Some(writes_depth),
 					depth_compare: Some(if prepassed {
 						crate::depth::COMPARE
 					} else {
@@ -584,8 +610,13 @@ impl MeshDraw {
 		let instances = meshes.and_then(|meshes| meshes.instances.as_ref());
 		let indirect = meshes.and_then(|meshes| meshes.indirect.as_ref());
 		let [r, g, b, a] = clear.map(f64::from);
-		let mut pass = ctx
-			.begin_render_pass(label, &[("color", wgpu::Color { r, g, b, a })], Some("depth"))
+		self.glass.exec(ctx);
+		let depth = self.glass.view().map_or_else(
+			|| ctx.depth_attachment("depth"),
+			|view| Some(GlassDepth::attachment(view, wgpu::LoadOp::Load)),
+		);
+		let mut pass = depth
+			.and_then(|depth| ctx.begin_render_pass_with(label, &[("color", wgpu::Color { r, g, b, a })], Some(depth)))
 			.ok_or_else(|| ZenithError::Other(format!("{label}: the color or the depth is not bound")))?;
 		let (Some(group), Some(instances)) = (&self.scene.group, instances) else {
 			return Ok(());

@@ -296,6 +296,38 @@ impl Default for Cloth {
 	}
 }
 
+/// Light goes through it: glass, water, ice. What is behind is seen bent by the
+/// `ior` of the material, blurred by its roughness and tinted by its base
+/// color.
+///
+/// Only opaque things are seen through it, not another glass, and it casts no
+/// shadow.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Transmission {
+	/// How much of the light that is not mirrored goes through; the rest is
+	/// given back as from any other surface.
+	pub strength: f32,
+	/// How thick it is behind the surface, in meters of the model. 0: a thin
+	/// pane, or the skin of a bubble, that bends nothing.
+	pub thickness: f32,
+	/// Linear RGB: what is left of white light after `attenuation_distance`.
+	pub attenuation_color: [f32; 3],
+	/// In meters. 0: nothing is taken, however thick it is.
+	pub attenuation_distance: f32,
+}
+
+impl Default for Transmission {
+	fn default() -> Self {
+		Self {
+			strength: 1.0,
+			thickness: 0.0,
+			attenuation_color: [1.0; 3],
+			attenuation_distance: 0.0,
+		}
+	}
+}
+
 /// A material: how a surface looks.
 ///
 /// What is an `Option` of a struct is a part of the shader that only the
@@ -337,6 +369,7 @@ pub struct MaterialData {
 	pub clear_coat: Option<ClearCoat>,
 	pub anisotropy: Option<Anisotropy>,
 	pub cloth: Option<Cloth>,
+	pub transmission: Option<Transmission>,
 	/// How the textures lie on the mesh. Not used with `triplanar`.
 	pub uv: UvTransform,
 	pub triplanar: Option<Triplanar>,
@@ -384,6 +417,7 @@ impl MaterialData {
 			clear_coat: None,
 			anisotropy: None,
 			cloth: None,
+			transmission: None,
 			uv: UvTransform::default(),
 			triplanar: None,
 			parallax: None,

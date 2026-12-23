@@ -29,6 +29,7 @@ pub mod output;
 pub mod pick;
 pub mod resolve;
 pub mod scene;
+pub mod scene_color;
 pub mod shadow;
 pub mod shadow_tiles;
 pub mod sky;
@@ -51,6 +52,7 @@ pub fn register(passes: &mut PassRegistry) {
 	passes.register::<contact_shadows::ContactShadows>();
 	passes.register::<environment_light::EnvironmentLight>();
 	passes.register::<sky::Sky>();
+	passes.register::<scene_color::SceneColor>();
 	passes.register::<transparent::Transparent>();
 	passes.register::<inputs::InputSprites>();
 	passes.register::<sprites::Sprites>();
