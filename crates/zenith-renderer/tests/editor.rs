@@ -91,6 +91,27 @@ fn lines_of_the_editor_are_drawn_where_it_puts_them() {
 }
 
 #[test]
+fn a_gizmo_is_seen_through_what_is_in_front_of_it() {
+	let Some((mut scene, _)) = plain() else {
+		return;
+	};
+	scene.look_from_above(Some(GraphId::EDITOR));
+	// Through the middle of the cube, where the camera looks.
+	scene.world.world_mut().resource_mut::<GizmoLines>().line(
+		DVec3::new(-0.3, 0.5, 0.0),
+		DVec3::new(0.3, 0.5, 0.0),
+		[0.0, 1.0, 0.0, 1.0],
+	);
+	scene.render_frames(3);
+	let green = scene
+		.image()
+		.iter()
+		.filter(|[r, g, b, _]| *g > 150 && *r < 100 && *b < 100)
+		.count();
+	assert!(green >= 5, "the line inside the cube: {green} pixels");
+}
+
+#[test]
 fn the_renderer_moves_to_another_world_with_its_cache() {
 	let Some((mut scene, before)) = plain() else {
 		return;

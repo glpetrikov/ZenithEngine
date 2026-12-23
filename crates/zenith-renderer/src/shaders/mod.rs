@@ -74,6 +74,8 @@ pub const HIZ_BUILD: &str = "Zenith/hiz_build";
 pub const GBUFFER_RESOLVE: &str = "Zenith/gbuffer_resolve";
 /// The frame around the selected entities.
 pub const OUTLINE: &str = "Zenith/outline";
+/// Where the selected entities are, seen or not.
+pub const OUTLINE_MASK: &str = "Zenith/outline_mask";
 /// The structs the shaders of the passes share.
 pub const COMMON: &str = "Zenith/common";
 /// One mip level of a texture from the one above it. Inside the cache: it is
@@ -85,7 +87,7 @@ pub const MIPMAP_SOURCE: &str = include_str!("mipmap.wesl");
 pub const MAGENTA: &str = "Zenith/magenta";
 
 /// The engine's copies, by name.
-pub const ENGINE: [(&str, &str); 33] = [
+pub const ENGINE: [(&str, &str); 34] = [
 	(COMMON, include_str!("common.wesl")),
 	(BRDF, include_str!("brdf.wesl")),
 	(SURFACE, include_str!("surface.wesl")),
@@ -118,6 +120,7 @@ pub const ENGINE: [(&str, &str); 33] = [
 	(HIZ_BUILD, include_str!("hiz_build.wesl")),
 	(GBUFFER_RESOLVE, include_str!("gbuffer_resolve.wesl")),
 	(OUTLINE, include_str!("outline.wesl")),
+	(OUTLINE_MASK, include_str!("outline_mask.wesl")),
 	(MAGENTA, include_str!("magenta.wesl")),
 ];
 

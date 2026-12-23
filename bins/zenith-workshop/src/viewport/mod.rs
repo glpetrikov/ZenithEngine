@@ -20,7 +20,7 @@ use zenith_input::InputEvent;
 use zenith_renderer::{
 	RenderSet,
 	pick::{Outlined, PickQuery, PickRequest, PickResult},
-	targets::{RenderTargetId, RenderTargets},
+	targets::{DisplayScale, RenderTargetId, RenderTargets},
 	wgpu,
 };
 use zenith_world::Time;
@@ -138,6 +138,7 @@ impl Viewport {
 			.resize(&gpu.device, gpu.target, (width, height));
 		let selected = cx.global::<Selection>().0;
 		ecs.resource_mut::<Outlined>().0 = selected.into_iter().collect();
+		ecs.insert_resource(DisplayScale(window.scale_factor()));
 		gpu.schedule.run(ecs);
 		if let Some(target) = ecs.resource::<RenderTargets>().get(gpu.target) {
 			gpu.readback.copy(&gpu.device, &gpu.queue, &target.texture);

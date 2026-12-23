@@ -15,6 +15,21 @@ use crate::{
 	renderer::Renderer,
 };
 
+/// How many pixels of a target are one pixel of a screen at 100 percent: 1.5
+/// for a window on a screen at 150 percent.
+///
+/// The renderer cannot know it (a target is only pixels), so the host writes
+/// it. What the editor draws over the picture (`zenith.outline`) is that much
+/// wider.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct DisplayScale(pub f32);
+
+impl Default for DisplayScale {
+	fn default() -> Self {
+		Self(1.0)
+	}
+}
+
 /// An offscreen target of [`RenderTargets`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct RenderTargetId(pub u32);

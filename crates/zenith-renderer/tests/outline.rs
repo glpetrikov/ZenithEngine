@@ -10,9 +10,33 @@ use bevy_ecs::entity::Entity;
 use common::{SIZE, Scene};
 use glam::DVec3;
 use zenith_components::Transform;
-use zenith_renderer::{RenderSettings, graph::GraphId, pick::Outlined};
+use zenith_renderer::{
+	RenderSettings, assets::builtin, components::Model, graph::GraphId, passes::editor::GizmoLines, pick::Outlined,
+	targets::DisplayScale, timing::GpuTimings,
+};
 
 type Image = Vec<[u8; 4]>;
+
+/// `#ff8a00` as the target shows it.
+const ORANGE: [u8; 3] = [255, 138, 0];
+
+fn is_orange(pixel: [u8; 4]) -> bool {
+	(0..3).all(|channel| pixel[channel].abs_diff(ORANGE[channel]) <= 6)
+}
+
+/// How many pixels the frame around `entity` changes, and how many of them are
+/// orange at full strength.
+fn frame_of(scene: &mut Scene, entity: Entity) -> (usize, usize) {
+	scene.world.world_mut().insert_resource(Outlined::default());
+	scene.render_frames(3);
+	let before = scene.image();
+	scene.world.world_mut().insert_resource(Outlined(vec![entity]));
+	scene.render_frames(3);
+	let after = scene.image();
+	let frame = same(&after, &before);
+	let full = frame.iter().filter(|&&pixel| is_orange(after[pixel])).count();
+	(frame.len(), full)
+}
 
 /// The editor graph with a cube at the origin, or without it.
 fn scene(cube: bool, msaa: u32) -> Option<Scene> {
@@ -100,14 +124,24 @@ fn the_frame_is_outside_the_cube_and_near_it(msaa: u32) {
 	for &pixel in &frame {
 		assert!(!cube_pixels[pixel], "the pixel {pixel} is inside the cube");
 		assert!(near_cube(pixel), "the pixel {pixel} is far from the cube");
-		// Orange: #ff8a00 as the target shows it.
-		let [r, g, b, _] = framed[pixel];
-		assert!(
-			r >= 250 && (i32::from(g) - 138).abs() <= 6 && b <= 6,
-			"the frame is orange: {:?}",
-			framed[pixel]
-		);
+		// The outer edge is soft: between the picture and orange.
+		for channel in 0..3 {
+			let (picture, orange) = (plain_image[pixel][channel], ORANGE[channel]);
+			assert!(
+				framed[pixel][channel] >= picture.min(orange).saturating_sub(6)
+					&& framed[pixel][channel] <= picture.max(orange).saturating_add(6),
+				"the frame is orange: {:?} over {:?}",
+				framed[pixel],
+				plain_image[pixel]
+			);
+		}
 	}
+	let full = frame.iter().filter(|&&pixel| is_orange(framed[pixel])).count();
+	assert!(
+		full * 2 > frame.len(),
+		"most of it is full: {full} of {} pixels",
+		frame.len()
+	);
 
 	// Nothing selected: the picture is the one without a frame.
 	plain.world.world_mut().insert_resource(Outlined::default());
@@ -150,4 +184,149 @@ fn the_frame_is_as_wide_at_another_render_scale() {
 	// The width is in pixels of the target, so the frame is as wide at another
 	// scale of the picture (within a pixel of rounding).
 	assert!(a.abs_diff(b) * 5 < a, "the same width at another scale: {a} and {b}");
+}
+
+/// Writes `target/tmp/outline.png`: a cube with nothing in front of it, behind
+/// half a wall and behind a whole one, all selected.
+#[test]
+#[ignore = "makes pictures to be looked at"]
+fn write_outline_pictures() {
+	let side = 384;
+	let pictures = [&[][..], &[WALL_RIGHT][..], &[WALL_RIGHT, WALL_LEFT][..]].map(|walls| {
+		let mut scene = scene(true, 4).expect("a GPU");
+		let entity = cube(&mut scene);
+		scene.resize((side, side));
+		for wall in walls {
+			scene.spawn_box(*wall, WALL);
+		}
+		scene.world.world_mut().insert_resource(Outlined(vec![entity]));
+		scene
+			.world
+			.world_mut()
+			.resource_mut::<GizmoLines>()
+			.line(DVec3::ZERO, DVec3::X * 2.0, [1.0, 0.1, 0.1, 1.0]);
+		scene.render_frames(5);
+		scene.image()
+	});
+	common::write_sheet("outline", (side, side), &pictures);
+}
+
+/// Walls in front of the right and of the left half of the cube.
+const WALL_RIGHT: DVec3 = DVec3::new(2.15, 1.0, 1.5);
+const WALL_LEFT: DVec3 = DVec3::new(-2.0, 1.0, 1.5);
+const WALL: DVec3 = DVec3::new(3.0, 4.0, 0.1);
+
+fn the_frame_goes_through_what_is_in_front(msaa: u32) {
+	let Some(mut scene) = scene(true, msaa) else {
+		return;
+	};
+	let entity = cube(&mut scene);
+	let (open, open_full) = frame_of(&mut scene, entity);
+
+	// A wall in front of the right half.
+	scene.spawn_box(WALL_RIGHT, WALL);
+	scene.render_frames(3);
+	let (half, half_full) = frame_of(&mut scene, entity);
+	assert!(
+		half.abs_diff(open) * 5 < open,
+		"all of the cube has a frame: {half} pixels, {open} with nothing in front"
+	);
+	assert!(
+		half_full * 4 > open_full && half_full * 4 < open_full * 3,
+		"half of it is weaker: {half_full} full pixels of {open_full}"
+	);
+
+	// And one in front of the other half.
+	scene.spawn_box(WALL_LEFT, WALL);
+	scene.render_frames(3);
+	let (hidden, hidden_full) = frame_of(&mut scene, entity);
+	assert!(
+		hidden.abs_diff(open) * 5 < open,
+		"a hidden cube has a frame: {hidden} pixels, {open} with nothing in front"
+	);
+	assert_eq!(hidden_full, 0, "and it is weak everywhere");
+}
+
+#[test]
+fn the_frame_goes_through_what_is_in_front_without_multisampling() {
+	the_frame_goes_through_what_is_in_front(1);
+}
+
+#[test]
+fn the_frame_goes_through_what_is_in_front_with_multisampling() {
+	the_frame_goes_through_what_is_in_front(4);
+}
+
+#[test]
+fn the_frame_is_wider_on_a_screen_with_a_scale() {
+	let Some(mut scene) = scene(true, 1) else {
+		return;
+	};
+	let entity = cube(&mut scene);
+	let (normal, _) = frame_of(&mut scene, entity);
+	scene.world.world_mut().insert_resource(DisplayScale(2.0));
+	let (wide, _) = frame_of(&mut scene, entity);
+	assert!(
+		wide * 10 > normal * 17 && wide * 10 < normal * 25,
+		"twice as wide at 200 percent: {normal} and {wide} pixels"
+	);
+}
+
+#[test]
+fn the_edge_of_a_round_thing_is_not_seen_through_a_wall_near_it() {
+	let Some(mut scene) = scene(false, 4) else {
+		return;
+	};
+	let ball = Model {
+		mesh: builtin::MESHES[1].0,
+		material: builtin::MATERIAL,
+	};
+	let ball = scene.world.world_mut().spawn((ball, Transform::default())).id();
+	scene.resize((768, 768));
+	scene.render_frames(30);
+	let (open, open_full) = frame_of(&mut scene, ball);
+	assert!(open > 1000 && open_full * 2 > open, "{open_full} full pixels of {open}");
+	// It touches the front of this cube from inside.
+	scene.spawn_cube(DVec3::new(0.0, 0.5, 0.0));
+	scene.render_frames(5);
+	let (hidden, hidden_full) = frame_of(&mut scene, ball);
+	assert!(hidden > 1000, "{hidden}");
+	assert_eq!(hidden_full, 0, "it is weak everywhere");
+}
+
+#[test]
+fn a_thing_of_glass_gets_a_frame() {
+	let Some(mut scene) = scene(false, 4) else {
+		return;
+	};
+	scene.spawn_glass(DVec3::ZERO, DVec3::ONE);
+	scene.render_frames(30);
+	let entity = cube(&mut scene);
+	let (frame, full) = frame_of(&mut scene, entity);
+	assert!(frame > 20 && full * 2 > frame, "{full} full pixels of {frame}");
+}
+
+/// The time of the GPU of the nodes of the frame around a cube.
+#[test]
+#[ignore = "a measurement, not a check: the times depend on the machine"]
+fn how_long_the_frame_takes() {
+	let mut scene = scene(true, 4).expect("a GPU");
+	let entity = cube(&mut scene);
+	scene.world.world_mut().insert_resource(Outlined(vec![entity]));
+	scene.resize((1920, 1080));
+	scene.render_frames(30);
+	let timings = GpuTimings::default();
+	scene.world.world_mut().insert_resource(timings.clone());
+	let mut best = f64::MAX;
+	for _ in 0..8 {
+		timings.reset();
+		for _ in 0..25 {
+			scene.render_frames(1);
+			scene.wait_for_gpu();
+		}
+		let nodes = timings.averages();
+		let frame = nodes.iter().filter(|(label, _)| label.starts_with("Outline #24"));
+		best = best.min(frame.map(|(_, millis)| millis).sum());
+	}
+	eprintln!("the frame: {best:.3} ms (1920x1080)");
 }

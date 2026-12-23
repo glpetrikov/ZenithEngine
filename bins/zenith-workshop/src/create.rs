@@ -1,4 +1,5 @@
 use bevy_ecs::{entity::Entity, hierarchy::ChildOf, world::World};
+use glam::Quat;
 use gpui::App;
 use zenith_components::{Name, Transform};
 use zenith_renderer::{
@@ -11,6 +12,9 @@ use crate::{
 	undo::{self, Command},
 	viewport::Viewport,
 };
+
+/// How far down from the horizon a new sun shines.
+const SUN_TILT_DEGREES: f32 = 50.0;
 
 /// What the Create menu can make.
 #[derive(Clone, Copy)]
@@ -50,7 +54,16 @@ fn spawn(world: &mut World, kind: Kind, parent: Option<Entity>) -> Entity {
 			});
 		}
 		Kind::DirectionalLight => {
-			entity.insert(DirectionalLight::default());
+			// It shines along its -Z: tilted down, or it would only graze the
+			// ground.
+			let tilt = Quat::from_rotation_x(-SUN_TILT_DEGREES.to_radians());
+			entity.insert((
+				DirectionalLight::default(),
+				Transform {
+					orientation: tilt,
+					..Transform::default()
+				},
+			));
 		}
 		Kind::PointLight => {
 			entity.insert(PointLight::default());

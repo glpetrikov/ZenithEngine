@@ -1,9 +1,10 @@
 //! The passes of the editor: `editor.grid`, `editor.gizmos` and
 //! `editor.outline`.
 //!
-//! They draw lines over what the passes before drew, with a depth test, and
-//! are in the graph [`GraphId::EDITOR`](crate::graph::GraphId::EDITOR), not in
-//! the built-in one.
+//! They draw lines over what the passes before drew and are in the graph
+//! [`GraphId::EDITOR`](crate::graph::GraphId::EDITOR), not in the built-in one.
+//! The grid and the outline have a depth test; the gizmos are drawn over
+//! everything (`on_top`), as a handle inside a model could not be taken.
 //!
 //! The editor tells them what to draw through two resources:
 //! [`GizmoLines`] (lines of its own: lights, cameras) and
@@ -128,6 +129,8 @@ struct Lines {
 	camera_group: Option<wgpu::BindGroup>,
 	buffer: Option<wgpu::Buffer>,
 	count: u32,
+	/// Nothing hides the lines.
+	on_top: bool,
 }
 
 impl Lines {
@@ -208,7 +211,11 @@ impl Lines {
 			depth_stencil: Some(wgpu::DepthStencilState {
 				format: DEPTH_FORMAT,
 				depth_write_enabled: Some(false),
-				depth_compare: Some(crate::depth::COMPARE),
+				depth_compare: Some(if self.on_top {
+					wgpu::CompareFunction::Always
+				} else {
+					crate::depth::COMPARE
+				}),
 				stencil: wgpu::StencilState::default(),
 				bias: wgpu::DepthBiasState::default(),
 			}),
@@ -360,6 +367,12 @@ pub struct Gizmos {
 impl RenderPass for Gizmos {
 	fn describe() -> PassDesc {
 		pass_description("editor.gizmos", "Gizmos")
+			.param(ParamDesc::bool("on_top", true).tooltip("The lines are seen through what is in front of them"))
+	}
+
+	fn set_params(&mut self, params: &ParamMap) -> ZResult<()> {
+		self.lines.on_top = params.bool("on_top").unwrap_or(true);
+		Ok(())
 	}
 
 	fn init(&mut self, ctx: &mut InitContext<'_>) -> ZResult<()> {
