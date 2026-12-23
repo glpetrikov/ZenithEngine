@@ -28,7 +28,10 @@ use zenith_renderer::{
 	assets::{
 		AssetId, AssetRegistry,
 		import::image::TextureUsage,
-		json::{BlendMode, Detail, Layer, MaterialData, Parallax, PlanarSpace, Triplanar, UvTransform, VertexColors},
+		json::{
+			Anisotropy, BlendMode, ClearCoat, Cloth, Detail, Layer, MaterialData, Parallax, PlanarSpace, Triplanar,
+			UvTransform, VertexColors,
+		},
 		ops::{import_model, import_texture},
 	},
 	components::{DirectionalLight, Model, PointLight, Projection},
@@ -314,21 +317,46 @@ fn a_surface_gives_back_all_the_light_it_gets() {
 	// nothing is not to be seen, whatever its roughness.
 	let mut sky = None;
 	let white = |metallic| by_roughness(5, [1.0; 4], metallic);
+	let varnished = white(0.0).map(|data| MaterialData {
+		clear_coat: Some(ClearCoat {
+			roughness: 1.0 - data.roughness,
+			..ClearCoat::default()
+		}),
+		..data
+	});
+	let woolly = white(0.0).map(|data| MaterialData {
+		cloth: Some(Cloth {
+			color: [1.0; 3],
+			roughness: data.roughness,
+		}),
+		..data
+	});
+	let everything = white(1.0).map(|data| MaterialData {
+		clear_coat: Some(ClearCoat::default()),
+		anisotropy: Some(Anisotropy::default()),
+		cloth: Some(Cloth::default()),
+		..data
+	});
 	let Some(mut spheres) = Spheres::with(|assets| {
 		sky = assets.color("sky", TextureUsage::Hdr, [255; 4]);
-		white(1.0).chain(white(0.0)).collect()
+		white(1.0)
+			.chain(white(0.0))
+			.chain(varnished)
+			.chain(woolly)
+			.chain(everything)
+			.collect()
 	}) else {
 		return;
 	};
-	for at in 0..10_usize {
+	for at in 0..25_usize {
 		spheres.spawn(spheres.round, at, DVec3::new(at as f64 * 10.0, 0.0, 0.0), 1.0);
 	}
 	spheres.through_a_long_lens(6.0, 0.18);
 	spheres.as_it_is();
 	spheres.view().environment = sky.map(|sky| (sky, 0.5));
-	for at in 0..10_usize {
+	for at in 0..25_usize {
 		spheres.view().position.x = at as f64 * 10.0;
-		let picture = spheres.image((SIZE, SIZE), if at == 0 { 12 } else { 3 });
+		let picture = spheres.image((SIZE, SIZE), if at == 0 { 40 } else { 3 });
 		let background = f32::from(picture[0][1]);
 		for x in [32, 24, 14, 8] {
 			let found = f32::from(picture[32 * SIZE as usize + x][1]) / background;
@@ -338,6 +366,162 @@ fn a_surface_gives_back_all_the_light_it_gets() {
 			);
 		}
 	}
+}
+
+/// Pictures of a sphere of each of the materials in the dark, with a lamp of
+/// this strength behind the camera.
+fn lit_from_the_camera(
+	illuminance: f32,
+	make: impl FnOnce(&mut Assets<'_>) -> Vec<MaterialData>,
+) -> Option<Vec<Image>> {
+	let (mut sky, mut count) = (None, 0);
+	let mut spheres = Spheres::with(|assets| {
+		sky = assets.color("sky", TextureUsage::Hdr, [255; 4]);
+		let materials = make(assets);
+		count = materials.len();
+		materials
+	})?;
+	for at in 0..count {
+		spheres.spawn(spheres.round, at, DVec3::new(at as f64 * 10.0, 0.0, 0.0), 1.0);
+	}
+	spheres.sun(Vec3::NEG_Z, illuminance);
+	spheres.through_a_long_lens(6.0, 0.18);
+	spheres.as_it_is();
+	spheres.view().environment = sky.map(|sky| (sky, 0.0));
+	let pictures = (0..count).map(|at| {
+		spheres.view().position.x = at as f64 * 10.0;
+		spheres.image((SIZE, SIZE), if at == 0 { 12 } else { 3 })
+	});
+	Some(pictures.collect())
+}
+
+#[test]
+fn a_long_highlight_lies_the_way_it_is_told() {
+	let brushed = |strength, rotation, triplanar: Option<PlanarSpace>| MaterialData {
+		metallic: 1.0,
+		roughness: 0.35,
+		anisotropy: Some(Anisotropy { strength, rotation }),
+		triplanar: triplanar.map(|space| Triplanar {
+			space,
+			..Triplanar::default()
+		}),
+		..MaterialData::default()
+	};
+	let Some(pictures) = lit_from_the_camera(0.5, |_| {
+		vec![
+			brushed(0.0, 0.0, None),
+			brushed(0.7, 0.0, None),
+			brushed(0.7, 90.0, None),
+			brushed(0.7, 0.0, Some(PlanarSpace::World)),
+			brushed(0.7, 90.0, Some(PlanarSpace::Object)),
+			brushed(0.7, 45.0, None),
+		]
+	}) else {
+		return;
+	};
+	// How far the light is from the middle to the side, up, and up to the
+	// right.
+	let spread = |picture: &Image| {
+		let (mut all, mut side, mut up, mut slant) = (0.0, 0.0, 0.0, 0.0);
+		for (at, pixel) in picture.iter().enumerate() {
+			let x = (at % SIZE as usize) as f32 - 31.5;
+			let y = 31.5 - (at / SIZE as usize) as f32;
+			let light = linear(pixel[1]);
+			all += light;
+			side += light * x * x;
+			up += light * y * y;
+			slant += light * x * y;
+		}
+		[side, up, slant].map(|sum| sum / all)
+	};
+	let found: Vec<_> = pictures.iter().map(spread).collect();
+	let ratio = |at: usize| found[at][0] / found[at][1];
+	assert!((0.9..1.1).contains(&ratio(0)), "round without it: {found:?}");
+	assert!(ratio(1) > 1.8, "long to the side: {found:?}");
+	assert!(ratio(2) < 1.0 / 1.8, "long upwards: {found:?}");
+	assert!(ratio(3) > 1.8 && ratio(4) < 1.0 / 1.8, "from the sides too: {found:?}");
+	assert!(
+		found[5][2] > 0.2 * found[5][0],
+		"counter-clockwise is up to the right: {found:?}"
+	);
+}
+
+#[test]
+fn a_varnish_is_smooth_over_a_rough_and_bumpy_surface() {
+	let Some(pictures) = lit_from_the_camera(0.5, |assets| {
+		// It leans to the right and up.
+		let normal_texture = assets.color("lean", TextureUsage::Normal, [190, 160, 230, 255]);
+		let rough = MaterialData {
+			base_color: [0.3, 0.02, 0.02, 1.0],
+			roughness: 0.9,
+			..MaterialData::default()
+		};
+		let clear_coat = Some(ClearCoat {
+			roughness: 0.2,
+			..ClearCoat::default()
+		});
+		let varnished = MaterialData {
+			clear_coat,
+			..rough.clone()
+		};
+		let bumpy = MaterialData {
+			normal_texture,
+			..varnished.clone()
+		};
+		vec![rough, varnished, bumpy]
+	}) else {
+		return;
+	};
+	// The green has the highlight, the red the paint too.
+	let light = |picture: usize, x: usize| {
+		let [red, green, ..] = pictures[picture][32 * SIZE as usize + x];
+		[linear(red), linear(green)]
+	};
+	let [middle, side] = [32, 14];
+	assert!(light(1, middle)[1] > light(0, middle)[1] + 0.1, "it shines");
+	assert!(
+		(light(2, middle)[1] - light(1, middle)[1]).abs() < 0.02,
+		"the bumps under it do not move the shine"
+	);
+	let [with, without] = [1, 0].map(|at| light(at, side)[0]);
+	assert!(
+		(0.85..0.99).contains(&(with / without)),
+		"less light gets to the paint: {with}, not {without}"
+	);
+}
+
+#[test]
+fn a_cloth_shines_at_its_edges() {
+	let Some(pictures) = lit_from_the_camera(1.0, |_| {
+		let black = MaterialData {
+			base_color: [0.01, 0.01, 0.01, 1.0],
+			..matte()
+		};
+		let velvet = MaterialData {
+			cloth: Some(Cloth {
+				color: [0.0, 0.8, 0.0],
+				roughness: 0.4,
+			}),
+			..black.clone()
+		};
+		vec![black, velvet]
+	}) else {
+		return;
+	};
+	let light = |picture: usize, x: usize| linear(pictures[picture][32 * SIZE as usize + x][1]);
+	// The sphere is 56 pixels wide.
+	let [edge, middle] = [6, 32];
+	assert!(light(0, edge) < light(0, middle), "a matte one is darker there");
+	assert!(
+		light(1, edge) > light(0, edge) + 0.05 && light(1, edge) > 3.0 * light(1, middle),
+		"{} at the edge, {} in the middle",
+		light(1, edge),
+		light(1, middle)
+	);
+	assert!(
+		pictures[1][32 * SIZE as usize + edge][0] <= pictures[0][32 * SIZE as usize + edge][0],
+		"the shine has its own color"
+	);
 }
 
 /// A square of 2 by 2 that looks along z.
@@ -982,6 +1166,83 @@ fn write_sphere_pictures() {
 	write_sheet(&picture_name("spheres"), (1024, 384), &pictures);
 }
 
+/// The materials that show off a part of how light is given back, each after
+/// the same one without it.
+fn layered() -> [[MaterialData; 2]; 5] {
+	let paint = MaterialData {
+		base_color: [0.35, 0.02, 0.02, 1.0],
+		roughness: 0.55,
+		metallic: 0.6,
+		..MaterialData::default()
+	};
+	let wood = MaterialData {
+		base_color: [0.22, 0.09, 0.03, 1.0],
+		roughness: 0.8,
+		..MaterialData::default()
+	};
+	let metal = MaterialData {
+		base_color: [0.8, 0.8, 0.82, 1.0],
+		roughness: 0.3,
+		metallic: 1.0,
+		..MaterialData::default()
+	};
+	let velvet = MaterialData {
+		base_color: [0.05, 0.01, 0.12, 1.0],
+		..matte()
+	};
+	let clear_coat = Some(ClearCoat::default());
+	let brushed = |rotation| {
+		Some(Anisotropy {
+			strength: 0.8,
+			rotation,
+		})
+	};
+	let cloth = Some(Cloth {
+		color: [0.5, 0.35, 0.9],
+		roughness: 0.4,
+	});
+	[
+		[paint.clone(), MaterialData { clear_coat, ..paint }],
+		[wood.clone(), MaterialData { clear_coat, ..wood }],
+		[
+			metal.clone(),
+			MaterialData {
+				anisotropy: brushed(0.0),
+				..metal.clone()
+			},
+		],
+		[
+			metal.clone(),
+			MaterialData {
+				anisotropy: brushed(90.0),
+				..metal
+			},
+		],
+		[velvet.clone(), MaterialData { cloth, ..velvet }],
+	]
+}
+
+#[test]
+#[ignore = "writes a picture of varnish, brushed metal and cloth to target/tmp"]
+fn write_layer_pictures() {
+	let materials = layered();
+	let Some(mut spheres) = Spheres::new(&materials.concat()) else {
+		return;
+	};
+	let mesh = spheres.round;
+	for column in 0..materials.len() {
+		for (row, y) in [(0, 0.55), (1, -0.55)] {
+			let x = (column as f64 - (materials.len() - 1) as f64 / 2.0) * 1.1;
+			spheres.spawn(mesh, column * 2 + row, DVec3::new(x, y, 0.0), 1.0);
+		}
+	}
+	spheres.sun(Vec3::new(-0.5, -0.7, -0.6), 3.0);
+	spheres.through_a_long_lens(12.0, 0.2);
+	let size = (1280, 520);
+	let picture = spheres.image(size, 30);
+	write_sheet(&picture_name("layers"), size, &[picture]);
+}
+
 #[test]
 #[ignore = "writes a picture of a wall of bricks to target/tmp"]
 fn write_brick_pictures() {
@@ -1289,6 +1550,41 @@ fn how_long_the_materials_take() {
 	let materials: Vec<_> = by_roughness(8, RED, 0.0).chain(by_roughness(8, GOLD, 1.0)).collect();
 	measure("sun and sky", &materials, 0);
 	measure("sun, sky, lamps", &materials, 24);
+}
+
+#[test]
+#[ignore = "a measurement, not a check: the times depend on the machine"]
+fn how_long_the_parts_of_a_material_take() {
+	let plain = MaterialData {
+		roughness: 0.4,
+		..MaterialData::default()
+	};
+	let coat = MaterialData {
+		clear_coat: Some(ClearCoat::default()),
+		..plain.clone()
+	};
+	let long = MaterialData {
+		anisotropy: Some(Anisotropy::default()),
+		..plain.clone()
+	};
+	let cloth = MaterialData {
+		cloth: Some(Cloth::default()),
+		..plain.clone()
+	};
+	for (title, material) in [
+		("plain", plain),
+		("varnish", coat),
+		("anisotropy", long),
+		("cloth", cloth),
+	] {
+		for lamps in [0, 24] {
+			measure(
+				&format!("{title}, {lamps} lamps"),
+				std::slice::from_ref(&material),
+				lamps,
+			);
+		}
+	}
 }
 
 /// The time of the GPU of a view full of spheres of `materials`, under a sun

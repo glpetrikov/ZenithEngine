@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/standard 16
+// zenith-shader: Zenith/standard 17
 // The standard material, as drawn by `zenith.opaque` and `zenith.transparent`.
 //
 // Group 0: what the pass was given (camera, lights, scene, environment,
@@ -14,7 +14,12 @@
 import package::Zenith::common::{
 	Camera, Lights, GpuLight, Scene, ShadowTile, GRID_X, GRID_Y, GRID_Z, world_position, clip_position,
 };
-import package::Zenith::brdf::{PI, Facets, facets, reflected, environment_brdf, widened, main_direction, mirror_occlusion};
+import package::Zenith::brdf::{
+	PI, Facets, facets, reflected, is_lit, environment_brdf, widened, main_direction, mirror_occlusion,
+};
+@if(anisotropy) import package::Zenith::brdf::{stretched, bent_normal};
+@if(cloth) import package::Zenith::brdf::with_cloth;
+@if(coat) import package::Zenith::brdf::with_coat;
 import package::Zenith::surface::{material, DOUBLE_SIDED, Place, Surface, placed_uv, surface_at, is_cut};
 import package::Zenith::shadows::{pixel_noise, sun_tile_light, point_side, light_tile_light};
 
@@ -138,7 +143,7 @@ fn point_light_color(light: GpuLight, world: vec3<f32>, face: vec3<f32>, noise: 
 		let cone = clamp((cos_angle - light.direction.w) / max(light.params.x - light.direction.w, 1e-4), 0.0, 1.0);
 		attenuation *= cone * cone;
 	}
-	if (dot(s.normal, to_light) * attenuation <= 0.0) {
+	if (attenuation <= 0.0 || !is_lit(s, to_light)) {
 		return vec3<f32>(0.0);
 	}
 	attenuation *= point_light_shadow(light, world, face, noise);
@@ -248,21 +253,54 @@ fn openness(frag: vec4<f32>, by_map: f32) -> f32 {
 }
 
 // The light from all sides. `occlusion` is how open the point is, `face` the
-// normal without the normal map.
-fn ambient(s: Facets, face: vec3<f32>, roughness: f32, occlusion: f32) -> vec3<f32> {
+// normal without the normal map, `stretch` how long the highlight is.
+fn ambient(s: Facets, face: vec3<f32>, roughness: f32, occlusion: f32, stretch: f32) -> vec3<f32> {
 	var color = scene.ambient.rgb * s.diffuse * occlusion;
-	if (scene.params.y < 0.5) {
-		return color;
+	var soft = scene.ambient.rgb;
+	if (scene.params.y > 0.5) {
+		let irradiance = irradiance_at(s.normal);
+		soft += scene.params.z * irradiance;
+		color += sky_on(s, face, roughness, occlusion, stretch, irradiance);
 	}
-	var irradiance: vec3<f32>;
+	@if(cloth) {
+		color = color * s.under_cloth + soft * s.fiber * (s.fiber_share * occlusion);
+	}
+	@if(coat) {
+		color *= s.under_coat;
+		if (scene.params.y > 0.5) {
+			let smoothness = material.coat.y;
+			let sky = sky_reflection(main_direction(s.coat_normal, s.view, smoothness), smoothness);
+			color += scene.params.x * sky * (s.coat_share * mirror_occlusion(s.coat_n_dot_v, occlusion, smoothness));
+		}
+	}
+	return color;
+}
+
+// The light of the sky on a white matte surface that looks along `normal`, from
+// the numbers of the graph or from a blurry look at the picture.
+fn irradiance_at(normal: vec3<f32>) -> vec3<f32> {
 	if (scene.params.y > 1.5) {
-		irradiance = sky_irradiance(s.normal);
-	} else {
-		irradiance = textureSampleLevel(env_texture, env_sampler, equirect(s.normal), scene.params.w).rgb;
+		return sky_irradiance(normal);
 	}
+	return textureSampleLevel(env_texture, env_sampler, equirect(normal), scene.params.w).rgb;
+}
+
+// The light of the sky that the surface itself gives back.
+fn sky_on(
+	s: Facets,
+	face: vec3<f32>,
+	roughness: f32,
+	occlusion: f32,
+	stretch: f32,
+	irradiance: vec3<f32>,
+) -> vec3<f32> {
 	let share = environment_brdf(roughness, s.n_dot_v);
 	let given_back = (s.f0 * share.x + s.f90 * share.y) * s.again;
-	let direction = main_direction(s.normal, s.view, roughness);
+	var normal = s.normal;
+	@if(anisotropy) {
+		normal = bent_normal(s, stretch, roughness);
+	}
+	let direction = main_direction(normal, s.view, roughness);
 	var reflection = sky_reflection(direction, roughness);
 	@if(bumps) {
 		// A bump may lean so far that it would mirror what is under the surface.
@@ -270,9 +308,8 @@ fn ambient(s: Facets, face: vec3<f32>, roughness: f32, occlusion: f32) -> vec3<f
 		reflection *= horizon * horizon;
 	}
 	// What is mirrored does not go into the matte part.
-	color += scene.params.z * irradiance * s.diffuse * (vec3<f32>(1.0) - given_back) * occlusion;
-	color += scene.params.x * reflection * given_back * mirror_occlusion(s.n_dot_v, occlusion, roughness);
-	return color;
+	return scene.params.z * irradiance * s.diffuse * (vec3<f32>(1.0) - given_back) * occlusion
+		+ scene.params.x * reflection * given_back * mirror_occlusion(s.n_dot_v, occlusion, roughness);
 }
 
 @fragment
@@ -309,10 +346,13 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
 		face = -face;
 	}
 	let for_lights = widened(surface.roughness, surface.normal);
+	@if(coat) {
+		let coat_for_lights = widened(material.coat.y, face);
+	}
 	if (is_cut(in.uv)) {
 		discard;
 	}
-	let ready = facets(
+	var ready = facets(
 		surface.normal,
 		place.view,
 		surface.albedo.rgb,
@@ -323,6 +363,19 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
 	);
 
 	var color = surface.emissive;
+	var stretch = 0.0;
+	@if(anisotropy) {
+		stretch = material.stretch.z * surface.own;
+		ready = stretched(ready, surface.along, stretch);
+	}
+	@if(cloth) {
+		ready = with_cloth(ready, material.cloth.rgb * surface.own, material.cloth.w);
+		color *= ready.under_cloth;
+	}
+	@if(coat) {
+		ready = with_coat(ready, face, material.coat.x * surface.own, material.coat.y, coat_for_lights);
+		color *= ready.under_coat;
+	}
 	let noise = pixel_noise(in.clip.xy);
 	for (var i = 0u; i < lights.counts.x; i++) {
 		let light = lights.directional[i];
@@ -337,6 +390,6 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
 		color += reflected(ready, to_light) * light.color.rgb * visibility;
 	}
 	color += lamps(in.clip, in.world, face, noise, ready);
-	color += ambient(ready, face, surface.roughness, openness(in.clip, surface.occlusion));
+	color += ambient(ready, face, surface.roughness, openness(in.clip, surface.occlusion), stretch);
 	return vec4<f32>(color, surface.albedo.a);
 }

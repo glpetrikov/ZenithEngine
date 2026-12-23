@@ -68,6 +68,13 @@ pub struct MaterialUniform {
 	pub second_surface: [f32; 4],
 	/// How deep the height map goes, the most steps, how far it is flat.
 	pub parallax: [f32; 4],
+	/// The varnish: how strong it is, its roughness.
+	pub coat: [f32; 4],
+	/// The way the highlight is long, in the picture (y goes down), and how
+	/// much longer it is.
+	pub stretch: [f32; 4],
+	/// The color of the fibers of a cloth and their roughness.
+	pub cloth: [f32; 4],
 }
 
 /// The matrix of the uv, as two rows, and its columns, each of length 1.
@@ -97,6 +104,9 @@ impl MaterialUniform {
 	/// The textures are laid on by the place in space, not by the uv: the alpha
 	/// of the texture does not cut holes.
 	pub const PLANAR: u32 = 4;
+
+	/// Smoother fibers would give back more light at the edges than they get.
+	const SMOOTHEST_CLOTH: f32 = 0.3;
 
 	pub fn of(data: &MaterialData) -> Self {
 		let masked = data.blend == BlendMode::Mask;
@@ -163,6 +173,17 @@ impl MaterialUniform {
 					parallax.distance.max(0.0),
 					0.0,
 				]
+			}),
+			coat: data.clear_coat.map_or([0.0; 4], |coat| {
+				[coat.strength.clamp(0.0, 1.0), coat.roughness.clamp(0.0, 1.0), 0.0, 0.0]
+			}),
+			stretch: data.anisotropy.map_or([0.0; 4], |given| {
+				let (sin, cos) = given.rotation.to_radians().sin_cos();
+				[cos, -sin, given.strength.clamp(0.0, 1.0), 0.0]
+			}),
+			cloth: data.cloth.map_or([0.0; 4], |cloth| {
+				let [r, g, b] = cloth.color.map(|channel| channel.clamp(0.0, 1.0));
+				[r, g, b, cloth.roughness.clamp(Self::SMOOTHEST_CLOTH, 1.0)]
 			}),
 		}
 	}
@@ -249,9 +270,12 @@ impl TextureSlot {
 /// Materials with every part alone, with every two of them, and with all.
 #[cfg(test)]
 pub(crate) fn examples() -> Vec<MaterialData> {
-	use crate::assets::json::{Detail, Layer, Parallax, Triplanar};
+	use crate::assets::json::{Anisotropy, ClearCoat, Cloth, Detail, Layer, Parallax, Triplanar};
 	const TEXTURE: Option<AssetId> = Some(AssetId::from_bytes([1; 16]));
-	let parts: [fn(&mut MaterialData); 9] = [
+	let parts: [fn(&mut MaterialData); 12] = [
+		|data| data.clear_coat = Some(ClearCoat::default()),
+		|data| data.anisotropy = Some(Anisotropy::default()),
+		|data| data.cloth = Some(Cloth::default()),
 		|data| {
 			data.parallax = Some(Parallax {
 				height_texture: TEXTURE,
@@ -301,7 +325,15 @@ pub fn features(data: &MaterialData) -> Vec<(&'static str, bool)> {
 	let triplanar = data.triplanar.is_some();
 	// A height map is looked at along the uv.
 	let parallax = data.parallax.is_some_and(|parallax| parallax.height_texture.is_some()) && !triplanar;
+	let anisotropy = data.anisotropy.is_some_and(|given| given.strength > 0.0);
 	[
+		("coat", data.clear_coat.is_some_and(|coat| coat.strength > 0.0)),
+		("anisotropy", anisotropy),
+		(
+			"cloth",
+			data.cloth
+				.is_some_and(|cloth| cloth.color.iter().any(|channel| *channel > 0.0)),
+		),
 		("normal_map", normal_map),
 		("orm_map", data.orm_texture.is_some()),
 		("emissive_map", data.emissive_texture.is_some()),
@@ -309,7 +341,7 @@ pub fn features(data: &MaterialData) -> Vec<(&'static str, bool)> {
 		("detail", detail),
 		("layer", layer),
 		("bumps", bumps),
-		("tangents", (bumps || parallax) && !triplanar),
+		("tangents", (bumps || parallax || anisotropy) && !triplanar),
 		("parallax", parallax),
 		("triplanar", triplanar),
 		(
@@ -530,6 +562,32 @@ mod tests {
 		});
 		assert_eq!(features(&data), [("layer", true), ("bumps", true), ("tangents", true)]);
 		assert_eq!(TextureSlot::SecondColor.of(&data), second);
+	}
+
+	#[test]
+	fn a_part_that_does_nothing_is_not_compiled() {
+		use crate::assets::json::{Anisotropy, ClearCoat, Cloth};
+		let of = |coat: f32, long: f32, shine: f32| {
+			features(&MaterialData {
+				clear_coat: Some(ClearCoat {
+					strength: coat,
+					..ClearCoat::default()
+				}),
+				anisotropy: Some(Anisotropy {
+					strength: long,
+					..Anisotropy::default()
+				}),
+				cloth: Some(Cloth {
+					color: [0.0, shine, 0.0],
+					..Cloth::default()
+				}),
+				..MaterialData::default()
+			})
+		};
+		assert_eq!(of(0.0, 0.0, 0.0), []);
+		assert_eq!(of(0.5, 0.0, 0.0), [("coat", true)]);
+		assert_eq!(of(0.0, 0.5, 0.0), [("anisotropy", true), ("tangents", true)]);
+		assert_eq!(of(0.0, 0.0, 0.5), [("cloth", true)]);
 	}
 
 	#[test]

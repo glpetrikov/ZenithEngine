@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/brdf 1
+// zenith-shader: Zenith/brdf 2
 // How a surface gives light back: the functions `standard.wesl` is made of, and
 // a shader of a project may use.
 //
@@ -6,6 +6,11 @@
 // height-correlated masking of Smith and the Fresnel of Schlick; the matte part
 // is Lambert, less what the highlight took. The light that bounces more than
 // once between the facets is added back, so rough metal does not get dark.
+//
+// Three parts are there for the materials that have them: `anisotropy` (the
+// highlight is longer one way), `cloth` (fibers that stand up and shine at the
+// edges, by Estevez and Kulla) and `coat` (a clear varnish over it all). What a
+// part gives back does not reach what is under it.
 
 const PI: f32 = 3.14159265;
 
@@ -13,6 +18,9 @@ const PI: f32 = 3.14159265;
 // would have a highlight smaller than a pixel, brighter than the picture holds.
 const SMOOTHEST: f32 = 0.089;
 const BRIGHTEST: f32 = 2048.0;
+
+// What a varnish mirrors at a right angle.
+@if(coat) const COAT: f32 = 0.04;
 
 // A surface, ready for the lights.
 struct Facets {
@@ -29,6 +37,24 @@ struct Facets {
 	a: f32,
 	// What the light that bounces again adds: a factor for the mirrored part.
 	again: vec3<f32>,
+	// The way the highlight is long, the way across it, and `a` for the two.
+	@if(anisotropy) along: vec3<f32>,
+	@if(anisotropy) across: vec3<f32>,
+	@if(anisotropy) stretch: vec2<f32>,
+	// The color of the fibers, the square of their roughness, how much of white
+	// light white ones give back, and what they leave for the surface.
+	@if(cloth) fiber: vec3<f32>,
+	@if(cloth) fiber_a: f32,
+	@if(cloth) fiber_share: f32,
+	@if(cloth) under_cloth: f32,
+	// The varnish: its normal, how strong it is, the square of its roughness for the
+	// lights, how much it mirrors of the light from all sides, and what it leaves.
+	@if(coat) coat_normal: vec3<f32>,
+	@if(coat) coat_n_dot_v: f32,
+	@if(coat) coat: f32,
+	@if(coat) coat_a: f32,
+	@if(coat) coat_share: f32,
+	@if(coat) under_coat: f32,
 }
 
 fn pow5(x: f32) -> f32 {
@@ -99,18 +125,116 @@ fn facets(
 	return out;
 }
 
+// `s` with a highlight that is long along `along`, a direction in the surface.
+// 0: it is round, 1: as long as can be.
+@if(anisotropy)
+fn stretched(s: Facets, along: vec3<f32>, strength: f32) -> Facets {
+	var out = s;
+	out.along = along;
+	out.across = cross(s.normal, along);
+	out.stretch = vec2<f32>(mix(s.a, 1.0, strength * strength), s.a);
+	return out;
+}
+
+// `ggx` times `smith` for a stretched highlight.
+@if(anisotropy)
+fn stretched_highlight(s: Facets, to_light: vec3<f32>, h: vec3<f32>, n_dot_l: f32) -> f32 {
+	let a = s.stretch;
+	let on_h = vec3<f32>(dot(s.along, h) / a.x, dot(s.across, h) / a.y, dot(s.normal, h));
+	let k = max(dot(on_h, on_h), 1e-7);
+	let share = 1.0 / (PI * a.x * a.y * k * k);
+	let seen = n_dot_l * length(vec3<f32>(a.x * dot(s.along, s.view), a.y * dot(s.across, s.view), s.n_dot_v));
+	let lit = s.n_dot_v * length(vec3<f32>(a.x * dot(s.along, to_light), a.y * dot(s.across, to_light), n_dot_l));
+	return share * 0.5 / max(seen + lit, 1e-5);
+}
+
+// The normal a stretched highlight mirrors the sky with: it is bent to the
+// camera, so that a round look at the sky lands in the middle of the long one.
+@if(anisotropy)
+fn bent_normal(s: Facets, strength: f32, roughness: f32) -> vec3<f32> {
+	let bent = cross(cross(s.across, s.view), s.across);
+	let stays = 1.0 - strength * (1.0 - roughness);
+	let mixed = mix(bent / max(length(bent), 1e-5), s.normal, stays * stays * stays * stays);
+	return normalize(mixed);
+}
+
+// `s` with fibers of this color standing on it.
+@if(cloth)
+fn with_cloth(s: Facets, color: vec3<f32>, roughness: f32) -> Facets {
+	var out = s;
+	out.fiber = color;
+	out.fiber_a = roughness * roughness;
+	// The lobe below, summed over all sides: a fit to the sum, less than 0.05 off
+	// for a roughness from 0.3 (the least a material has) to 1.
+	let r = vec3<f32>(1.0, roughness, roughness * roughness);
+	let fall = dot(r, vec3<f32>(0.609, -1.537, 0.236)) - dot(r, vec3<f32>(6.179, -10.062, 5.633)) * s.n_dot_v;
+	out.fiber_share = clamp(exp(fall) + dot(r, vec3<f32>(0.031, -0.327, 0.37)), 0.0, 1.0);
+	out.under_cloth = 1.0 - out.fiber_share * max(color.r, max(color.g, color.b));
+	return out;
+}
+
+// `s` under a varnish of `strength`: it mirrors like glass, whatever is under it.
+// `for_lights` is its roughness for them.
+@if(coat)
+fn with_coat(s: Facets, normal: vec3<f32>, strength: f32, roughness: f32, for_lights: f32) -> Facets {
+	var out = s;
+	out.coat_normal = normal;
+	out.coat_n_dot_v = clamp(dot(normal, s.view), 1e-4, 1.0);
+	out.coat = strength;
+	let rough = max(for_lights, SMOOTHEST);
+	out.coat_a = rough * rough;
+	let share = environment_brdf(roughness, out.coat_n_dot_v);
+	out.coat_share = strength * min(COAT * share.x + share.y, 1.0);
+	out.under_coat = 1.0 - out.coat_share;
+	return out;
+}
+
+// Does any part of the surface see the side `to_light`?
+fn is_lit(s: Facets, to_light: vec3<f32>) -> bool {
+	@if(coat) {
+		return max(dot(s.normal, to_light), dot(s.coat_normal, to_light)) > 0.0;
+	}
+	@if(!coat) {
+		return dot(s.normal, to_light) > 0.0;
+	}
+}
+
 // The light a surface gives back of light from the side `to_light`, with the
 // cosine of the angle in it.
 fn reflected(s: Facets, to_light: vec3<f32>) -> vec3<f32> {
-	let n_dot_l = min(dot(s.normal, to_light), 1.0);
-	if (n_dot_l <= 0.0) {
-		return vec3<f32>(0.0);
-	}
 	let h = normalize(to_light + s.view);
-	let f = fresnel(s.f0, s.f90, clamp(dot(to_light, h), 0.0, 1.0));
-	let mirrored = ggx(clamp(dot(s.normal, h), 0.0, 1.0), s.a) * smith(s.n_dot_v, n_dot_l, s.a);
-	let highlight = min(f * s.again * mirrored, vec3<f32>(BRIGHTEST));
-	return (s.diffuse * (vec3<f32>(1.0) - f) / PI + highlight) * n_dot_l;
+	let l_dot_h = clamp(dot(to_light, h), 0.0, 1.0);
+	var light = vec3<f32>(0.0);
+	let n_dot_l = min(dot(s.normal, to_light), 1.0);
+	if (n_dot_l > 0.0) {
+		let f = fresnel(s.f0, s.f90, l_dot_h);
+		@if(anisotropy) {
+			let mirrored = stretched_highlight(s, to_light, h, n_dot_l);
+		}
+		@if(!anisotropy) {
+			let mirrored = ggx(clamp(dot(s.normal, h), 0.0, 1.0), s.a) * smith(s.n_dot_v, n_dot_l, s.a);
+		}
+		let highlight = min(f * s.again * mirrored, vec3<f32>(BRIGHTEST));
+		light = (s.diffuse * (vec3<f32>(1.0) - f) / PI + highlight) * n_dot_l;
+		@if(cloth) {
+			// The fibers look to all sides, but not up.
+			let up = clamp(dot(s.normal, h), 0.0, 1.0);
+			let sine = max(1.0 - up * up, 1e-4);
+			let fibers = (2.0 + 1.0 / s.fiber_a) * pow(sine, 0.5 / s.fiber_a) / (2.0 * PI);
+			let open = 0.25 / max(n_dot_l + s.n_dot_v - n_dot_l * s.n_dot_v, 1e-4);
+			light = light * s.under_cloth + s.fiber * (fibers * open * n_dot_l);
+		}
+	}
+	@if(coat) {
+		light *= s.under_coat;
+		let coat_n_dot_l = min(dot(s.coat_normal, to_light), 1.0);
+		if (coat_n_dot_l > 0.0) {
+			let varnish = s.coat * (COAT + (1.0 - COAT) * pow5(1.0 - l_dot_h))
+				* ggx(clamp(dot(s.coat_normal, h), 0.0, 1.0), s.coat_a) * smith(s.coat_n_dot_v, coat_n_dot_l, s.coat_a);
+			light += vec3<f32>(min(varnish, BRIGHTEST) * coat_n_dot_l);
+		}
+	}
+	return light;
 }
 
 // How much of the reflection of a point gets out, if `occlusion` of all the

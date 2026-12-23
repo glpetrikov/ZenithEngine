@@ -1746,6 +1746,23 @@ virtual geometry.
   material at 8 textures of the 16 a shader may read (the scene has 5).
 - **`vertex_colors`**: `multiply` tints the base color with them (the imports of
   glTF and `.obj` set it if the mesh has some), `unused` leaves them to the layer.
+- **`clear_coat`** (`strength`, `roughness`): a varnish that mirrors like glass,
+  on the normal of the mesh, so the bumps under it do not reach it. What it
+  mirrors does not get to the paint. For the paint of a car, varnished wood.
+- **`anisotropy`** (`strength`, `rotation`): the highlight is long one way, in
+  degrees from the right of the textures; the scratches of a brushed metal go
+  across it. The light of the lamps and the sun has the exact form (GGX with two
+  roughnesses), the sky is looked at once with a bent normal. It works on the uv
+  and on a `triplanar`.
+- **`cloth`** (`color`, `roughness`): fibers that stand up and shine at the edges
+  (the lobe of Estevez and Kulla). How much light they take from the surface under
+  them is a fit to the sum of the lobe, less than 0.05 off; that holds from a
+  roughness of 0.3, which is the least.
+- The glTF import reads the three from `KHR_materials_clearcoat`,
+  `KHR_materials_anisotropy` and `KHR_materials_sheen`: the numbers, not the
+  textures (a warning says so). Where the `layer` covers the surface it has none
+  of them. All of them keep the light: a white thing under a white sky is not to
+  be seen, whatever its parts.
 - The roughness in the G-buffer of the pre-pass is the number of the material,
   not its map: the pre-pass reads no textures but for holes.
 - **The tangents are those of the mesh** (from the glTF, or worked out from the

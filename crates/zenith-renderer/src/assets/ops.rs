@@ -18,7 +18,7 @@ use super::{
 		mesh::{self, ModelImport},
 		obj, split,
 	},
-	json::{self, BlendMode, MaterialData, UvTransform, VertexColors},
+	json::{self, Anisotropy, BlendMode, ClearCoat, Cloth, MaterialData, UvTransform, VertexColors},
 	refuse_lfs_pointer,
 	registry::read_id,
 };
@@ -495,6 +495,7 @@ fn import_gltf(
 			})
 		});
 		let fallback = format!("{stem}-{}", material.index().unwrap_or_default());
+		let uv = gltf_uv(stem, &material);
 		let imported = writes.material(
 			registry,
 			folder,
@@ -514,7 +515,10 @@ fn import_gltf(
 				emissive_texture,
 				ior: material.ior().unwrap_or(1.5),
 				specular: material.specular().map_or(1.0, |specular| specular.specular_factor()),
-				uv: gltf_uv(stem, &material),
+				clear_coat: gltf_coat(stem, &material),
+				anisotropy: gltf_anisotropy(stem, &material, uv),
+				cloth: gltf_cloth(stem, &material),
+				uv,
 				vertex_colors: if painted {
 					VertexColors::Multiply
 				} else {
@@ -609,6 +613,58 @@ fn gltf_uv(stem: &str, material: &::gltf::Material<'_>) -> UvTransform {
 		);
 	}
 	first
+}
+
+/// The numbers of a part of a glTF material that the library does not know, 0
+/// where it says nothing. Its textures are left out, with a warning.
+struct GltfPart<'a>(&'a serde_json::Map<String, serde_json::Value>);
+
+impl<'a> GltfPart<'a> {
+	fn of(stem: &str, material: &'a ::gltf::Material<'_>, name: &str) -> Option<Self> {
+		let part = material.extension_value(name)?.as_object()?;
+		if let Some(texture) = part.keys().find(|key| key.ends_with("Texture")) {
+			zenith_log::warn!(
+				"{stem}: the {texture} of the material {} ({name}) is not read and is left out",
+				material.name().unwrap_or_default()
+			);
+		}
+		Some(Self(part))
+	}
+
+	fn number(&self, key: &str) -> f32 {
+		self.0.get(key).and_then(serde_json::Value::as_f64).unwrap_or(0.0) as f32
+	}
+}
+
+fn gltf_coat(stem: &str, material: &::gltf::Material<'_>) -> Option<ClearCoat> {
+	let part = GltfPart::of(stem, material, "KHR_materials_clearcoat")?;
+	let coat = ClearCoat {
+		strength: part.number("clearcoatFactor"),
+		roughness: part.number("clearcoatRoughnessFactor"),
+	};
+	(coat.strength > 0.0).then_some(coat)
+}
+
+/// A glTF has the direction from the mesh, the engine from the textures, which
+/// `uv` may have turned.
+fn gltf_anisotropy(stem: &str, material: &::gltf::Material<'_>, uv: UvTransform) -> Option<Anisotropy> {
+	let part = GltfPart::of(stem, material, "KHR_materials_anisotropy")?;
+	let given = Anisotropy {
+		strength: part.number("anisotropyStrength"),
+		rotation: part.number("anisotropyRotation").to_degrees() + uv.rotation,
+	};
+	(given.strength > 0.0).then_some(given)
+}
+
+fn gltf_cloth(stem: &str, material: &::gltf::Material<'_>) -> Option<Cloth> {
+	let part = GltfPart::of(stem, material, "KHR_materials_sheen")?;
+	let color = part.0.get("sheenColorFactor");
+	let channel = |at: usize| color.and_then(|color| color.get(at)?.as_f64()).unwrap_or(0.0) as f32;
+	let cloth = Cloth {
+		color: [0, 1, 2].map(channel),
+		roughness: part.number("sheenRoughnessFactor"),
+	};
+	cloth.color.iter().any(|channel| *channel > 0.0).then_some(cloth)
 }
 
 /// How a picture of a glTF is read: as its sampler says.
@@ -1639,6 +1695,48 @@ mod tests {
 		assert_eq!(data.emissive, [1.0, 0.5, 0.0]);
 		assert!(data.emissive_texture.is_some());
 		assert_eq!([data.emissive_intensity, data.ior, data.specular], [5.0, 1.33, 0.25]);
+		Ok(())
+	}
+
+	#[test]
+	fn a_gltf_can_be_varnished_brushed_and_woolly() -> ZResult<()> {
+		let (_, _, data) = import_surface(
+			r#"{ "emissiveTexture": { "index": 0, "extensions": { "KHR_texture_transform": { "rotation": 1.5707963 } } },
+			"extensions": {
+			"KHR_materials_clearcoat": { "clearcoatFactor": 0.75, "clearcoatRoughnessFactor": 0.25,
+				"clearcoatTexture": { "index": 0 } },
+			"KHR_materials_anisotropy": { "anisotropyStrength": 0.5, "anisotropyRotation": 0.7853982 },
+			"KHR_materials_sheen": { "sheenColorFactor": [0.5, 0.25, 0], "sheenRoughnessFactor": 0.5 } } }"#,
+		)?;
+		assert_eq!(
+			data.clear_coat,
+			Some(ClearCoat {
+				strength: 0.75,
+				roughness: 0.25
+			})
+		);
+		assert_eq!(
+			data.cloth,
+			Some(Cloth {
+				color: [0.5, 0.25, 0.0],
+				roughness: 0.5
+			})
+		);
+		let turned = data.anisotropy.unwrap_or_default();
+		assert!((turned.strength - 0.5).abs() < f32::EPSILON, "{turned:?}");
+		assert!(
+			(turned.rotation - 135.0).abs() < 1e-3,
+			"45 on the mesh, and the texture is turned by 90: {turned:?}"
+		);
+		let (_, _, plain) = import_surface(
+			r#"{ "emissiveTexture": { "index": 0 }, "extensions": { "KHR_materials_clearcoat": { },
+			"KHR_materials_anisotropy": { "anisotropyRotation": 1 }, "KHR_materials_sheen": { } } }"#,
+		)?;
+		assert_eq!(
+			(plain.clear_coat, plain.anisotropy, plain.cloth),
+			(None, None, None),
+			"a part of nothing"
+		);
 		Ok(())
 	}
 

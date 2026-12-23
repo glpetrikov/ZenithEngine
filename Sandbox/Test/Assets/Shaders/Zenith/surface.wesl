@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/surface 3
+// zenith-shader: Zenith/surface 4
 // The material (group 1) and what its textures say about a point.
 //
 // A material is compiled with the parts it uses, and pays for no other. The
@@ -11,6 +11,7 @@
 // - `triplanar`: the textures are laid on from three sides, by the place in
 //   space, and the uv of the mesh is not used;
 // - `parallax`: the textures are read where the eye meets a map of heights;
+// - `anisotropy`, `cloth`, `coat`: how it gives light back (`brdf.wesl`);
 // - `bumps`: one of these has a normal map;
 // - `tangents`: one of these needs the tangents of the mesh.
 //
@@ -53,6 +54,11 @@ struct Surface {
 	// 1 is open.
 	occlusion: f32,
 	emissive: vec3<f32>,
+	// How much of the material itself is seen: 0 where the layer covers it. The
+	// varnish, the fibers and the long highlight are not those of the layer.
+	own: f32,
+	// The way the highlight is long: a direction in the surface.
+	@if(anisotropy) along: vec3<f32>,
 }
 
 // Where a surface is looked at.
@@ -284,6 +290,24 @@ fn read_slope(map: texture_2d<f32>, map_sampler: sampler, at: Look, scale: vec2<
 	}
 }
 
+// The way the highlight is long, in the world. It turns with the textures.
+@if(anisotropy)
+fn way_along(at: Look, normal: vec3<f32>) -> vec3<f32> {
+	let way = material.stretch.xy;
+	@if(triplanar) {
+		let w = at.weights;
+		let raw = at.axes * vec3<f32>(
+			way.x * (w.y * at.side.y + w.z * at.side.z),
+			-way.y * (w.x + w.z),
+			-way.x * w.x * at.side.x + way.y * w.y,
+		);
+	}
+	@if(!triplanar) {
+		let raw = at.tangent * dot(way, material.uv_turn.xy) - at.bitangent * dot(way, material.uv_turn.zw);
+	}
+	let flat_way = raw - normal * dot(raw, normal);
+	return flat_way / max(length(flat_way), 1e-5);
+}
 
 fn surface_at(place: Place) -> Surface {
 	let at = look_at(place);
@@ -302,6 +326,7 @@ fn surface_at(place: Place) -> Surface {
 		s.roughness *= orm.g;
 		s.metallic *= orm.b;
 	}
+	s.own = 1.0;
 	s.emissive = material.emissive.rgb;
 	@if(emissive_map) {
 		s.emissive *= read_map(emissive_texture, emissive_sampler, at, once).rgb;
@@ -329,6 +354,7 @@ fn surface_at(place: Place) -> Surface {
 			s.metallic = mix(s.metallic, over_orm.b * material.second_surface.y, over);
 			s.occlusion = mix(s.occlusion, over_orm.r, over);
 			s.emissive *= 1.0 - over;
+			s.own = 1.0 - over;
 			slope = mix(slope, bump, over);
 		}
 	}
@@ -336,6 +362,9 @@ fn surface_at(place: Place) -> Surface {
 	@if(bumps) {
 		// What of a slope is not in the surface does not count.
 		s.normal = normalize(place.normal + slope - place.normal * dot(place.normal, slope));
+	}
+	@if(anisotropy) {
+		s.along = way_along(at, s.normal);
 	}
 	s.roughness = clamp(s.roughness, 0.0, 1.0);
 	s.metallic = clamp(s.metallic, 0.0, 1.0);

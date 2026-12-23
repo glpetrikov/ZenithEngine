@@ -236,6 +236,66 @@ impl Default for Layer {
 	}
 }
 
+/// A clear varnish over the surface, smooth whatever is under it: the paint of
+/// a car, varnished wood.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClearCoat {
+	/// 0: there is none, 1: it is everywhere.
+	pub strength: f32,
+	pub roughness: f32,
+}
+
+impl Default for ClearCoat {
+	fn default() -> Self {
+		Self {
+			strength: 1.0,
+			roughness: 0.05,
+		}
+	}
+}
+
+/// The highlight is longer one way than the other: brushed metal, a record,
+/// hair.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Anisotropy {
+	/// 0: it is round, 1: as long as can be.
+	pub strength: f32,
+	/// The way it is long, in degrees counter-clockwise from the right of the
+	/// textures. The scratches of a brushed metal go across it.
+	pub rotation: f32,
+}
+
+impl Default for Anisotropy {
+	fn default() -> Self {
+		Self {
+			strength: 0.7,
+			rotation: 0.0,
+		}
+	}
+}
+
+/// Short fibers that stand on the surface and shine at its edges: velvet, wool,
+/// felt.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Cloth {
+	/// Linear RGB: the color of the shine.
+	pub color: [f32; 3],
+	/// How far from the edges it goes: 0.3 (the least) is velvet, 1 is felt.
+	pub roughness: f32,
+}
+
+impl Default for Cloth {
+	fn default() -> Self {
+		Self {
+			color: [0.5; 3],
+			roughness: 0.5,
+		}
+	}
+}
+
 /// A material: how a surface looks.
 ///
 /// What is an `Option` of a struct is a part of the shader that only the
@@ -274,6 +334,9 @@ pub struct MaterialData {
 	pub ior: f32,
 	/// Multiplied with what the surface mirrors, if it is no metal.
 	pub specular: f32,
+	pub clear_coat: Option<ClearCoat>,
+	pub anisotropy: Option<Anisotropy>,
+	pub cloth: Option<Cloth>,
 	/// How the textures lie on the mesh. Not used with `triplanar`.
 	pub uv: UvTransform,
 	pub triplanar: Option<Triplanar>,
@@ -318,6 +381,9 @@ impl MaterialData {
 			emissive_texture: None,
 			ior: 1.5,
 			specular: 1.0,
+			clear_coat: None,
+			anisotropy: None,
+			cloth: None,
 			uv: UvTransform::default(),
 			triplanar: None,
 			parallax: None,
