@@ -926,12 +926,123 @@ Every stage ends with something that can be checked.
 22. **Scriptable render passes** (section 20), after the scripting, made by Gleb, can call
     into the engine. Check: a fullscreen effect written as a script and a
     WESL file in the project, put into the graph in the graph editor.
-23. **Later.** A sample scene to show the engine: a floor, a wall and a sun, a character that can walk around (like the Hazel one), with shadows and the sky, as the project the editor opens first and the check for the lighting stages.  The asset index in a build, asynchronous loading, the parameters of custom shaders read by reflection
+23. **Later.** (The sample scene is stage 33.) The asset index in a build, the parameters of custom shaders read by reflection
     (section 19), removing the old `zenith_renderer`.
 24. **The big ones, in pieces** (each piece useful alone): virtual geometry
     (Nanite-like), global illumination (Lumen-like), ReSTIR for the path
     tracer, Gaussian splatting. (The bokeh discs of the depth of field and motion blur moved to stage 14.)
     See their sections at the end of section 23.
+
+### What is still missing next to HDRP
+
+With stages 17, 19, 20 and 21 done the list of effects is close to HDRP, and
+the picture still is not: the light does not bounce, metals reflect only the
+sky, and floors blur at a shallow angle. Stages 25 to 33 are for that. They
+have new numbers so that the old ones stay valid; the number is not the
+order.
+
+**The order of what is left [decided: 25.1 and 33 early; the rest proposed]:**
+17, 25.1 (anisotropic filtering), 33 (the sample scene), 19, 20, 26, 27, 28,
+25.2, 29, 30, 31, 32, and only then 21 (it is expensive, and only machines with
+ray tracing show it) and 24. Stage 22 goes with the scripting. The stages of
+the editor, E1 to E4 in [Editor.md](Editor.md), go beside them; E1 (Details)
+and E2 (the material editor) come first: without them what stage 17 made can
+only be turned on by editing JSON.
+
+25. **Sharp and small textures.** Two parts, apart in the order.
+    *25.1, anisotropic filtering*: a setting, up to 16x; the samplers have none
+    today, so a floor seen at a shallow angle is blurred. Check: a checkered
+    floor to the horizon before and after, with the time of both.
+    *25.2, block compression*: BC7 for color and packed data, BC5 for normal
+    maps (the shader rebuilds z), BC6H for HDR; 4 times less memory than
+    `Rgba8` for BC7 and BC5. It needs `TEXTURE_COMPRESSION_BC`; without it the
+    textures stay as they are now. **[verify]** an encoder in Rust with a
+    fitting license, and where the compressed copy is kept (an asset holds the
+    raw source, so it is a cache made at import, not the asset). Check: the
+    memory the cache counts for the textures of the sample, and no blocks to be
+    seen on a smooth wall.
+26. **Reflections.** Two parts, each useful alone. *Reflection probes*: a
+    component with a box, a picture of the surroundings blurred for each
+    roughness as `zenith.environment_light` does it, corrected by the box,
+    blended between neighbors, made again on request. *Screen-space
+    reflections*: a march in the hierarchical depth, blurred by the roughness,
+    with a history. What the screen does not have comes from the probe, and
+    what no probe covers from the sky. **[proposed]** SSR runs before
+    `zenith.opaque` on the color of the last frame, as the ambient occlusion
+    does, so the surface model mixes it in place of the reflection of the sky
+    and does not add it on top. Check: a metal ball and a wet floor in a room
+    reflect the room and not the sky.
+27. **Bounced light without ray tracing.** Steps 1 and 2 of "Lumen-like global
+    illumination" in section 23, taken out of stage 24: first screen-space GI,
+    then a grid of probes with irradiance, baked or updated a few per frame.
+    Baked lightmaps stay out: they need a second set of UVs and a long bake.
+    Check: a red wall colors the white floor beside it, and a room lit only
+    through its window is not black in the corners.
+28. **Skeletal animation in the renderer.** Import of skins, joints and clips
+    from glTF, skinning in a compute pass (so the depth pre-pass, the shadows
+    and the opaque pass read the same vertices), the joints of the last frame
+    for the velocity, and morph targets. Playing and blending clips belongs to
+    `zenith-animation`. Simple levels of detail by the size on the screen come
+    here too. Check: a walking character with a right shadow and no ghosting
+    under TAA.
+29. **Area lights and physical units.** Rectangle, disc and tube lights by
+    linearly transformed cosines. Units: lux for the sun, lumen or candela for
+    lamps, nits for emissive, and the exposure in EV100. The numbers of today
+    (3 for the sun, 10 for a lamp) have no unit, so saved worlds and the
+    defaults have to be converted in the same change. Check: a window-sized
+    panel gives a long soft highlight, and a sun of 100 000 lux with the
+    exposure of a sunny day looks like the picture before.
+30. **Skin, hair and leaves.** Subsurface scattering as a screen-space blur of
+    the diffuse light (section 22), light through thin leaves, a hair model
+    with two highlights, alpha to coverage for masked materials. Paid for only
+    by the materials that use them. Check: an ear and a leaf with a light
+    behind them.
+31. **Upscaler.** TAA at a lower resolution scaled up (FSR 2 or TSR style), a
+    node in place of `zenith.taa`, with the inputs TAA already has. Check: a
+    render scale of 67 percent looks close to the full size, with the time of
+    both written down.
+32. **Volumes and loading.** *Volumes*: a zone in the world (a box or
+    everywhere, a priority, a blend distance) that changes parameters of graph
+    nodes by name, blended by the place of the camera, so a cave has its own
+    fog and exposure without touching the graph. *Loading*: reading and
+    decoding of assets on other threads (moved from stage 23), as the loading
+    in the frame, even within its budget, makes a big scene stutter. Check:
+    walking into a cave changes the fog and the exposure smoothly, and the
+    frame time stays even while a big model loads.
+
+33. **The sample scene** (taken out of stage 23, early in the order). A room
+    and a yard: a floor, walls, a sun, a few lamps, metal, wood, cloth and
+    glass, a character that can walk around (like the Hazel one), as the project
+    the editor opens first. Every later stage is looked at in it, so what is
+    missing is seen at once. The assets are CC0. See "The sample scene" in
+    section 24. Check: a picture of it from the same three places is kept
+    after every stage.
+
+**The limit of 16 textures.** A stage of a shader may read 16 textures, and the
+material (8) and the scene (5, and one more for a glass) take 14 of them. That is
+only what we ask for:
+the device is opened with the limits every WebGPU device has. What the adapters
+of one laptop give (measured, with a pipeline that reads 32 textures made on
+each):
+
+| Adapter | Textures a stage | Samplers a stage |
+| --- | --- | --- |
+| DX12, any | 786424 | 2048 |
+| Vulkan, NVIDIA RTX 3050 Ti | 524288 | 524288 |
+| Vulkan, Intel UHD | 58 | 64 |
+| OpenGL | 16 | 16 |
+
+So there is no need to save textures on DX12 and Vulkan. **[proposed]** With the
+first stage that needs more than 16 (26 or 27): one function in the renderer
+gives the limits for an adapter (up to 48 textures and as many samplers), and
+every host opens its device with it; the workshop, the editor and the tests ask
+for the default by themselves today. Where the adapter has only 16 (OpenGL,
+some browsers) the graph goes without the new inputs, with a line in the log.
+
+**DirectX.** No slowdown of DX12 was measured. What `wgpu` does not give:
+DLSS and XeSS, and fine control of the memory. To do when it matters: the same
+scene on DX12 and Vulkan with `GpuTimings`, and the stutter of the first use
+of a pipeline.
 
 ## 17. Open questions
 
@@ -1162,7 +1273,7 @@ go: the number is the size of the buffer (a setting, 1024 point and spot
 lights to start with). Directional lights are few and affect every pixel, so
 they stay out of the culling and are looped over directly. New light type:
 `SpotLight` (position, direction, range, inner and outer angle). Area lights
-are later.
+are stage 29.
 
 What it needs from the graph:
 
@@ -1184,7 +1295,9 @@ What it needs from the graph:
 
 *Picking (done): `zenith_renderer::pick` has `PickRequest(Option<PickQuery { host, pixel }>)` and `PickResult(Option<Option<Entity>>)`, and the node `zenith.pick` of the editor graph reads `resolved_entity_id`: it copies the one texel under the pixel into a small buffer and maps it without waiting for the GPU (the answer comes a few frames later; `None` until then, `Some(None)` for nothing). With no request it copies nothing. The pixel is in the pixels of the target of the view; a view that is a part of the target, or drawn at another scale, is accounted for.*
 
-*Selection frame (done, stage 14.7): the resource `pick::Outlined(Vec<Entity>)` (the editor writes it every frame) and the node `zenith.outline` of the editor graph, after the tone mapping. It reads `resolved_entity_id` and draws into `color`: a pixel is the frame where it is not a selected entity itself and one is within `width` pixels (outside the object, so it never covers it). Parameters: `color` (default `#ff8a00`, sRGB) and `width` (2 px of the target; the radius follows the `render_scale` of the picture). With nothing selected the node does nothing. The width is not multiplied by the DPI scale of a window: the renderer does not know it, so the host sets `width` in the graph for a HiDPI screen.*
+*Selection frame (done, stage 14.7): the resource `pick::Outlined(Vec<Entity>)` (the editor writes it every frame) and the node `zenith.outline` of the editor graph, after the tone mapping. It draws the selected models once more into a mask with no depth test and reads `resolved_depth`, so the frame goes around all of a thing and is weaker where something stands in front of it. A pixel is the frame where it is not a selected entity itself and one is within `width` pixels (outside the object, so it never covers it). Parameters: `color` (default `#ff8a00`, sRGB), `width` (3 px; the radius follows the `render_scale` of the picture) and `hidden` (how strong the frame is behind other things, 0.35; 0 leaves it out). With nothing selected the node does nothing. The renderer does not know the DPI scale of a window: the host writes it into the resource `targets::DisplayScale`, and the width is multiplied by it.*
+
+*Gizmos: `editor.gizmos` draws its lines over everything (`on_top`, on by default); the grid keeps its depth test.*
 
 Forward+ has no fat G-buffer for lighting. What the effects need (ambient
 occlusion, reflections, decals, motion blur, picking, outlines) comes from a
@@ -1248,9 +1361,9 @@ number of shadowed lights is a budget, not a limit of the shader.
 | --- | --- |
 | Image based lighting from the environment picture | done (diffuse and specular from the same picture) |
 | Prefiltered specular (roughness in the mips), irradiance as spherical harmonics, the split sum with an analytic fit in place of a lookup table | done, stage 18 (`zenith.environment_light`) |
-| Reflection probes (box-projected) | later |
+| Reflection probes (box-projected) | planned, stage 26 |
 | SSAO, as GTAO (depth and normal) | done, stage 14.4 |
-| Screen-space reflections (hierarchical depth march) | later |
+| Screen-space reflections (hierarchical depth march) | planned, stage 26 |
 | Specular occlusion from AO | done, stage 16: `zenith.ao` before `zenith.opaque`, see section 24 |
 
 **Anti-aliasing**
@@ -1288,7 +1401,7 @@ graph):
 | Order independent transparency (weighted blended) | later, if sorting is not enough |
 | Particles (compute, billboards) | later |
 | Path tracing, ray traced shadows, reflections, GI | the Hardware profile and a slow Software path tracer, section 22 | planned, stage 21 |
-| Global illumination | not planned; baked lightmaps or probes are a later question |
+| Global illumination | screen-space GI and irradiance probes planned, stage 27; the rest of it in stage 24; no baked lightmaps |
 
 Every effect is a node with parameters in the graph, so it is off by being
 left out, and the cost is paid only when it is in. Each needs the compute and
@@ -1358,7 +1471,7 @@ clustered (one more dimension) without touching the passes that read it.
 | SMAA (1x, T2x) | finds edge shapes, blends | small | sharper than FXAA |
 | CMAA2 | compute edge pass | small | touches only the steps of slanted lines: text and textures stay sharper than with SMAA |
 | **TAA** | jitter per frame and a history | small, needs velocity | blurs a bit, ghosting; fixed with a sharpen and a clamp |
-| Upscalers (TSR style, FSR 2/3) | TAA at a lower resolution, scaled up | gains time | a later node; DLSS/XeSS are vendor SDKs and not reachable from `wgpu` |
+| Upscalers (TSR style, FSR 2/3) | TAA at a lower resolution, scaled up | gains time | a node, stage 31; DLSS/XeSS are vendor SDKs and not reachable from `wgpu` |
 | Geometric / specular AA | widens roughness by the variance of the normal | free | always on in the shader |
 | Alpha to coverage | soft edges of masked materials (leaves) | free with MSAA | a material flag |
 
@@ -1581,14 +1694,14 @@ What the lists of modern techniques name, with what we do about each.
 | --- | --- | --- |
 | Motion blur | smear along the velocity | done, stage 14.6 (the same velocity as TAA) |
 | Depth of field and bokeh | blur by the distance from the focus plane (in front of it and behind it), with bright discs | done: stage 15, section 25 (both fields); stage 14.6 (`zenith.bokeh`, one layer at full size) |
-| Subsurface scattering | light that enters a material and leaves nearby (skin, wax, leaves) | screen-space blur of the diffuse light for raster, later; true in the path tracer |
+| Subsurface scattering | light that enters a material and leaves nearby (skin, wax, leaves) | screen-space blur of the diffuse light for raster, stage 30; true in the path tracer |
 | Iridescence / thin film | rainbow on soap, oil, beetles, heated metal | a material parameter (thickness and index of the film), the shader computes the interference per color; cheap, planned with the material work |
 | Dispersion | the rainbow in glass | section 22 |
 | Caustics | patterns of light from glass and water | section 22: a fake for water (animated texture projected by the light), the real one later in the Hardware profile |
 | Displacement | the surface really moved by a height map | needs tessellation or a dense mesh; later |
 | Parallax occlusion mapping | the look of relief on a flat surface by a ray in the height map | a material option, later; cheaper than displacement |
 | Decals | section 22 | stage 19 |
-| Global illumination (Lumen-like radiance cache) | many bounces of light with no ray tracing | later; the cheap steps are probes with irradiance (DDGI style) and screen-space GI; a big job, not before the Hardware profile |
+| Global illumination (Lumen-like radiance cache) | many bounces of light with no ray tracing | the cheap steps (screen-space GI, probes with irradiance in the DDGI style) in stage 27; the rest is a big job, stage 24, not before the Hardware profile |
 | ReSTIR | picks the important lights among millions by resampling over space and time | later, only for the Hardware path tracer; the clustered grid covers the raster side |
 | Spectral rendering | light as wavelengths, not as RGB | an option of the path tracer in stage 21 (it is what makes a real prism and the colors of gems right) |
 | Nanite (virtual geometry) | clusters of triangles with their own LOD, drawn by compute | not planned; the first step is meshlets, LODs by hand, then frustum culling (stage 13) |
@@ -1668,7 +1781,7 @@ in steps, each one useful alone and each a node of the graph:
 5. **Reflections** from the same cache, so metals and wet floors are lit by
    the room, not only by the sky.
 It is the biggest piece of the list and sits after the Hardware profile
-(stage 21) and the denoiser; stages 1 and 2 may come earlier.
+(stage 21) and the denoiser; steps 1 and 2 come earlier, as stage 27.
 
 ### Culling (stage 13)
 
@@ -1764,6 +1877,22 @@ virtual geometry.
   textures (a warning says so). Where the `layer` covers the surface it has none
   of them. All of them keep the light: a white thing under a white sky is not to
   be seen, whatever its parts.
+- **`transmission`** (`strength`, `thickness`, `attenuation_color`,
+  `attenuation_distance`): light goes through. Such a material is drawn after the
+  opaque things, from far to near with those that blend, and reads a copy of their
+  picture (`zenith.scene_color`) where the ray bent by the `ior` comes out at the
+  back; a rough one reads a blurry level, and a thick one takes its color over
+  the way (Beer-Lambert). With a `thickness` of 0 it is a thin pane that bends
+  nothing. The base color tints what comes through. The copy is made only while
+  a glass is in sight, and a graph without the node blends it by alpha instead.
+  The glass writes into its own copy of the depth, so of a bottle the near side
+  is seen, and the passes after it see the depth without it. The glTF import reads
+  the numbers of `KHR_materials_transmission` and `KHR_materials_volume`.
+- **What a glass cannot do**: another glass, a blending thing or a sprite is not
+  seen through it; what is out of the picture is not there (the edge of the
+  picture is stretched); a thing just in front of it may be seen in it; it casts
+  no shadow; it is not in the depth, so the depth of field, the fog, the motion
+  blur and the ambient occlusion treat it as what is behind it.
 - The roughness in the G-buffer of the pre-pass is the number of the material,
   not its map: the pre-pass reads no textures but for holes.
 - **The tangents are those of the mesh** (from the glTF, or worked out from the
@@ -1876,22 +2005,6 @@ will have them in this order:
 What it will look like with 1 and 2 only: a convincing lit floor and wall with
 a sky reflecting in the glossy parts and a sun with a hard single-map shadow
 (the one we have now); with 3 it starts to look like the demos of other
-- **`transmission`** (`strength`, `thickness`, `attenuation_color`,
-  `attenuation_distance`): light goes through. Such a material is drawn after the
-  opaque things, from far to near with those that blend, and reads a copy of their
-  picture (`zenith.scene_color`) where the ray bent by the `ior` comes out at the
-  back; a rough one reads a blurry level, and a thick one takes its color over
-  the way (Beer-Lambert). With a `thickness` of 0 it is a thin pane that bends
-  nothing. The base color tints what comes through. The copy is made only while
-  a glass is in sight, and a graph without the node blends it by alpha instead.
-  The glass writes into its own copy of the depth, so of a bottle the near side
-  is seen, and the passes after it see the depth without it. The glTF import reads
-  the numbers of `KHR_materials_transmission` and `KHR_materials_volume`.
-- **What a glass cannot do**: another glass, a blending thing or a sprite is not
-  seen through it; what is out of the picture is not there (the edge of the
-  picture is stretched); a thing just in front of it may be seen in it; it casts
-  no shadow; it is not in the depth, so the depth of field, the fog, the motion
-  blur and the ambient occlusion treat it as what is behind it.
 engines; with 4 it has the glow and the contrast. "Walking in it" is not the
 renderer: it needs a character, input and collision, which belong to the
 game side (scripting and physics) and are not in this plan; a camera that

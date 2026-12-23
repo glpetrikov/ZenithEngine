@@ -165,6 +165,28 @@ once. Rules:
   marked so, or the first by `order`. A world with no camera gives the editor
   the defaults.
 
+### What working with the renderer still needs
+
+The renderer can do more than an editor lets one reach. This holds for the new
+editor, `bins/zenith-workshop`, first of all. In this order **[proposed]**, and
+beside the renderer stages (section 16 of the renderer plan has the common
+order):
+
+- **E1. Details.** The pane of the workshop is empty, so a light, a camera or a
+  model cannot be set up in the editor. The design is in "The panels" above.
+- **E2. A material editor.** The fields of a material (`uv`, `detail`, `layer`,
+  `parallax`, `triplanar`, the texture slots) with a preview on a ball under
+  the sky of the world, so nothing needs editing JSON by hand. A part that is
+  off (`None`) is a switch, and the panel says when two parts exclude each
+  other (a layer and detail, triplanar and parallax), which the renderer only
+  logs today. Check: a brick wall gets its height map and its depth without
+  opening a file.
+- **E3. Live reload in the workshop.** `Project::watch` is there and the old
+  editor uses it; the workshop does not. Check: a saved shader and a replaced
+  texture show in the viewport without a restart.
+- **E4. Volumes in the viewport**, once the renderer has them (stage 32): the box
+  with its handles, and the parameters it changes in the Details.
+
 ## Scope and order
 
 A full editor (picking, a generic Details made from the component registry

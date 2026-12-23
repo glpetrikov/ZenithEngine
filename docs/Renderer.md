@@ -103,8 +103,10 @@ final grade) is part of the plan.
   over the cells that hold any.
 - **Selection frame.** `pick::Outlined` (the entities to frame, written by the
   editor every frame) and the node `zenith.outline` after `tonemap` in the editor
-  graph: an orange frame (`color`, `width` in pixels of the target) outside the
-  selected entities; nothing is drawn without a selection.
+  graph: an orange frame (`color`, `width`) outside the selected entities, seen
+  through what is in front of them, weaker there (`hidden`); nothing is drawn
+  without a selection. The host writes the scale of the screen into
+  `targets::DisplayScale`. `editor.gizmos` draws over everything (`on_top`).
 - **Frame context.** The camera, the lights and the environment are not wired
   between passes. Their input nodes are frame providers: every pass reads them
   by the name of the slot, a graph without them gets them with the default
@@ -132,8 +134,13 @@ effects, 14.3 anti-aliasing, 14.4 SSAO and fog, 14.5 color grading, 14.6 motion
 blur and physical bokeh, 14.7 outline and picking, 15 depth of field, 16 PBR
 model, 17 PBR detail, 18 shadows and ambient light, 19 atmosphere, volumetric
 fog and decals, 20 line rendering and debug views, 21 Software/Hardware graphs,
-22 scriptable passes (after the scripting), 23 later (a sample scene), 24 the big
-ones. The editor stages are in [Editor.md](Editor.md).
+22 scriptable passes (after the scripting), 23 later, 24 the big
+ones. What is missing next to HDRP is in the stages after them: 25 sharp and small
+textures, 26 reflections, 27 bounced light without ray tracing, 28 skeletal
+animation, 29 area lights and physical units, 30 skin, hair and leaves, 31 an
+upscaler, 32 volumes and loading, 33 the sample scene. The number is not the
+order: anisotropic filtering (25.1) and the sample scene come right after 17, and
+21 and 24 last; see section 16 of the plan. The editor stages are in [Editor.md](Editor.md).
 
 ## Rules for the graph
 
