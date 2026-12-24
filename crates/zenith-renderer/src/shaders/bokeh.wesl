@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/bokeh 1
+// zenith-shader: Zenith/bokeh 2
 // Bokeh: the picture is blurred by the size of the circle of confusion of a
 // lens, which comes from the distance of each pixel, the focus and the lens
 // (focal length, f-stop). Each pixel gathers from a disc (or a polygon, for the
@@ -123,19 +123,27 @@ fn sample_level(pixel: vec2<f32>, level: i32) -> vec4<f32> {
 	return vec4<f32>(c.rgb / max(c.a, 1.0e-4), c.a);
 }
 
-// A point of the unit disc (a spiral), reshaped into a polygon of `blades`
-// sides when there are some.
-fn aperture(i: f32, count: f32) -> vec2<f32> {
-	let r = sqrt((i + 0.5) / count);
-	let a = i * GOLDEN_ANGLE;
-	var scale = 1.0;
+// The rim of the aperture in the direction `a`: a circle, or a polygon with a
+// corner for each blade. The directions are spread so that every part of the
+// polygon gets the same share of the samples: spread evenly by their angle, the
+// corners would get a quarter less than the sides, and fade.
+fn rim(a: f32) -> vec2<f32> {
 	let blades = params.p[1].z;
-	if (blades >= 3.0) {
-		let sector = 2.0 * PI / blades;
-		let local = (a + params.p[1].w) - sector * floor((a + params.p[1].w) / sector) - 0.5 * sector;
-		scale = cos(PI / blades) / cos(local);
+	if (blades < 3.0) {
+		return vec2<f32>(cos(a), sin(a));
 	}
-	return vec2<f32>(cos(a), sin(a)) * r * scale;
+	let half_side = PI / blades;
+	let turns = (a + params.p[1].w) / (2.0 * half_side);
+	// The middle of the side, and how far along the side from there.
+	let middle = (floor(turns) + 0.5) * 2.0 * half_side - params.p[1].w;
+	let along = (2.0 * fract(turns) - 1.0) * sin(half_side);
+	let out = vec2<f32>(cos(middle), sin(middle));
+	return out * cos(half_side) + vec2<f32>(-out.y, out.x) * along;
+}
+
+// A point of the aperture (a spiral).
+fn aperture(i: f32, count: f32) -> vec2<f32> {
+	return rim(i * GOLDEN_ANGLE) * sqrt((i + 0.5) / count);
 }
 
 @fragment

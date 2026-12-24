@@ -75,6 +75,41 @@ pub fn write_sheet(name: &str, size: (u32, u32), pictures: &[Vec<[u8; 4]>]) {
 
 /// A world with the sample project, a renderer, a target, and one view that
 /// looks at the origin from 4 units away.
+/// How much farther out the corners of a six-sided disc of light are than its
+/// sides: 1 for a circle, 1.15 for a hexagon with sharp edges. `width` is that
+/// of the picture, `middle` the middle of the disc in it, and a corner of the
+/// disc points to the right.
+#[allow(
+	clippy::cast_possible_truncation,
+	clippy::cast_sign_loss,
+	clippy::cast_precision_loss
+)] // places in a small picture
+pub fn corners_to_sides(image: &[[u8; 4]], width: u32, middle: (f32, f32)) -> f32 {
+	let read = |x: f32, y: f32| {
+		// As light, not as the sRGB steps of the picture.
+		let at = |x: f32, y: f32| (f32::from(image[y as usize * width as usize + x as usize][0]) / 255.0).powf(2.2);
+		let (left, top) = (x.floor(), y.floor());
+		let (right, low) = (x - left, y - top);
+		let above = at(left + 1.0, top).mul_add(right, at(left, top) * (1.0 - right));
+		let below = at(left + 1.0, top + 1.0).mul_add(right, at(left, top + 1.0) * (1.0 - right));
+		below.mul_add(low, above * (1.0 - low))
+	};
+	// Where the light has fallen to half of what it is in the middle.
+	let half = read(middle.0, middle.1) / 2.0;
+	assert!(
+		(0.02..0.49).contains(&half),
+		"no disc at {middle:?}, or one too bright: {half}"
+	);
+	let edge = |degrees: f32| {
+		let (sin, cos) = degrees.to_radians().sin_cos();
+		let steps = (1..).map(|step| step as f32 * 0.1);
+		let mut out = steps.take_while(|r| read(r.mul_add(cos, middle.0), r.mul_add(sin, middle.1)) > half);
+		out.by_ref().last().unwrap_or(0.0)
+	};
+	let around = |first: f32| (0..6_u8).map(|i| edge(f32::from(i).mul_add(60.0, first))).sum::<f32>();
+	around(0.0) / around(30.0)
+}
+
 pub struct Scene {
 	pub world: zenith_world::World,
 	pub render: Schedule,

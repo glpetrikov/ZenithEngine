@@ -12,7 +12,11 @@
 //!
 //! [`DepthOfField`]: crate::components::DepthOfField
 
+use std::f32::consts::PI;
+
+use glam::Vec2;
 use web_time::Instant;
+use wgpu::util::DeviceExt;
 use zenith_error::{ZResult, ZenithError};
 
 use super::{
@@ -36,6 +40,10 @@ const RADIUS: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 /// The side of a square of the widest near blur, in pixels of the half size: as
 /// in the shader.
 const TILE: u32 = 8;
+/// The most points of the aperture a blur reads, and the points that close the
+/// gaps between them: as in the shader.
+const MOST_SAMPLES: usize = 192;
+const FILL: usize = 16;
 
 #[derive(Default)]
 struct DofView {
@@ -50,6 +58,8 @@ struct DofView {
 	near: Scratch,
 	far_filled: Scratch,
 	near_filled: Scratch,
+	/// The points of the aperture, and the samples and blades they are for.
+	aperture: Option<((usize, u32), wgpu::Buffer)>,
 }
 
 pub struct DepthOfFieldPass {
@@ -206,6 +216,19 @@ impl RenderPass for DepthOfFieldPass {
 		let far_filled = view.far_filled.view(device, FORMAT, half);
 		let near_filled = view.near_filled.view(device, FORMAT, half);
 
+		let shape = (samples(&focus), focus.blades.min(12));
+		if view.aperture.as_ref().is_none_or(|(of, _)| *of != shape) {
+			let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+				label: Some("Zenith Aperture"),
+				contents: bytemuck::cast_slice(&aperture(shape.0, shape.1)),
+				usage: wgpu::BufferUsages::UNIFORM,
+			});
+			view.aperture = Some((shape, buffer));
+		}
+		let Some((_, points)) = view.aperture.clone() else {
+			return PassAction::Skip;
+		};
+
 		let numbers = numbers(&focus, share, projection[0][0]);
 		let own = |view: &wgpu::TextureView| Target::View(view.clone(), true);
 		let mut steps = std::mem::take(&mut self.steps);
@@ -245,6 +268,7 @@ impl RenderPass for DepthOfFieldPass {
 						In::Unfiltered(focus),
 						In::Color(a),
 						In::Color(b),
+						In::Uniform(&points),
 					],
 					params: &numbers,
 					additive: false,
@@ -261,14 +285,60 @@ impl RenderPass for DepthOfFieldPass {
 	}
 }
 
+/// How many points of the aperture a blur reads.
+const fn samples(focus: &ExtractedFocus) -> usize {
+	let samples = match focus.quality {
+		BlurQuality::Low => MOST_SAMPLES / 8,
+		BlurQuality::Medium => MOST_SAMPLES / 4,
+		BlurQuality::High => MOST_SAMPLES / 2,
+	};
+	// The corners of a polygon need them closer together than a circle does.
+	if focus.blades >= 3 { 2 * samples } else { samples }
+}
+
+/// The rim of the aperture in the direction `angle`: a circle, or a polygon
+/// with a corner for each blade.
+fn rim(angle: f32, blades: u32) -> Vec2 {
+	if blades < 3 {
+		return Vec2::from_angle(angle);
+	}
+	#[allow(clippy::cast_precision_loss)] // 12 at most
+	let half = PI / blades as f32;
+	let turns = angle / (2.0 * half);
+	// Every part of a side gets the same share of the directions. Spread evenly
+	// by their angle, the corners would get a quarter less, and fade.
+	let along = turns.fract().mul_add(2.0, -1.0) * half.sin();
+	let middle = Vec2::from_angle((turns.floor() + 0.5) * 2.0 * half);
+	middle * half.cos() + middle.perp() * along
+}
+
+/// The points of the aperture for the shader: a spiral of `samples` points, how
+/// far out each one is in z (1 at the rim), and from [`MOST_SAMPLES`] on the
+/// points that close the gaps, for a gap of 1.
+#[allow(clippy::cast_precision_loss)] // small numbers
+fn aperture(samples: usize, blades: u32) -> [[f32; 4]; MOST_SAMPLES + FILL] {
+	let golden = PI * (3.0 - 5.0_f32.sqrt());
+	let point = |i: usize, out: f32| {
+		let at = rim(i as f32 * golden, blades) * out;
+		[at.x, at.y, out, 0.0]
+	};
+	std::array::from_fn(|i| {
+		if i >= MOST_SAMPLES {
+			let i = i - MOST_SAMPLES;
+			// A little wider than the gap, or the pattern of the samples shows
+			// in the disc of a bright point.
+			return point(i, 1.3 * (i as f32 / (FILL - 1) as f32).sqrt());
+		}
+		if i >= samples {
+			return [0.0; 4];
+		}
+		point(i, ((i as f32 + 0.5) / samples as f32).sqrt())
+	})
+}
+
 /// The numbers of the shader. `zoom` is how much the projection stretches x.
 #[allow(clippy::cast_precision_loss)] // small numbers
 fn numbers(focus: &ExtractedFocus, share: f32, zoom: f32) -> [[f32; 4]; 3] {
-	let samples = match focus.quality {
-		BlurQuality::Low => 24.0,
-		BlurQuality::Medium => 48.0,
-		BlurQuality::High => 96.0,
-	};
 	let lens = match focus.lens {
 		Lens::Physical {
 			f_stop,
@@ -294,12 +364,7 @@ fn numbers(focus: &ExtractedFocus, share: f32, zoom: f32) -> [[f32; 4]; 3] {
 			0.0,
 		],
 		lens,
-		[
-			focus.max_radius.clamp(2.0, 64.0),
-			samples,
-			focus.blades.min(12) as f32,
-			0.0,
-		],
+		[focus.max_radius.clamp(2.0, 64.0), samples(focus) as f32, 0.0, 0.0],
 	]
 }
 
@@ -326,5 +391,26 @@ mod tests {
 		assert_eq!(lens, [0.0, 18.0, 2.0, 36.0]);
 		assert_eq!(blur, [64.0, 24.0, 0.0, 0.0], "the radius has a bound");
 		assert_eq!(numbers(&focus(Some(85.0)), 0.5, 1.0)[1][1], 85.0);
+	}
+	#[test]
+	fn the_points_of_the_aperture_fill_it_evenly() {
+		for blades in [0, 3, 6] {
+			let points = aperture(MOST_SAMPLES, blades);
+			let points: Vec<Vec2> = points[..MOST_SAMPLES].iter().map(|p| Vec2::new(p[0], p[1])).collect();
+			assert!(points.iter().all(|p| p.length() <= 1.0), "{blades} blades");
+			let middle = points.iter().sum::<Vec2>() / 192.0;
+			assert!(middle.length() < 0.02, "{blades} blades: {middle}");
+		}
+		// Within 15 degrees of a corner lies 1 - tan(15) / tan(30) of a
+		// hexagon.
+		let hexagon = aperture(MOST_SAMPLES, 6);
+		let near_corners = hexagon[..MOST_SAMPLES]
+			.iter()
+			.filter(|p| {
+				let from_corner = p[1].atan2(p[0]).to_degrees().rem_euclid(60.0);
+				!(15.0..45.0).contains(&from_corner)
+			})
+			.count();
+		assert!((95..=109).contains(&near_corners), "{near_corners} of 192, not 103");
 	}
 }

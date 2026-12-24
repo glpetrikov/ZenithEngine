@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/depth_of_field 1
+// zenith-shader: Zenith/depth_of_field 2
 // The depth of field: what is not at the distance the camera is focused on is
 // blurred by the circle of confusion of its lens, in front of the focus (the
 // near field) and behind it (the far field).
@@ -18,14 +18,19 @@
 //   composite:  the far field, then the near field, over the full picture.
 //
 // Group 0: 0 the numbers, 1 a linear clamping sampler, 2 the picture, 3 the
-// depth, 4 the camera, 5 the distance in focus, 6 to 8 what the step reads.
+// depth, 4 the camera, 5 the distance in focus, 6 and 7 what the step reads, 8
+// the points of the aperture.
 //   p[0]: x the distance in focus in meters (0: the middle of the picture),
 //         y how much of the way to a new distance is gone in this frame.
 //   p[1]: x 0 for a lens, 1 for plain distances. A lens: y the focal length
 //         (mm), z the f-stop, w the width of the sensor (mm). Plain: y how far
 //         from the focus the blur begins, z where it is full (m).
 //   p[2]: x the widest blur (a radius in pixels of the full picture), y the
-//         samples, z the blades of the aperture (0: a circle), w their turn.
+//         samples.
+// The points of the aperture (a circle, or a polygon with a corner for each
+// blade) are the same for every pixel, so they come ready: x and y, and in z how
+// far out the point is, 1 at the rim. After them the points that close the gaps
+// between two samples, for a gap of 1.
 
 import package::Zenith::common::Camera;
 
@@ -41,6 +46,7 @@ struct Params {
 @group(0) @binding(5) var focused: texture_2d<f32>;
 @group(0) @binding(6) var input_a: texture_2d<f32>;
 @group(0) @binding(7) var input_b: texture_2d<f32>;
+@group(0) @binding(8) var<uniform> aperture: array<vec4<f32>, 208>;
 
 struct VertexOutput {
 	@builtin(position) clip: vec4<f32>,
@@ -57,7 +63,9 @@ fn vs_main(@builtin(vertex_index) index: u32) -> VertexOutput {
 }
 
 const PI: f32 = 3.14159265;
-const GOLDEN_ANGLE: f32 = 2.39996323;
+// The points of a blur `aperture` has room for, and those after them.
+const MOST_SAMPLES: i32 = 192;
+const FILL: i32 = 16;
 // The side of a square of `near_tiles`.
 const TILE: i32 = 8;
 
@@ -119,19 +127,30 @@ fn setup(in: VertexOutput) -> @location(0) vec4<f32> {
 		radii[i] = 0.5 * blur_radius(distance_at(first + vec2<i32>(i & 1, i >> 1u)));
 	}
 	// Four pixels of different things: the nearest one wins if it is blurred,
-	// or else the farthest one, and only the pixels like it give their color.
+	// and only the pixels like it give their color.
 	let low = min(min(radii.x, radii.y), min(radii.z, radii.w));
 	let high = max(max(radii.x, radii.y), max(radii.z, radii.w));
-	let radius = select(high, low, low < -0.25);
 	var sum = vec3<f32>(0.0);
 	var weight = 0.0;
+	var reach = 0.0;
+	var light = 0.0;
 	for (var i = 0; i < 4; i++) {
-		let w = clamp(1.0 - abs(radii[i] - radius), 0.0, 1.0);
-		let c = textureLoad(source, min(first + vec2<i32>(i & 1, i >> 1u), last), 0).rgb;
-		sum += min(c, vec3<f32>(65000.0)) * w;
+		let c = min(textureLoad(source, min(first + vec2<i32>(i & 1, i >> 1u), last), 0).rgb, vec3<f32>(65000.0));
+		var w = clamp(1.0 - abs(radii[i] - low), 0.0, 1.0);
+		if (low >= -0.25 && high > 0.25) {
+			// Behind the focus all of them count, but for what is much sharper
+			// than the farthest. A lamp of a pixel in front of the sky would be
+			// gone if only the sky did.
+			w = clamp(2.0 * radii[i] / high, 0.0, 1.0);
+		}
+		sum += c * w;
 		weight += w;
+		// The blur is that of the pixel the light comes from.
+		let l = (dot(c, vec3<f32>(0.2126, 0.7152, 0.0722)) + 1.0e-4) * w;
+		reach += radii[i] * l;
+		light += l;
 	}
-	return vec4<f32>(sum / weight, radius);
+	return vec4<f32>(sum / weight, select(reach / light, low, low < -0.25));
 }
 
 fn load_a(p: vec2<i32>) -> vec4<f32> {
@@ -175,22 +194,6 @@ fn reach_at(p: vec2<f32>) -> f32 {
 	return textureLoad(input_b, min(vec2<i32>(p) / TILE, last), 0).x;
 }
 
-// A point of the aperture (a spiral over the unit disc, or over a polygon with
-// one corner for each blade), and in z how far out it is: 1 at the rim.
-fn aperture(i: i32, count: f32) -> vec3<f32> {
-	let r = sqrt((f32(i) + 0.5) / count);
-	let a = f32(i) * GOLDEN_ANGLE;
-	var scale = 1.0;
-	let blades = params.p[2].z;
-	if (blades >= 3.0) {
-		let sector = 2.0 * PI / blades;
-		let turned = a + params.p[2].w;
-		let local = turned - sector * floor(turned / sector) - 0.5 * sector;
-		scale = cos(PI / blades) / cos(local);
-	}
-	return vec3<f32>(vec2<f32>(cos(a), sin(a)) * r * scale, r);
-}
-
 @fragment
 fn far_field(in: VertexOutput) -> @location(0) vec4<f32> {
 	let p = vec2<i32>(in.clip.xy);
@@ -203,7 +206,7 @@ fn far_field(in: VertexOutput) -> @location(0) vec4<f32> {
 		// be seen around it.
 		let search = -own.a * 1.5 + 2.0;
 		for (var i = 0; i < i32(count); i++) {
-			let at = aperture(i, count);
+			let at = aperture[i];
 			let s = load_a(p + vec2<i32>(round(at.xy * search)));
 			let w = step(-0.25, s.a) / (1.0 + at.z * at.z * 8.0);
 			sum += s.rgb * w;
@@ -219,7 +222,7 @@ fn far_field(in: VertexOutput) -> @location(0) vec4<f32> {
 	}
 	let radius = max(own.a, 1.0);
 	for (var i = 0; i < i32(count); i++) {
-		let at = aperture(i, count);
+		let at = aperture[i];
 		let s = load_a(p + vec2<i32>(round(at.xy * radius)));
 		// A sample comes here if its own disc does. What is sharper or near
 		// does not.
@@ -245,7 +248,7 @@ fn near_field(in: VertexOutput) -> @location(0) vec4<f32> {
 	var sum = vec3<f32>(0.0);
 	var covered = 0.0;
 	for (var i = 0; i < i32(count); i++) {
-		let at = aperture(i, count);
+		let at = aperture[i];
 		let s = load_a(p + vec2<i32>(round(at.xy * radius)));
 		let own = -s.a;
 		// The light of a sample is spread evenly over its disc.
@@ -267,14 +270,11 @@ fn filled(uv: vec2<f32>, radius: f32) -> vec4<f32> {
 	let gap = radius * sqrt(PI / params.p[2].y);
 	let texel = 1.0 / vec2<f32>(textureDimensions(input_a));
 	var sum = textureSampleLevel(input_a, linear_sampler, uv, 0.0);
-	// A little wider than the gap, or the pattern of the samples shows in the
-	// disc of a bright point.
-	for (var i = 1; i < 16; i++) {
-		let a = f32(i) * GOLDEN_ANGLE;
-		let far_out = 1.3 * sqrt(f32(i) / 15.0);
-		sum += textureSampleLevel(input_a, linear_sampler, uv + vec2<f32>(cos(a), sin(a)) * gap * far_out * texel, 0.0);
+	for (var i = 1; i < FILL; i++) {
+		let at = aperture[MOST_SAMPLES + i].xy * gap;
+		sum += textureSampleLevel(input_a, linear_sampler, uv + at * texel, 0.0);
 	}
-	return sum / 16.0;
+	return sum / f32(FILL);
 }
 
 @fragment

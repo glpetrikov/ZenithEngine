@@ -2096,8 +2096,12 @@ and the gizmos would blur too.
 
 What it does not do: a thing without depth (glass, a sprite that blends) is
 blurred like the thing behind it, and what is hidden behind a blurred thing in
-front is guessed from what is around it. The corners of the `blades` are soft
-in a small blur, as it is worked out at half the size. The "focus plane" in the Viewport when
+front is guessed from what is around it. The corners of the `blades` are a
+little soft in a small blur, as it is worked out at half the size; a polygon takes
+twice the samples of a circle to keep them. At 1920 x 1080 the whole blur takes
+0.87 ms (medium) and 1.81 ms (high) with a circle, 1.46 and 3.00 ms with six
+blades on an RTX 3050 Ti Laptop; on the Intel UHD beside it 8.0, 12.1, 12.1 and
+21.0 ms. The "focus plane" in the Viewport when
 the camera is selected is the editor's part and is not there yet. Check: see
 stage 15.
 

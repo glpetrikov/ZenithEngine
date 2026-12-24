@@ -6,20 +6,23 @@
 
 mod common;
 
-use common::{Scene, edit_graph, set_param, write_sheet};
+use common::{Scene, corners_to_sides, edit_graph, set_param, write_sheet};
 use glam::DVec3;
 use zenith_components::{Name, Transform};
+use zenith_filesystem::ZPath;
 use zenith_renderer::{
-	assets::AssetId,
+	assets::{AssetId, json::MaterialData},
 	components::{BlurQuality, Camera, CameraTarget, DepthOfField, Focus, Lens, PointLight},
 	extract::ExtraViews,
 	graph::NodeId,
 	targets::RenderTargets,
+	timing::GpuTimings,
 };
 
 /// The nodes of the built-in graph.
 const TONEMAP: NodeId = NodeId(4);
 const DEPTH_OF_FIELD: NodeId = NodeId(23);
+const SKY: NodeId = NodeId(9);
 
 /// The side of the pictures.
 const SIDE: usize = 256;
@@ -284,6 +287,132 @@ fn a_camera_has_its_own_lens() {
 	}
 }
 
+/// The id of the lamp material number `at`.
+fn lamp(at: usize) -> AssetId {
+	let mut bytes = [0xbb; 16];
+	bytes[0] = u8::try_from(at).expect("a few lamps");
+	AssetId::from_bytes(bytes)
+}
+
+/// A scene at night with materials that give off these colors of light.
+fn night(lamps: &[[f32; 3]], intensity: f32) -> Option<Scene> {
+	let mut scene = Scene::with_own_assets(|project, _, _| {
+		for (at, &emissive) in lamps.iter().enumerate() {
+			let material = MaterialData {
+				uuid: lamp(at),
+				base_color: [0.0, 0.0, 0.0, 1.0],
+				emissive,
+				emissive_intensity: intensity,
+				..MaterialData::default()
+			};
+			let path = ZPath::new(&format!("Assets://Materials/lamp{at}.zenithmaterial")).expect("a path");
+			let text = material.to_text().expect("the text");
+			project.write(&path, text.as_bytes()).expect("write a material");
+		}
+	})?;
+	edit_graph(&mut scene, |desc| set_param(desc, SKY, "intensity", 0.0));
+	Some(scene)
+}
+
+/// A lens that blurs what is far away by `radius` pixels, with an aperture of
+/// `blades`.
+fn open_wide(scene: &mut Scene, radius: f64, blades: i32) {
+	edit_graph(scene, |desc| {
+		set_param(desc, DEPTH_OF_FIELD, "enabled", true);
+		set_param(desc, DEPTH_OF_FIELD, "focus_distance", 1.9);
+		set_param(desc, DEPTH_OF_FIELD, "f_stop", 1.4);
+		set_param(desc, DEPTH_OF_FIELD, "focal_length", 135.0);
+		set_param(desc, DEPTH_OF_FIELD, "max_radius", radius);
+		set_param(desc, DEPTH_OF_FIELD, "quality", "high");
+		set_param(desc, DEPTH_OF_FIELD, "blades", blades);
+	});
+	scene.render_frames(6);
+}
+
+#[test]
+fn a_lamp_as_small_as_a_pixel_stays_in_front_of_the_sky() {
+	let Some(mut scene) = night(&[[1.0; 3]], 60.0) else {
+		return;
+	};
+	#[allow(clippy::cast_possible_truncation)] // 256
+	let side = SIDE as u32;
+	scene.resize((side, side));
+	edit_graph(&mut scene, |desc| set_param(desc, TONEMAP, "operator", "none"));
+	scene.spawn_box_of(lamp(0), DVec3::new(0.0, 0.0, -16.0), DVec3::splat(0.15));
+	// The lens blurs the lamp by 24 pixels and the sky behind it by 26: up to
+	// 24 they are the same.
+	let lit = [24.0, 40.0].map(|radius| {
+		open_wide(&mut scene, radius, 0);
+		scene.image().iter().filter(|p| p[0] > 3).count()
+	});
+	assert!(lit[0] > 1500, "the lamp is a disc: {lit:?}");
+	assert!(lit[1] >= lit[0], "and it is with a wider blur of the sky: {lit:?}");
+}
+
+#[test]
+fn the_blades_of_the_aperture_are_seen_in_a_lamp() {
+	let Some(mut scene) = night(&[[1.0; 3]], 60.0) else {
+		return;
+	};
+	#[allow(clippy::cast_possible_truncation)] // 256
+	let side = SIDE as u32;
+	scene.resize((side, side));
+	edit_graph(&mut scene, |desc| set_param(desc, TONEMAP, "operator", "none"));
+	scene.spawn_box_of(lamp(0), DVec3::new(0.0, 0.0, -16.0), DVec3::splat(0.15));
+	let [circle, hexagon] = [0, 6].map(|blades| {
+		open_wide(&mut scene, 40.0, blades);
+		corners_to_sides(&scene.image(), side, (127.5, 127.5))
+	});
+	println!("circle {circle}, hexagon {hexagon}");
+	assert!((0.97..1.03).contains(&circle), "a circle has no corners: {circle}");
+	assert!(hexagon > 1.07, "six blades have six corners: {hexagon}");
+}
+
+#[test]
+#[ignore = "writes a street at night with a round aperture and one of six blades to target/tmp"]
+fn write_aperture_pictures() {
+	let colors = [
+		[1.0, 0.55, 0.2],
+		[1.0, 0.8, 0.5],
+		[0.3, 0.6, 1.0],
+		[1.0, 0.15, 0.1],
+		[0.3, 1.0, 0.45],
+	];
+	let Some(mut scene) = night(&colors, 60.0) else {
+		return;
+	};
+	let size = (960, 540);
+	scene.resize(size);
+	scene.spawn_box(DVec3::new(0.0, -0.75, -10.0), DVec3::new(30.0, 0.4, 30.0));
+	// What is in focus, with a light of its own.
+	scene.spawn_box(DVec3::new(-0.35, -0.15, 1.8), DVec3::splat(0.4));
+	let light = PointLight {
+		color: [1.0, 0.85, 0.7],
+		intensity: 6.0,
+		range: 6.0,
+		..PointLight::default()
+	};
+	let transform = Transform {
+		position: DVec3::new(0.9, 1.2, 3.4),
+		..Transform::default()
+	};
+	scene.world.world_mut().spawn((light, transform));
+	for i in 0..22_u32 {
+		let along = f64::from(i);
+		let at = DVec3::new(
+			along.mul_add(1.05, -11.0),
+			f64::from(i * 7 % 5).mul_add(0.9, 0.6),
+			f64::from(i * 3 % 4).mul_add(-1.5, -12.0),
+		);
+		scene.spawn_box_of(lamp(i as usize % colors.len()), at, DVec3::splat(0.12));
+	}
+	let pictures = [0, 6].map(|blades| {
+		open_wide(&mut scene, 36.0, blades);
+		scene.image()
+	});
+	write_sheet("aperture", size, &pictures);
+}
+
 #[test]
 #[ignore = "writes pictures of the depth of field to target/tmp"]
 fn write_depth_of_field_pictures() {
@@ -337,4 +466,39 @@ fn write_depth_of_field_pictures() {
 #[allow(clippy::cast_possible_truncation)] // a small number
 const fn f64_to_f32(value: f64) -> f32 {
 	value as f32
+}
+
+#[test]
+#[ignore = "measures the depth of field with a round aperture and one of six blades"]
+fn how_long_the_blades_take() {
+	let Some(mut scene) = night(&[[1.0; 3]], 60.0) else {
+		return;
+	};
+	scene.resize((1920, 1080));
+	scene.spawn_box(DVec3::new(0.0, -0.75, -10.0), DVec3::new(30.0, 0.4, 30.0));
+	let timings = GpuTimings::default();
+	scene.world.world_mut().insert_resource(timings.clone());
+	for quality in ["medium", "high"] {
+		for blades in [0, 6] {
+			open_wide(&mut scene, 24.0, blades);
+			edit_graph(&mut scene, |desc| set_param(desc, DEPTH_OF_FIELD, "quality", quality));
+			scene.render_frames(4);
+			// The best of a few rounds: other programs use the GPU too.
+			let mut best = f64::MAX;
+			for _ in 0..5 {
+				scene.wait_for_gpu();
+				timings.reset();
+				for _ in 0..20 {
+					scene.render_frames(1);
+					scene.wait_for_gpu();
+				}
+				let nodes = timings.averages();
+				let blur = nodes
+					.iter()
+					.filter(|(label, _)| label.to_lowercase().contains("depth of field"));
+				best = best.min(blur.map(|(_, millis)| millis).sum());
+			}
+			println!("{quality}, {blades} blades: {best:.2} ms");
+		}
+	}
 }

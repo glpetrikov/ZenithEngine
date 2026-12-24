@@ -1262,3 +1262,37 @@ fn write_motion_blur_and_bokeh_pictures() {
 		))
 		.expect("write");
 }
+#[test]
+fn the_blades_of_the_bokeh_are_seen_in_a_light() {
+	use zenith_renderer::components::PointLight;
+	let [circle, hexagon] = [0, 6].map(|blades| {
+		let mut scene = far_light_scene()?;
+		scene.resize((256, 256));
+		// Not so bright that the disc is white, edge and all.
+		let world = scene.world.world_mut();
+		for mut light in world.query::<&mut PointLight>().iter_mut(world) {
+			light.intensity = 30.0;
+		}
+		let lens = [
+			("focus_distance", 1.0.into()),
+			("f_stop", 1.4.into()),
+			("focal_length", 135.0.into()),
+			("max_radius", 40.0.into()),
+			("blades", blades.into()),
+		];
+		edit_graph(&mut scene, |desc| {
+			set_param(desc, TONEMAP, "operator", "none");
+			with_bokeh(desc, &lens);
+		});
+		scene.render_frames(4);
+		Some(common::corners_to_sides(&scene.image(), 256, (127.5, 127.5)))
+	});
+	// `None`: there is no adapter.
+	let Some((circle, hexagon)) = circle.zip(hexagon) else {
+		return;
+	};
+	println!("circle {circle}, hexagon {hexagon}");
+	assert!((0.97..1.03).contains(&circle), "a circle has no corners: {circle}");
+	assert!(hexagon > 1.07, "six blades have six corners: {hexagon}");
+}
+
