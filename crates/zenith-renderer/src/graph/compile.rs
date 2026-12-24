@@ -17,7 +17,6 @@
 //!    one physical texture.
 
 use std::{
-	any::Any,
 	borrow::Cow,
 	collections::{BTreeMap, BTreeSet, HashMap},
 	sync::Arc,
@@ -25,7 +24,7 @@ use std::{
 
 use super::{
 	desc::{GraphDesc, NodeDesc, NodeId, SlotRef},
-	exec::{BindGroupCache, ViewKey},
+	exec::{BindGroupCache, ViewStates},
 	pass::{
 		Access, BufferSize, FormatRule, OutputSource, ParamMap, ParamValue, PassCategory, PassDesc, PassRegistry,
 		RenderPass, SizeRule, TextureDesc,
@@ -157,7 +156,7 @@ pub(crate) struct CompiledNode {
 	/// An error of `exec` was logged already.
 	pub reported: bool,
 	pub bind_groups: BindGroupCache,
-	pub view_states: HashMap<ViewKey, Box<dyn Any + Send + Sync>>,
+	pub view_states: ViewStates,
 }
 
 /// A graph ready to run: the passes in their order, the resources, the
@@ -826,7 +825,7 @@ impl<'a> Compiler<'a> {
 				state: NodeState::New,
 				reported: false,
 				bind_groups: BindGroupCache::default(),
-				view_states: HashMap::new(),
+				view_states: ViewStates::default(),
 			});
 		}
 		compiled

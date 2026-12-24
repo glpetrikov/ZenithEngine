@@ -44,6 +44,7 @@ fn open() -> Option<(wgpu::Device, wgpu::Queue)> {
 		// For the measurements of the nodes, where the adapter has it.
 		required_features: adapter.features() & wgpu::Features::TIMESTAMP_QUERY,
 		required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
+		memory_hints: zenith_renderer::RenderSettings::default().memory_hints(),
 		..Default::default()
 	}))
 	.ok()

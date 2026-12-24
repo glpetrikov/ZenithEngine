@@ -12,6 +12,10 @@
 //! Motion blur reads the same ones. Where nothing was drawn (the sky) the
 //! motion is made out of the turn of the camera.
 //!
+//! The history is a texture of the pass, not the `color` it gives out: what
+//! comes after (a bloom, a depth of field) may draw into that one, and would
+//! pile up in the history frame by frame.
+//!
 //! The pass writes the jittered camera into the buffer of the view in
 //! `prepare`; all passes of the frame draw with it.
 
@@ -36,6 +40,36 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 struct TaaState {
 	frame: u32,
 	last_jitter: [f32; 2],
+	history: Option<History>,
+}
+
+/// The picture of the last frame, before anything drew over it.
+struct History {
+	size: (u32, u32),
+	view: wgpu::TextureView,
+}
+
+impl History {
+	fn new(device: &wgpu::Device, size: (u32, u32)) -> Self {
+		let texture = device.create_texture(&wgpu::TextureDescriptor {
+			label: Some("Zenith TAA History"),
+			size: wgpu::Extent3d {
+				width: size.0,
+				height: size.1,
+				depth_or_array_layers: 1,
+			},
+			mip_level_count: 1,
+			sample_count: 1,
+			dimension: wgpu::TextureDimension::D2,
+			format: FORMAT,
+			usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+			view_formats: &[],
+		});
+		Self {
+			size,
+			view: texture.create_view(&wgpu::TextureViewDescriptor::default()),
+		}
+	}
 }
 
 pub struct Taa {
@@ -44,6 +78,8 @@ pub struct Taa {
 	samples: u32,
 	jitter_scale: f32,
 	steps: Steps,
+	/// The history of the view of this frame.
+	history: Option<wgpu::TextureView>,
 }
 
 impl Default for Taa {
@@ -54,6 +90,7 @@ impl Default for Taa {
 			samples: 8,
 			jitter_scale: 1.0,
 			steps: Steps::default(),
+			history: None,
 		}
 	}
 }
@@ -76,11 +113,7 @@ impl RenderPass for Taa {
 			.input(InputDesc::read("hdr", SlotKind::Color))
 			.input(InputDesc::read("velocity", SlotKind::Color))
 			.input(InputDesc::read("depth", SlotKind::Depth))
-			.output(OutputDesc::create(
-				"color",
-				SlotKind::Color,
-				TextureDesc::HDR.with_history(),
-			))
+			.output(OutputDesc::create("color", SlotKind::Color, TextureDesc::HDR))
 			.param(
 				ParamDesc::float("feedback", 0.92)
 					.range(0.0, 0.99)
@@ -132,7 +165,7 @@ impl RenderPass for Taa {
 		) else {
 			return PassAction::Skip;
 		};
-		let history = ctx.history_texture("color").cloned();
+		let device = ctx.device;
 
 		// The jitter of this frame.
 		let state = ctx.view_state::<TaaState>();
@@ -145,6 +178,14 @@ impl RenderPass for Taa {
 		// A pixel is 2 / size in clip space, and y goes up.
 		let jitter = [pixels[0] * 2.0 / width as f32, -pixels[1] * 2.0 / height as f32];
 		let last_jitter = std::mem::replace(&mut state.last_jitter, jitter);
+		let has_history = state
+			.history
+			.as_ref()
+			.is_some_and(|history| history.size == (width, height));
+		if !has_history {
+			state.history = Some(History::new(device, (width, height)));
+		}
+		self.history = state.history.as_ref().map(|history| history.view.clone());
 		if let Some(view) = ctx
 			.world
 			.get_resource::<PreparedViews>()
@@ -154,8 +195,11 @@ impl RenderPass for Taa {
 			ctx.queue.write_buffer(&view.buffer, 0, bytemuck::bytes_of(&uniform));
 		}
 
-		let has_history = history.is_some();
-		let history = history.unwrap_or_else(|| hdr.clone());
+		let history = self
+			.history
+			.clone()
+			.filter(|_| has_history)
+			.unwrap_or_else(|| hdr.clone());
 		let numbers = [[self.feedback, self.sharpness, f32::from(u8::from(has_history)), 0.0]];
 		let mut steps = std::mem::take(&mut self.steps);
 		let ok = steps.add(
@@ -181,6 +225,13 @@ impl RenderPass for Taa {
 	}
 
 	fn exec(&self, ctx: &mut ExecContext<'_>) -> ZResult<()> {
-		self.steps.run(ctx, "taa")
+		self.steps.run(ctx, "taa")?;
+		let (Some(color), Some(history)) = (ctx.texture("color"), &self.history) else {
+			return Err(ZenithError::Other("taa: the color is not bound".into()));
+		};
+		let (color, history) = (color.texture(), history.texture());
+		ctx.encoder
+			.copy_texture_to_texture(color.as_image_copy(), history.as_image_copy(), history.size());
+		Ok(())
 	}
 }

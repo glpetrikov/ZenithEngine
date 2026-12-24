@@ -476,7 +476,9 @@ pub struct PassDesc {
   of input textures by the id of the physical texture and drops them when
   that texture is made again.
 - One pass instance serves several views in a frame. State per view must not
-  sit in the fields of the pass; `ctx.view_state::<T>()` is for that.
+  sit in the fields of the pass; `ctx.view_state::<T>()` is for that. A pass
+  can keep several, one of each type (`Steps` keeps its own beside that of the
+  pass); they go when the view was not drawn for 120 frames.
 
 ## 10. The contract between the core and the passes
 
@@ -525,7 +527,7 @@ together.
 | `zenith.fxaa` | `hdr` (read) | `color` (creates, HDR) | `threshold`, `min_threshold`, `subpixel` |
 | `zenith.smaa` | `hdr` (read) | `color` (creates, HDR) | `threshold`, `max_steps` |
 | `zenith.cmaa2` | `hdr` (read) | `color` (creates, HDR) | `threshold`, `max_length`, `sharp` |
-| `zenith.taa` | `hdr`, `velocity`, `depth` (read) | `color` (creates, HDR, history) | `feedback`, `sharpness`, `samples`, `jitter_scale` |
+| `zenith.taa` | `hdr`, `velocity`, `depth` (read) | `color` (creates, HDR) | `feedback`, `sharpness`, `samples`, `jitter_scale` |
 | `zenith.ao` | `depth`, `normal`, `hdr` (optional: darken this picture) (read) | `color` (HDR), `ao` (`R8Unorm`, for `zenith.opaque`) | `radius`, `falloff`, `intensity`, `power`, `slices`, `steps` |
 | `zenith.fog` | `hdr`, `depth` (read) | `color` (HDR) | `color`, `density`, `height_falloff`, `base_height`, `start_distance`, `max_opacity`, `sky_fog`, `sky_distance`, `sky_color`, `sky_intensity`, `sky_blur` |
 | `zenith.color_grade` | `hdr` (read) | `color` (HDR) | `exposure`, `temperature`, `tint`, `contrast`, `saturation`, `gain`, `lift`, `gamma`, `lut`, `lut_size`, `lut_strength` |
@@ -1337,7 +1339,9 @@ covers what must live longer than one frame:
   each slot, so `depth_prepass` and `opaque` share one set.
 - **History.** A texture can be marked `history`: the pass reads the one of
   the last frame and writes the new one; the two swap each frame, per view.
-  This is what TAA, automatic exposure and temporal AO need.
+  This is what temporal AO needs. What later passes draw over the texture gets
+  into its history: TAA therefore keeps a copy of its own, or the bloom after
+  it would be added again every frame.
 - **Resolution scale.** The scene frame buffers can be a fraction of the
   target (a setting), and the last passes scale up; the UI stays sharp.
 - A camera that draws into a render texture (`CameraTarget::Texture`) is a

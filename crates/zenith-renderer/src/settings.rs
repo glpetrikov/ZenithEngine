@@ -32,7 +32,8 @@ pub struct RenderSettings {
 	/// How the window is blended with what is behind it. At once.
 	pub alpha_mode: AlphaMode,
 	/// How many frames may wait to be shown: more is smoother, fewer answers
-	/// the player sooner. At once.
+	/// the player sooner. A host that draws into textures waits by it too, or
+	/// the frames of a slow GPU would pile up in its memory. At once.
 	pub max_frame_latency: u32,
 	/// Samples per pixel of the scene textures (the color and the depth the
 	/// forward passes draw into): 1 is off, 4 is the one every GPU has. Any
@@ -151,9 +152,20 @@ impl RenderSettings {
 		}
 	}
 
-	pub(crate) const fn memory_hints(&self) -> wgpu::MemoryHints {
+	/// How the GPU hands out its memory. A host that opens the device by itself
+	/// gives this to `wgpu::DeviceDescriptor`.
+	///
+	/// The memory is taken in blocks, and the usual ones (a power of two) are
+	/// the worst for textures: one with its mipmaps is a
+	/// third larger than without, so 3 of 2048 pixels (21.4 MiB each) do not
+	/// quite fit into 64 MiB, nor 12 into 256 MiB, and that place stays empty.
+	/// 88 MiB takes 4 of them, or one of 4096 pixels.
+	pub const fn memory_hints(&self) -> wgpu::MemoryHints {
+		const MIB: u64 = 1 << 20;
 		match self.memory {
-			MemoryHint::Performance => wgpu::MemoryHints::Performance,
+			MemoryHint::Performance => wgpu::MemoryHints::Manual {
+				suballocated_device_memory_block_size: 88 * MIB..176 * MIB,
+			},
 			MemoryHint::MemoryUsage => wgpu::MemoryHints::MemoryUsage,
 		}
 	}

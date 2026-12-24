@@ -1,6 +1,8 @@
 //! `Renderer`: the device, the queue and the surface; the start and the end of
 //! a frame.
 
+use std::collections::VecDeque;
+
 use bevy_ecs::resource::Resource;
 use zenith_error::{ZResult, ZenithError};
 
@@ -25,6 +27,8 @@ pub struct Renderer {
 	settings: RenderSettings,
 	output_format: wgpu::TextureFormat,
 	frame: u64,
+	/// The frames the GPU may not have drawn yet, the oldest first.
+	waiting: VecDeque<wgpu::SubmissionIndex>,
 	/// The graphs and the passes they are made of, and the textures they use.
 	graphs: GraphRegistry,
 	passes: PassRegistry,
@@ -78,6 +82,7 @@ impl Renderer {
 			surface: Some(surface),
 			settings: settings.clone(),
 			frame: 0,
+			waiting: VecDeque::new(),
 			graphs,
 			passes,
 			pool: TexturePool::new(),
@@ -100,6 +105,7 @@ impl Renderer {
 			settings: RenderSettings::default(),
 			output_format,
 			frame: 0,
+			waiting: VecDeque::new(),
 			graphs,
 			passes,
 			pool: TexturePool::new(),
@@ -141,6 +147,25 @@ impl Renderer {
 			output_format: self.output_format,
 			surface_size: self.surface.as_ref().map(SurfaceState::size),
 			frame: self.frame,
+		}
+	}
+
+	/// Ends a frame that was sent as `submission`: while the GPU is more than
+	/// [`RenderSettings::max_frame_latency`] frames behind, waits for it.
+	///
+	/// A window does that by itself, but not a host that draws into textures
+	/// (an editor, a test): on a GPU slower than the host the frames would pile
+	/// up, each with the textures it uses, until there is no memory left.
+	pub(crate) fn wait_for_the_gpu(&mut self, submission: wgpu::SubmissionIndex) {
+		self.waiting.push_back(submission);
+		while self.waiting.len() > self.settings.max_frame_latency.max(1) as usize {
+			let submission_index = self.waiting.pop_front();
+			// In a browser this does nothing: it does not let the frames pile
+			// up.
+			drop(self.device.poll(wgpu::PollType::Wait {
+				submission_index,
+				timeout: None,
+			}));
 		}
 	}
 

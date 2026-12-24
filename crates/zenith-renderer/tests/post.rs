@@ -551,6 +551,109 @@ fn taa_settles_on_a_still_picture() {
 	assert!(difference(&settled, &scene.image()) < 3.0, "the picture is stable");
 }
 
+/// The pixels that are neither the bright box nor the dark sky, but a mix.
+fn mixed(image: &[[u8; 4]]) -> usize {
+	let brightest = image.iter().map(|p| p[1]).max().unwrap_or(0);
+	image
+		.iter()
+		.filter(|p| p[1] > brightest / 4 && p[1] < brightest / 4 * 3)
+		.count()
+}
+
+#[test]
+fn taa_smooths_the_edges() {
+	let Some(mut scene) = Scene::new() else {
+		return;
+	};
+	// A white box on black, turned a little: its edges are stairs.
+	scene.spawn_box_of(
+		zenith_renderer::assets::builtin::MATERIAL,
+		DVec3::ZERO,
+		DVec3::new(2.0, 2.0, 0.1),
+	);
+	scene.look(DVec3::new(0.35, 0.3, 4.0), 0.08, -0.08);
+	edit_graph(&mut scene, |desc| {
+		set_param(desc, TONEMAP, "operator", "none");
+		set_param(desc, SKY, "intensity", 0.0);
+	});
+	scene.render_frames(6);
+	let stairs = mixed(&scene.image());
+	edit_graph(&mut scene, |desc| with_taa(desc, &[("sharpness", 0.0.into())]));
+	scene.render_frames(32);
+	let smooth = mixed(&scene.image());
+	assert!(
+		smooth > stairs + 60,
+		"{smooth} mixed pixels at the edges, {stairs} without"
+	);
+}
+
+/// A host that draws into a texture has no window to hold it back: the renderer
+/// must, or the frames pile up with all their textures.
+#[test]
+fn the_host_does_not_run_away_from_the_gpu() {
+	use std::sync::{
+		Arc,
+		atomic::{AtomicU32, Ordering},
+	};
+
+	use zenith_renderer::{RenderSettings, Renderer};
+
+	let Some(mut scene) = lit_scene() else {
+		return;
+	};
+	scene.resize((1920, 1080));
+	scene.render_frames(4);
+	scene.wait_for_gpu();
+	let done = Arc::new(AtomicU32::new(0));
+	let mut behind = 0;
+	for frame in 1..=20 {
+		scene.render_frames(1);
+		behind = behind.max(frame - 1 - done.load(Ordering::Relaxed));
+		let done = Arc::clone(&done);
+		scene
+			.world
+			.world()
+			.resource::<Renderer>()
+			.queue()
+			.on_submitted_work_done(move || {
+				done.fetch_add(1, Ordering::Relaxed);
+			});
+	}
+	let allowed = RenderSettings::default().max_frame_latency;
+	assert!(behind <= allowed, "{behind} frames wait, {allowed} may");
+}
+
+/// What draws over the picture of the TAA (the bloom does) must not get into
+/// its history: it would be added again every frame.
+#[test]
+fn what_comes_after_the_taa_does_not_pile_up() {
+	let Some(mut scene) = lit_scene() else {
+		return;
+	};
+	edit_graph(&mut scene, |desc| {
+		set_param(desc, TONEMAP, "operator", "none");
+		with_taa(desc, &[]);
+		let taa = desc
+			.nodes
+			.iter()
+			.find(|node| node.pass == "zenith.taa")
+			.map(|node| node.id)
+			.expect("the TAA node");
+		let bloom = desc.add_node("zenith.bloom", [1500.0, 300.0]);
+		set_param(desc, bloom, "threshold", 0.0);
+		set_param(desc, bloom, "intensity", 0.2);
+		desc.connect(SlotRef::new(taa, "color"), SlotRef::new(bloom, "hdr"));
+		desc.connect(SlotRef::new(bloom, "hdr"), SlotRef::new(TONEMAP, "hdr"));
+	});
+	scene.render_frames(6);
+	let early = scene.image();
+	scene.render_frames(40);
+	let late = scene.image();
+	let light = |image: &[[u8; 4]]| image.iter().map(|p| u32::from(p[1])).sum::<u32>() as f32;
+	let grown = light(&late) / light(&early);
+	assert!((grown - 1.0).abs() < 0.02, "the light grew {grown} times");
+}
+
 #[test]
 fn taa_follows_the_motion_without_a_trail() {
 	let Some(mut scene) = lit_scene() else {
@@ -1214,6 +1317,40 @@ fn a_light_out_of_focus_is_a_disc_and_one_in_focus_is_not() {
 }
 
 #[test]
+fn the_blades_of_the_bokeh_are_seen_in_a_light() {
+	use zenith_renderer::components::PointLight;
+	let [circle, hexagon] = [0, 6].map(|blades| {
+		let mut scene = far_light_scene()?;
+		scene.resize((256, 256));
+		// Not so bright that the disc is white, edge and all.
+		let world = scene.world.world_mut();
+		for mut light in world.query::<&mut PointLight>().iter_mut(world) {
+			light.intensity = 30.0;
+		}
+		let lens = [
+			("focus_distance", 1.0.into()),
+			("f_stop", 1.4.into()),
+			("focal_length", 135.0.into()),
+			("max_radius", 40.0.into()),
+			("blades", blades.into()),
+		];
+		edit_graph(&mut scene, |desc| {
+			set_param(desc, TONEMAP, "operator", "none");
+			with_bokeh(desc, &lens);
+		});
+		scene.render_frames(4);
+		Some(common::corners_to_sides(&scene.image(), 256, (127.5, 127.5)))
+	});
+	// `None`: there is no adapter.
+	let Some((circle, hexagon)) = circle.zip(hexagon) else {
+		return;
+	};
+	println!("circle {circle}, hexagon {hexagon}");
+	assert!((0.97..1.03).contains(&circle), "a circle has no corners: {circle}");
+	assert!(hexagon > 1.07, "six blades have six corners: {hexagon}");
+}
+
+#[test]
 #[ignore = "writes the pictures of the motion blur and the bokeh to target/tmp"]
 fn write_motion_blur_and_bokeh_pictures() {
 	let (Some(mut scene), Some(mut light)) = (lit_scene(), far_light_scene()) else {
@@ -1262,37 +1399,3 @@ fn write_motion_blur_and_bokeh_pictures() {
 		))
 		.expect("write");
 }
-#[test]
-fn the_blades_of_the_bokeh_are_seen_in_a_light() {
-	use zenith_renderer::components::PointLight;
-	let [circle, hexagon] = [0, 6].map(|blades| {
-		let mut scene = far_light_scene()?;
-		scene.resize((256, 256));
-		// Not so bright that the disc is white, edge and all.
-		let world = scene.world.world_mut();
-		for mut light in world.query::<&mut PointLight>().iter_mut(world) {
-			light.intensity = 30.0;
-		}
-		let lens = [
-			("focus_distance", 1.0.into()),
-			("f_stop", 1.4.into()),
-			("focal_length", 135.0.into()),
-			("max_radius", 40.0.into()),
-			("blades", blades.into()),
-		];
-		edit_graph(&mut scene, |desc| {
-			set_param(desc, TONEMAP, "operator", "none");
-			with_bokeh(desc, &lens);
-		});
-		scene.render_frames(4);
-		Some(common::corners_to_sides(&scene.image(), 256, (127.5, 127.5)))
-	});
-	// `None`: there is no adapter.
-	let Some((circle, hexagon)) = circle.zip(hexagon) else {
-		return;
-	};
-	println!("circle {circle}, hexagon {hexagon}");
-	assert!((0.97..1.03).contains(&circle), "a circle has no corners: {circle}");
-	assert!(hexagon > 1.07, "six blades have six corners: {hexagon}");
-}
-

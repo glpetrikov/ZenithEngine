@@ -127,7 +127,7 @@ fn draw(world: &World, renderer: &mut Renderer, cache: &mut GpuCache) {
 	if let Some(timer) = &timer {
 		timer.resolve(&mut encoder);
 	}
-	parts.queue.submit([encoder.finish()]);
+	let submission = parts.queue.submit([encoder.finish()]);
 	if let (Some(timings), Some(timer)) = (timings, timer) {
 		timings.read(timer, parts.queue.get_timestamp_period());
 	}
@@ -136,6 +136,7 @@ fn draw(world: &World, renderer: &mut Renderer, cache: &mut GpuCache) {
 	if let Some(frame) = window {
 		renderer.present(frame);
 	}
+	renderer.wait_for_the_gpu(submission);
 }
 
 /// Presents a frame that nothing drew into: it is cleared.

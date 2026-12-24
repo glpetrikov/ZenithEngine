@@ -68,6 +68,33 @@ impl RenderPass for Input {
 	}
 }
 
+#[derive(Default)]
+struct Frames(f32);
+#[derive(Default)]
+struct OwnFrames(f32);
+
+/// Publishes a quarter of the frames it has drawn, as two states count them.
+#[derive(Default)]
+struct Count;
+
+impl RenderPass for Count {
+	fn describe() -> PassDesc {
+		PassDesc::new("test.count", "Count", PassCategory::Input).output(OutputDesc::data("value", NUMBER))
+	}
+
+	fn prepare(&mut self, ctx: &mut PrepareContext<'_>) -> PassAction {
+		ctx.view_state::<Frames>().0 += 0.125;
+		ctx.view_state::<OwnFrames>().0 += 0.125;
+		let value = ctx.view_state::<Frames>().0 + ctx.view_state::<OwnFrames>().0;
+		ctx.set_data("value", value);
+		PassAction::Run
+	}
+
+	fn exec(&self, _: &mut ExecContext<'_>) -> ZResult<()> {
+		Ok(())
+	}
+}
+
 /// Creates a texture and clears it to green times the number it is given;
 /// skips when that is 0.
 #[derive(Default)]
@@ -210,6 +237,7 @@ impl RenderPass for Output {
 fn passes() -> PassRegistry {
 	let mut passes = PassRegistry::new();
 	passes.register::<Input>();
+	passes.register::<Count>();
 	passes.register::<Create>();
 	passes.register::<Draw>();
 	passes.register::<Read>();
@@ -690,6 +718,31 @@ fn data_and_textures_go_from_pass_to_pass() {
 
 	gpu.run(&mut compiled, Some(wgpu::Color::BLACK));
 	assert_eq!(gpu.pool.len(), 1, "taken again from the pool");
+}
+
+/// A pass and what helps it both keep something for the view: one must not
+/// throw out the other, or everything a pass keeps is made again every frame.
+#[test]
+fn a_pass_keeps_states_of_several_types_for_a_view() {
+	let Some(mut gpu) = Gpu::new() else {
+		return;
+	};
+	let desc = graph(
+		&[
+			(1, "test.count"),
+			(2, "test.create"),
+			(3, "test.copy"),
+			(4, "test.output"),
+		],
+		&[
+			((1, "value"), (2, "value")),
+			((2, "color"), (3, "color")),
+			((3, "target"), (4, "color")),
+		],
+	);
+	let mut compiled = compile(&desc, &passes()).expect("it compiles");
+	let greens = [1, 2, 3].map(|_| gpu.run(&mut compiled, Some(wgpu::Color::BLACK))[1]);
+	assert_eq!(greens.map(|green| (f32::from(green) / 64.0).round()), [1.0, 2.0, 3.0]);
 }
 
 #[test]

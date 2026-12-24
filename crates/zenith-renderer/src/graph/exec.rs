@@ -6,7 +6,10 @@
 //! texture is loaded: the pass that creates it clears it, the others load
 //! it; the target of the view is cleared only by the first camera on it.
 
-use std::{any::Any, collections::HashMap};
+use std::{
+	any::{Any, TypeId},
+	collections::HashMap,
+};
 
 use bevy_ecs::world::World;
 
@@ -144,7 +147,7 @@ pub struct PrepareContext<'a> {
 	data: &'a mut Values,
 	notes: &'a mut Values,
 	bind_groups: &'a mut BindGroupCache,
-	view_states: &'a mut HashMap<ViewKey, Box<dyn Any + Send + Sync>>,
+	view_states: &'a mut ViewStates,
 }
 
 impl PrepareContext<'_> {
@@ -225,20 +228,41 @@ impl PrepareContext<'_> {
 	}
 
 	/// The state of this pass for this view, made with `T::default()` the
-	/// first time (and again if it was of another type).
+	/// first time. A pass can have several, one of each type: what helps it
+	/// ([`Steps`](crate::passes::fullscreen::Steps)) keeps its own beside it.
 	///
-	/// # Panics
-	/// Never: the state is made a `T` just before it is taken.
-	#[allow(clippy::expect_used)] // it was just made a `T`
+	/// It is gone when the view was not drawn for a while.
 	pub fn view_state<T: Default + Send + Sync + 'static>(&mut self) -> &mut T {
-		let state = self
-			.view_states
-			.entry(self.view.key)
-			.or_insert_with(|| Box::new(T::default()));
-		if !state.is::<T>() {
-			*state = Box::new(T::default());
-		}
+		self.view_states.get(self.view.key, self.frame)
+	}
+}
+
+/// How many frames the states of a view stay after it was drawn last: a camera
+/// that comes back soon goes on where it was, one that is gone gives back its
+/// textures.
+const KEPT_FRAMES: u64 = 120;
+
+/// The states of the passes of one node, by view and type, with the frame they
+/// were used last.
+#[derive(Default)]
+pub struct ViewStates(HashMap<(ViewKey, TypeId), (Box<dyn Any + Send + Sync>, u64)>);
+
+impl ViewStates {
+	/// # Panics
+	/// Never: the state is found by its type.
+	#[allow(clippy::expect_used)] // the key has the type
+	fn get<T: Default + Send + Sync + 'static>(&mut self, view: ViewKey, frame: u64) -> &mut T {
+		let (state, used) = self
+			.0
+			.entry((view, TypeId::of::<T>()))
+			.or_insert_with(|| (Box::new(T::default()), frame));
+		*used = frame;
 		state.downcast_mut::<T>().expect("the state is a T")
+	}
+
+	/// Forgets the views that are gone.
+	fn prune(&mut self, frame: u64) {
+		self.0.retain(|_, (_, used)| frame.saturating_sub(*used) <= KEPT_FRAMES);
 	}
 }
 
@@ -678,6 +702,9 @@ impl CompiledGraph {
 				timer.end(frame.encoder, &node.label);
 			}
 			node.bind_groups.prune(frame.number);
+		}
+		for node in &mut self.nodes {
+			node.view_states.prune(frame.number);
 		}
 		frame.pool.release_all();
 	}

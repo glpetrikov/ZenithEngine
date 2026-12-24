@@ -190,6 +190,13 @@ fn keep_resources(world: &mut zenith_world::World) {
 	world.keep_resource::<prepare::SpriteLists>();
 	world.keep_resource::<prepare::ReloadShaders>();
 	world.keep_resource::<targets::RenderTargets>();
+	world.keep_resource::<targets::DisplayScale>();
+	world.keep_resource::<pick::PickRequest>();
+	world.keep_resource::<pick::PickResult>();
+	world.keep_resource::<pick::PickInbox>();
+	world.keep_resource::<pick::Outlined>();
+	world.keep_resource::<passes::editor::GizmoLines>();
+	world.keep_resource::<passes::editor::EditorSelection>();
 }
 
 /// A change of [`RenderSettings`] reaches the renderer.
@@ -206,6 +213,11 @@ fn apply_settings(settings: Option<Res<RenderSettings>>, mut renderer: ResMut<Re
 /// assets. They outlive `clear_world` too. Call it again to read the assets
 /// anew.
 ///
+/// The render graphs of the project go to the renderer of the world, if it has
+/// one (so call [`install`] first): a camera finds the one it names. A graph
+/// that cannot be read is told about in the log, and its cameras run the main
+/// one.
+///
 /// # Errors
 /// The project's error if its assets cannot be listed.
 pub fn install_project(
@@ -213,11 +225,32 @@ pub fn install_project(
 	project: std::sync::Arc<zenith_filesystem::Project>,
 ) -> zenith_error::ZResult<()> {
 	let registry = assets::AssetRegistry::scan(&project)?;
+	if let Some(mut renderer) = world.world_mut().get_resource_mut::<Renderer>() {
+		set_graphs(&mut renderer, &project, &registry);
+	}
 	world.keep_resource::<ProjectRes>();
 	world.keep_resource::<assets::AssetRegistry>();
 	world.world_mut().insert_resource(ProjectRes(project));
 	world.world_mut().insert_resource(registry);
 	Ok(())
+}
+
+/// Gives `renderer` the render graphs of `project`.
+fn set_graphs(renderer: &mut Renderer, project: &zenith_filesystem::Project, registry: &assets::AssetRegistry) {
+	for (_, asset) in registry.iter() {
+		if asset.kind != assets::AssetKind::RenderGraph {
+			continue;
+		}
+		match project
+			.read_string(&asset.path)
+			.and_then(|text| graph::desc::GraphDesc::parse(&text))
+		{
+			Ok(desc) => {
+				renderer.set_graph(desc);
+			}
+			Err(error) => zenith_log::warn!("The render graph {} cannot be read: {error}", asset.path),
+		}
+	}
 }
 
 /// The renderer and what it keeps for as long as the host lives.
