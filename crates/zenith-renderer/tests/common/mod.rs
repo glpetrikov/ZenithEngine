@@ -6,12 +6,14 @@
 #![allow(clippy::expect_used, clippy::panic, dead_code)]
 
 mod device;
+mod turn;
 
 use std::{path::Path, sync::Arc};
 
 use bevy_ecs::schedule::Schedule;
 pub use device::device;
 use glam::{DVec3, Quat};
+use turn::Turn;
 use zenith_components::Transform;
 use zenith_filesystem::{Project, ZPath};
 use zenith_renderer::{
@@ -73,8 +75,6 @@ pub fn write_sheet(name: &str, size: (u32, u32), pictures: &[Vec<[u8; 4]>]) {
 	sheet.save(format!("{folder}/{name}.png")).expect("write the picture");
 }
 
-/// A world with the sample project, a renderer, a target, and one view that
-/// looks at the origin from 4 units away.
 /// How much farther out the corners of a six-sided disc of light are than its
 /// sides: 1 for a circle, 1.15 for a hexagon with sharp edges. `width` is that
 /// of the picture, `middle` the middle of the disc in it, and a corner of the
@@ -110,6 +110,8 @@ pub fn corners_to_sides(image: &[[u8; 4]], width: u32, middle: (f32, f32)) -> f3
 	around(0.0) / around(30.0)
 }
 
+/// A world with the sample project, a renderer, a target, and one view that
+/// looks at the origin from 4 units away.
 pub struct Scene {
 	pub world: zenith_world::World,
 	pub render: Schedule,
@@ -120,6 +122,8 @@ pub struct Scene {
 	pub glass: AssetId,
 	/// The project of a scene that has its own, until the test ends.
 	folder: Option<tempfile::TempDir>,
+	/// The last field: it is given back when all the others are gone.
+	turn: Turn,
 }
 
 /// The sample project.
@@ -161,6 +165,7 @@ impl Scene {
 	}
 
 	fn of(device: &wgpu::Device, queue: wgpu::Queue, project: Project, registry: AssetRegistry) -> Self {
+		let turn = Turn::wait();
 		let cube = id_of(&registry, "Assets://Models/Cube/cube.zenithmodel");
 		let material = id_of(&registry, "Assets://Models/Cube/Brick.zenithmaterial");
 		let glass = id_of(&registry, "Assets://Models/Cube/Glass.zenithmaterial");
@@ -197,8 +202,9 @@ impl Scene {
 			material,
 			glass,
 			folder: None,
+			turn,
 		};
-		// The tests run side by side, each with a device of its own: maps of
+		// The tests run side by side, each with maps of its own: ones of
 		// the size of a game would fill the memory of the GPU.
 		edit_graph(&mut scene, |desc| {
 			for node in &mut desc.nodes {
