@@ -1,0 +1,51 @@
+{
+  "uuid": "17b8b842-c852-45ca-a5fe-5b9a9b323e3a",
+  "type": "material",
+  "version": 3,
+  "shader": "standard",
+  "base_color": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "base_color_texture": "9cb7f17b-373c-4611-bd3d-300437ab5ace",
+  "normal_texture": "86cf0d8b-14c1-4a58-8b03-24fdc44245c5",
+  "normal_scale": 1.0,
+  "roughness": 1.0,
+  "metallic": 1.0,
+  "orm_texture": "f36e54b3-eca2-4585-acdc-fc0d3788aac9",
+  "occlusion_strength": 1.0,
+  "emissive": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "emissive_intensity": 1.0,
+  "emissive_texture": null,
+  "ior": 1.5,
+  "specular": 1.0,
+  "clear_coat": null,
+  "anisotropy": null,
+  "cloth": null,
+  "transmission": null,
+  "uv": {
+    "scale": [
+      1.0,
+      1.0
+    ],
+    "offset": [
+      0.0,
+      0.0
+    ],
+    "rotation": 0.0
+  },
+  "triplanar": null,
+  "parallax": null,
+  "detail": null,
+  "layer": null,
+  "vertex_colors": "unused",
+  "blend": "opaque",
+  "alpha_cutoff": 0.5,
+  "double_sided": true
+}

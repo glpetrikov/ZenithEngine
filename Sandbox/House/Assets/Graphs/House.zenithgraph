@@ -1,0 +1,833 @@
+{
+  "uuid": "124989cd-2089-4693-a12d-38a9bfdbd55c",
+  "type": "render_graph",
+  "version": 1,
+  "name": "House",
+  "nodes": [
+    {
+      "id": 2,
+      "pass": "zenith.input_meshes",
+      "params": {
+        "phase": "opaque",
+        "culling": "frustum"
+      },
+      "editor": {
+        "pos": [
+          -480.0,
+          120.0
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "pass": "zenith.opaque",
+      "params": {
+        "clear_color": [
+          0.1,
+          0.2,
+          0.5,
+          1.0
+        ]
+      },
+      "editor": {
+        "pos": [
+          200.0,
+          120.0
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "pass": "zenith.tonemap",
+      "params": {
+        "operator": "aces",
+        "exposure": 1.0,
+        "vignette": 0.15
+      },
+      "editor": {
+        "pos": [
+          1850.0,
+          120.0
+        ]
+      }
+    },
+    {
+      "id": 5,
+      "pass": "zenith.output",
+      "editor": {
+        "pos": [
+          2150.0,
+          120.0
+        ]
+      }
+    },
+    {
+      "id": 14,
+      "pass": "zenith.input_meshes",
+      "params": {
+        "phase": "opaque"
+      },
+      "editor": {
+        "pos": [
+          -480.0,
+          -120.0
+        ]
+      }
+    },
+    {
+      "id": 15,
+      "pass": "zenith.light_cull",
+      "editor": {
+        "pos": [
+          -120.0,
+          300.0
+        ]
+      }
+    },
+    {
+      "id": 16,
+      "pass": "zenith.depth_prepass",
+      "editor": {
+        "pos": [
+          -120.0,
+          120.0
+        ]
+      }
+    },
+    {
+      "id": 18,
+      "pass": "zenith.occlusion_cull",
+      "editor": {
+        "pos": [
+          -300.0,
+          120.0
+        ]
+      }
+    },
+    {
+      "id": 19,
+      "pass": "zenith.occlusion_cull",
+      "params": {
+        "ordered": true
+      },
+      "editor": {
+        "pos": [
+          -300.0,
+          500.0
+        ]
+      }
+    },
+    {
+      "id": 17,
+      "pass": "zenith.resolve",
+      "editor": {
+        "pos": [
+          1250.0,
+          120.0
+        ]
+      }
+    },
+    {
+      "id": 23,
+      "pass": "zenith.depth_of_field",
+      "editor": {
+        "pos": [
+          1550.0,
+          120.0
+        ]
+      }
+    },
+    {
+      "id": 8,
+      "pass": "zenith.shadow",
+      "params": {
+        "size": 4096,
+        "distance": 45.0,
+        "bias": 0.01,
+        "sun_angle": 0.6
+      },
+      "editor": {
+        "pos": [
+          -120.0,
+          -120.0
+        ]
+      }
+    },
+    {
+      "id": 20,
+      "pass": "zenith.light_shadows",
+      "editor": {
+        "pos": [
+          -120.0,
+          -320.0
+        ]
+      }
+    },
+    {
+      "id": 21,
+      "pass": "zenith.environment_light",
+      "editor": {
+        "pos": [
+          -120.0,
+          -500.0
+        ]
+      }
+    },
+    {
+      "id": 22,
+      "pass": "zenith.contact_shadows",
+      "editor": {
+        "pos": [
+          40.0,
+          240.0
+        ]
+      }
+    },
+    {
+      "id": 9,
+      "pass": "zenith.sky",
+      "params": {
+        "intensity": 1.0
+      },
+      "editor": {
+        "pos": [
+          500.0,
+          120.0
+        ]
+      }
+    },
+    {
+      "id": 10,
+      "pass": "zenith.input_meshes",
+      "params": {
+        "phase": "transparent",
+        "culling": "frustum"
+      },
+      "editor": {
+        "pos": [
+          -480.0,
+          500.0
+        ]
+      }
+    },
+    {
+      "id": 24,
+      "pass": "zenith.scene_color",
+      "editor": {
+        "pos": [
+          650.0,
+          420.0
+        ]
+      }
+    },
+    {
+      "id": 11,
+      "pass": "zenith.transparent",
+      "editor": {
+        "pos": [
+          800.0,
+          120.0
+        ]
+      }
+    },
+    {
+      "id": 12,
+      "pass": "zenith.input_sprites",
+      "editor": {
+        "pos": [
+          -480.0,
+          620.0
+        ]
+      }
+    },
+    {
+      "id": 13,
+      "pass": "zenith.sprites",
+      "params": {
+        "depth_test": true
+      },
+      "editor": {
+        "pos": [
+          1100.0,
+          120.0
+        ]
+      }
+    },
+    {
+      "id": 25,
+      "pass": "zenith.ao",
+      "params": {
+        "radius": 0.9,
+        "intensity": 1.0,
+        "power": 1.6
+      },
+      "editor": {
+        "pos": [
+          40.0,
+          420.0
+        ]
+      }
+    },
+    {
+      "id": 26,
+      "pass": "zenith.fog",
+      "params": {
+        "density": 0.004,
+        "height_falloff": 0.15,
+        "sky_fog": 0.0,
+        "sky_color": 1.0
+      },
+      "editor": {
+        "pos": [
+          1400.0,
+          300.0
+        ]
+      }
+    },
+    {
+      "id": 27,
+      "pass": "zenith.taa",
+      "editor": {
+        "pos": [
+          1550.0,
+          300.0
+        ]
+      }
+    },
+    {
+      "id": 28,
+      "pass": "zenith.auto_exposure",
+      "params": {
+        "compensation": -0.35,
+        "min_ev": -1.5,
+        "max_ev": 1.5
+      },
+      "editor": {
+        "pos": [
+          1700.0,
+          420.0
+        ]
+      }
+    },
+    {
+      "id": 29,
+      "pass": "zenith.bloom",
+      "params": {
+        "intensity": 0.05,
+        "threshold": 1.2
+      },
+      "editor": {
+        "pos": [
+          1700.0,
+          300.0
+        ]
+      }
+    },
+    {
+      "id": 30,
+      "pass": "zenith.color_grade",
+      "params": {
+        "contrast": 1.12,
+        "saturation": 1.05
+      },
+      "editor": {
+        "pos": [
+          1850.0,
+          300.0
+        ]
+      }
+    }
+  ],
+  "links": [
+    {
+      "from": [
+        2,
+        "meshes"
+      ],
+      "to": [
+        18,
+        "meshes"
+      ]
+    },
+    {
+      "from": [
+        18,
+        "visible"
+      ],
+      "to": [
+        3,
+        "meshes"
+      ]
+    },
+    {
+      "from": [
+        18,
+        "visible"
+      ],
+      "to": [
+        16,
+        "meshes"
+      ]
+    },
+    {
+      "from": [
+        18,
+        "hiz"
+      ],
+      "to": [
+        17,
+        "hiz"
+      ]
+    },
+    {
+      "from": [
+        16,
+        "depth"
+      ],
+      "to": [
+        3,
+        "depth"
+      ]
+    },
+    {
+      "from": [
+        16,
+        "depth"
+      ],
+      "to": [
+        22,
+        "depth"
+      ]
+    },
+    {
+      "from": [
+        22,
+        "contact_shadows"
+      ],
+      "to": [
+        3,
+        "contact_shadows"
+      ]
+    },
+    {
+      "from": [
+        14,
+        "meshes"
+      ],
+      "to": [
+        8,
+        "meshes"
+      ]
+    },
+    {
+      "from": [
+        8,
+        "shadow_map"
+      ],
+      "to": [
+        3,
+        "shadow_map"
+      ]
+    },
+    {
+      "from": [
+        8,
+        "shadow_map"
+      ],
+      "to": [
+        11,
+        "shadow_map"
+      ]
+    },
+    {
+      "from": [
+        14,
+        "meshes"
+      ],
+      "to": [
+        20,
+        "meshes"
+      ]
+    },
+    {
+      "from": [
+        20,
+        "light_shadows"
+      ],
+      "to": [
+        3,
+        "light_shadows"
+      ]
+    },
+    {
+      "from": [
+        20,
+        "light_shadows"
+      ],
+      "to": [
+        11,
+        "light_shadows"
+      ]
+    },
+    {
+      "from": [
+        21,
+        "environment_light"
+      ],
+      "to": [
+        3,
+        "environment_light"
+      ]
+    },
+    {
+      "from": [
+        21,
+        "environment_light"
+      ],
+      "to": [
+        11,
+        "environment_light"
+      ]
+    },
+    {
+      "from": [
+        15,
+        "light_grid"
+      ],
+      "to": [
+        3,
+        "light_grid"
+      ]
+    },
+    {
+      "from": [
+        15,
+        "light_grid"
+      ],
+      "to": [
+        11,
+        "light_grid"
+      ]
+    },
+    {
+      "from": [
+        3,
+        "color"
+      ],
+      "to": [
+        9,
+        "color"
+      ]
+    },
+    {
+      "from": [
+        3,
+        "depth"
+      ],
+      "to": [
+        9,
+        "depth"
+      ]
+    },
+    {
+      "from": [
+        3,
+        "depth"
+      ],
+      "to": [
+        11,
+        "depth"
+      ]
+    },
+    {
+      "from": [
+        9,
+        "color"
+      ],
+      "to": [
+        11,
+        "color"
+      ]
+    },
+    {
+      "from": [
+        10,
+        "meshes"
+      ],
+      "to": [
+        19,
+        "meshes"
+      ]
+    },
+    {
+      "from": [
+        18,
+        "hiz"
+      ],
+      "to": [
+        19,
+        "pyramid"
+      ]
+    },
+    {
+      "from": [
+        19,
+        "visible"
+      ],
+      "to": [
+        11,
+        "meshes"
+      ]
+    },
+    {
+      "from": [
+        19,
+        "visible"
+      ],
+      "to": [
+        24,
+        "meshes"
+      ]
+    },
+    {
+      "from": [
+        9,
+        "color"
+      ],
+      "to": [
+        24,
+        "color"
+      ]
+    },
+    {
+      "from": [
+        24,
+        "scene_color"
+      ],
+      "to": [
+        11,
+        "scene_color"
+      ]
+    },
+    {
+      "from": [
+        3,
+        "depth"
+      ],
+      "to": [
+        13,
+        "depth"
+      ]
+    },
+    {
+      "from": [
+        12,
+        "sprites"
+      ],
+      "to": [
+        13,
+        "sprites"
+      ]
+    },
+    {
+      "from": [
+        11,
+        "color"
+      ],
+      "to": [
+        13,
+        "color"
+      ]
+    },
+    {
+      "from": [
+        13,
+        "color"
+      ],
+      "to": [
+        17,
+        "color"
+      ]
+    },
+    {
+      "from": [
+        13,
+        "depth"
+      ],
+      "to": [
+        17,
+        "depth"
+      ]
+    },
+    {
+      "from": [
+        17,
+        "resolved_depth"
+      ],
+      "to": [
+        23,
+        "depth"
+      ]
+    },
+    {
+      "from": [
+        4,
+        "color"
+      ],
+      "to": [
+        5,
+        "color"
+      ]
+    },
+    {
+      "from": [
+        16,
+        "depth"
+      ],
+      "to": [
+        25,
+        "depth"
+      ]
+    },
+    {
+      "from": [
+        16,
+        "normal"
+      ],
+      "to": [
+        25,
+        "normal"
+      ]
+    },
+    {
+      "from": [
+        25,
+        "ao"
+      ],
+      "to": [
+        3,
+        "ao"
+      ]
+    },
+    {
+      "from": [
+        16,
+        "velocity"
+      ],
+      "to": [
+        17,
+        "velocity"
+      ]
+    },
+    {
+      "from": [
+        17,
+        "resolved_color"
+      ],
+      "to": [
+        26,
+        "hdr"
+      ]
+    },
+    {
+      "from": [
+        17,
+        "resolved_depth"
+      ],
+      "to": [
+        26,
+        "depth"
+      ]
+    },
+    {
+      "from": [
+        26,
+        "color"
+      ],
+      "to": [
+        27,
+        "hdr"
+      ]
+    },
+    {
+      "from": [
+        17,
+        "resolved_velocity"
+      ],
+      "to": [
+        27,
+        "velocity"
+      ]
+    },
+    {
+      "from": [
+        17,
+        "resolved_depth"
+      ],
+      "to": [
+        27,
+        "depth"
+      ]
+    },
+    {
+      "from": [
+        27,
+        "color"
+      ],
+      "to": [
+        23,
+        "hdr"
+      ]
+    },
+    {
+      "from": [
+        23,
+        "hdr"
+      ],
+      "to": [
+        29,
+        "hdr"
+      ]
+    },
+    {
+      "from": [
+        29,
+        "hdr"
+      ],
+      "to": [
+        30,
+        "hdr"
+      ]
+    },
+    {
+      "from": [
+        30,
+        "color"
+      ],
+      "to": [
+        4,
+        "hdr"
+      ]
+    },
+    {
+      "from": [
+        23,
+        "hdr"
+      ],
+      "to": [
+        28,
+        "hdr"
+      ]
+    },
+    {
+      "from": [
+        28,
+        "exposure"
+      ],
+      "to": [
+        4,
+        "exposure"
+      ]
+    }
+  ]
+}

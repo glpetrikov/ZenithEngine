@@ -1,7 +1,7 @@
 //! The GPU the viewport draws with. It is the engine's own device, apart
 //! from the one GPUI draws the UI with: GPUI 0.3 cannot share its device.
 
-use zenith_renderer::wgpu;
+use zenith_renderer::{RenderSettings, wgpu};
 
 /// The format the viewport draws in. GPUI takes images as BGRA bytes, so
 /// the pixels are handed over without swapping channels.
@@ -22,6 +22,7 @@ pub fn open() -> Option<(wgpu::Device, wgpu::Queue)> {
 		label: Some("Zenith Viewport Device"),
 		required_features: wanted & adapter.features(),
 		required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
+		memory_hints: RenderSettings::default().memory_hints(),
 		..Default::default()
 	}))
 	.ok()

@@ -1,0 +1,219 @@
+//! The sample scene (`Sandbox/House`): a room and a yard. Every stage of the
+//! renderer is looked at in it, from the same three cameras.
+
+#![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)] // tests may panic
+
+mod common;
+
+use std::{collections::HashSet, sync::Arc, time::Instant};
+
+use bevy_ecs::entity::Entity;
+use common::Scene;
+use zenith_components::{IsActive, Name};
+use zenith_filesystem::{Project, ZPath};
+use zenith_renderer::{
+	GpuCache, ProjectRes, Renderer,
+	assets::{AssetId, AssetRegistry, builtin, json::MaterialData},
+	components::{Camera, CameraTarget, Environment, Model},
+	extract::ExtraViews,
+	graph::{GraphDesc, GraphId, Severity},
+	pick::{Outlined, PickRequest, PickResult},
+	targets::{DisplayScale, RenderTargets},
+	timing::GpuTimings,
+};
+use zenith_world::{Time, World};
+
+const HOUSE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../Sandbox/House");
+const WORLD: &str = "Worlds://world.zenith";
+const GRAPH: &str = "Assets://Graphs/House.zenithgraph";
+/// The places the pictures are taken from.
+const CAMERAS: [&str; 3] = ["Camera Room", "Camera Table", "Camera Yard"];
+
+fn house() -> Project {
+	Project::open(HOUSE).expect("open the house")
+}
+
+fn restore(world: &mut World, project: &Project) {
+	let path = ZPath::new(WORLD).expect("a path");
+	world
+		.restore_bytes(&project.read_bytes(&path).expect("read the world"))
+		.expect("restore the world");
+}
+
+/// The house in the world of a scene, as a host puts it there.
+fn scene() -> Option<Scene> {
+	let mut scene = Scene::new()?;
+	scene.world.world_mut().resource_mut::<ExtraViews>().0.clear();
+	zenith_renderer::register_components(scene.world.registry_mut());
+	let project = Arc::new(house());
+	zenith_renderer::install_project(&mut scene.world, Arc::clone(&project)).expect("install the project");
+	restore(&mut scene.world, &project);
+	Some(scene)
+}
+
+fn textures(material: &MaterialData) -> impl Iterator<Item = AssetId> {
+	[
+		material.base_color_texture,
+		material.normal_texture,
+		material.orm_texture,
+		material.emissive_texture,
+		material.parallax.and_then(|parallax| parallax.height_texture),
+	]
+	.into_iter()
+	.flatten()
+}
+
+#[test]
+fn everything_the_house_names_is_there() {
+	let project = house();
+	let registry = AssetRegistry::scan(&project).expect("scan the assets");
+	assert!(registry.problems().is_empty(), "{:?}", registry.problems());
+	let mut world = World::new("house");
+	zenith_renderer::register_components(world.registry_mut());
+	restore(&mut world, &project);
+	let ecs = world.world_mut();
+
+	let mut used = HashSet::new();
+	for (name, model) in ecs.query::<(&Name, &Model)>().iter(ecs) {
+		if builtin::mesh(model.mesh).is_none() {
+			assert!(registry.path(model.mesh).is_some(), "{} has no mesh", name.name);
+			used.insert(model.mesh);
+		}
+		assert!(registry.path(model.material).is_some(), "{} has no material", name.name);
+		used.insert(model.material);
+	}
+	let materials: Vec<AssetId> = used.iter().copied().collect();
+	for path in materials.iter().filter_map(|id| registry.path(*id)) {
+		if !path.to_string().ends_with(".zenithmaterial") {
+			continue;
+		}
+		let material = MaterialData::parse(&project.read_string(path).expect("read it")).expect("a material");
+		for texture in textures(&material) {
+			assert!(registry.path(texture).is_some(), "{path} has no texture {texture}");
+			used.insert(texture);
+		}
+	}
+
+	let mut names = Vec::new();
+	let mut active = 0;
+	for (name, camera, is_active, sky) in ecs.query::<(&Name, &Camera, &IsActive, &Environment)>().iter(ecs) {
+		names.push(name.name.clone());
+		active += u32::from(is_active.active);
+		let graph = camera.graph.expect("a graph").0;
+		assert!(registry.path(graph).is_some(), "{} has no graph", name.name);
+		assert!(registry.path(sky.sky).is_some(), "{} has no sky", name.name);
+		used.extend([graph, sky.sky]);
+	}
+	names.sort();
+	assert_eq!(names, CAMERAS);
+	assert_eq!(active, 1, "one camera draws, the others wait");
+
+	let idle: Vec<String> = registry
+		.iter()
+		.filter(|(id, _)| !used.contains(id))
+		.map(|(_, asset)| asset.path.to_string())
+		.collect();
+	assert!(idle.is_empty(), "nothing uses {idle:?}");
+}
+
+#[test]
+fn a_project_brings_its_graphs_and_a_world_keeps_what_the_host_needs() {
+	let Some(scene) = scene() else {
+		return;
+	};
+	let world = scene.world.world();
+	// `scene` has loaded a world, which clears the one before.
+	assert!(world.contains_resource::<ProjectRes>());
+	assert!(world.contains_resource::<PickRequest>());
+	assert!(world.contains_resource::<PickResult>());
+	assert!(world.contains_resource::<Outlined>());
+	assert!(world.contains_resource::<DisplayScale>());
+
+	let text = house()
+		.read_string(&ZPath::new(GRAPH).expect("a path"))
+		.expect("read the graph");
+	let id = GraphId(GraphDesc::parse(&text).expect("a graph").uuid);
+	let entry = world
+		.resource::<Renderer>()
+		.graphs()
+		.get(id)
+		.expect("the graph of the project");
+	assert!(entry.compiled.is_some());
+	let errors: Vec<_> = entry
+		.diagnostics
+		.iter()
+		.filter(|found| found.severity == Severity::Error)
+		.collect();
+	assert!(errors.is_empty(), "{errors:?}");
+}
+
+/// Writes `target/tmp/house-<camera>.png`:
+///
+/// ```text
+/// cargo test -p zenith-renderer --test house -- --ignored --nocapture write_house_pictures
+/// ```
+///
+/// The pictures of a finished stage are kept in `docs/pictures/house`.
+#[test]
+#[ignore = "writes pictures to look at"]
+fn write_house_pictures() {
+	const SIZE: (u32, u32) = (1280, 720);
+	let Some(mut scene) = scene() else {
+		return;
+	};
+	let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp");
+	std::fs::create_dir_all(folder).expect("the folder");
+	let timings = GpuTimings::default();
+	scene.world.world_mut().insert_resource(timings.clone());
+	for (at, wanted) in (1..).zip(CAMERAS) {
+		let target = AssetId::from_bytes([at; 16]);
+		let ecs = scene.world.world_mut();
+		let mut cameras = ecs.query::<(Entity, &Name, &mut Camera, &mut IsActive)>();
+		for (_, name, mut camera, mut is_active) in cameras.iter_mut(ecs) {
+			is_active.active = name.name == wanted;
+			camera.target = CameraTarget::Texture {
+				id: target,
+				size: SIZE.into(),
+			};
+		}
+		let start = Instant::now();
+		// Everything is loaded first, then the exposure and the TAA settle.
+		scene.render_frames(2);
+		let loading = |scene: &Scene| scene.world.world().resource::<GpuCache>().pending() > 0;
+		while loading(&scene) {
+			scene.render_frames(1);
+		}
+		let loaded = start.elapsed();
+		timings.reset();
+		for _ in 0..240 {
+			scene.world.world_mut().resource_mut::<Time>().advance(1.0 / 60.0);
+			scene.render_frames(1);
+		}
+		scene.wait_for_gpu();
+		scene.target = scene
+			.world
+			.world()
+			.resource::<RenderTargets>()
+			.texture_target(target)
+			.expect("the camera has drawn");
+		let mut picture = image::RgbImage::new(SIZE.0, SIZE.1);
+		for (pixel, color) in picture.pixels_mut().zip(scene.image()) {
+			*pixel = image::Rgb([color[0], color[1], color[2]]);
+		}
+		let name = wanted.replace("Camera ", "").to_lowercase();
+		picture
+			.save(format!("{folder}/house-{name}.png"))
+			.expect("write the picture");
+		let mut nodes = timings.averages();
+		nodes.sort_by(|a, b| b.1.total_cmp(&a.1));
+		eprintln!(
+			"{wanted}: loaded in {:.1} s, the assets take {} MiB, the GPU {:.1} ms a frame",
+			loaded.as_secs_f32(),
+			scene.world.world().resource::<GpuCache>().memory() >> 20,
+			nodes.iter().map(|(_, ms)| ms).sum::<f64>(),
+		);
+		for (node, ms) in nodes.iter().take(8) {
+			eprintln!("  {ms:6.2} ms  {node}");
+		}
+	}
+}

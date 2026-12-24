@@ -56,8 +56,8 @@ impl Viewport {
 	pub fn new(cx: &mut Context<Self>) -> Self {
 		let gpu = gpu::open().map(|(device, queue)| {
 			let (mut world, target) = scene::world(&device, &queue, (1, 1));
-			scene::add_sample(&mut world);
-			world.world_mut().insert_resource(camera::EditorCamera::default());
+			let camera = scene::open_sample(&mut world);
+			world.world_mut().insert_resource(camera);
 			let mut schedule = zenith_renderer::schedule();
 			// The camera moves before the renderer takes the views.
 			schedule.add_systems(camera::editor_camera.before(RenderSet::Extract));

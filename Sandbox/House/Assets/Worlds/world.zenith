@@ -1,0 +1,1454 @@
+Name: world
+WorldType: World
+Version: 1
+Entities:
+- Id: 3
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: c59bb14d-fc73-4ca2-8cee-1fff7f446bb8
+      Material: 3dfb22b0-6107-449d-b86b-32cf31752e9a
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: House Walls
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 0.0
+      - 0.0
+      - 0.0
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 4
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: cb8727eb-9d58-47c7-8391-8c24276f1f3e
+      Material: 094c0f85-c7be-47e9-a145-e31d7307ec56
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: House Floor
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 0.0
+      - 0.0
+      - 0.0
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 5
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: de5cc0c8-6520-4665-80fa-528b23bb3cfb
+      Material: bee92720-6334-4d76-a1e6-0840fbf891ab
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: House Skirting
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 0.0
+      - 0.0
+      - 0.0
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 6
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: 444107e2-6c00-42ea-bf6a-b33751bea6ce
+      Material: 6e908bf8-db66-4694-908c-3993704f1967
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: House Facade
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 0.0
+      - 0.0
+      - 0.0
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 7
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: f7649558-2cf6-4ecb-af24-8a6d793c5bd4
+      Material: 35eb85b8-30c4-44ee-8586-2b6fff028b73
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: House Roof
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 0.0
+      - 0.0
+      - 0.0
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 8
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: ca4ae7e6-143e-42f1-8954-3a7ec8807b6f
+      Material: ef98bf3e-0b87-4246-83cf-cea90b676bf6
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: House Frames
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 0.0
+      - 0.0
+      - 0.0
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 9
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: cf84cbac-9cda-44bc-8e7c-d87d830113ff
+      Material: 3c8a4d7d-58c0-4096-911a-ff5129801d22
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: House Panes
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 0.0
+      - 0.0
+      - 0.0
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 10
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: e63ce4b3-7eb9-4ed1-8f91-8ea39c209285
+      Material: 84e3b4ca-d559-4bfd-85e9-2b8021bcc8f6
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: House Paving
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 0.0
+      - 0.0
+      - 0.0
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 11
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: fdd95965-4a38-4093-bd8f-837f6069658c
+      Material: a2386308-6aaa-4c84-9ddf-401b878383a0
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: House Lawn
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 0.0
+      - 0.0
+      - 0.0
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 12
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: 1e35a59a-b16c-40cf-90c5-43cd83e460f8
+      Material: 6e908bf8-db66-4694-908c-3993704f1967
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: House GardenWall
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 0.0
+      - 0.0
+      - 0.0
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 13
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: 1da1d9c2-393e-4e57-9583-b709a3a6dad3
+      Material: 35eb85b8-30c4-44ee-8586-2b6fff028b73
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: House Coping
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 0.0
+      - 0.0
+      - 0.0
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 14
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: 87dc2730-7a4f-47e3-9190-4215c885e010
+      Material: 2190fdab-5efc-4130-b262-589d9f2cd9b6
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Rug
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - -1.05
+      - 0.0
+      - 1.15
+      Orientation:
+      - 0.0
+      - 0.06975647062063217
+      - 0.0
+      - 0.9975640773773193
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 15
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: e7be4759-36bc-4882-9763-b0aba92d9904
+      Material: d23652ff-1f34-43e8-bd3c-71ac7bb2b124
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Curtain Left
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - -0.72
+      - 0.03
+      - 2.4
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 16
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: e7be4759-36bc-4882-9763-b0aba92d9904
+      Material: d23652ff-1f34-43e8-bd3c-71ac7bb2b124
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Curtain Right
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 2.62
+      - 0.03
+      - 2.4
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 17
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: ab72fd40-64d4-42f3-920f-81e1fcf92a37
+      Material: 620d2459-4623-4b66-b2ff-ba59e721fbde
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Curtain Rod
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 0.95
+      - 2.545
+      - 2.4
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.7071067690849304
+      - 0.7071067690849304
+      Scale:
+      - 0.028
+      - 4.1
+      - 0.028
+- Id: 18
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: 60802c4c-c05f-4d9b-9729-2abff17c1f8e
+      Material: 487f60b0-c8be-453b-a91f-efee55145fad
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Glass Ball
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 0.98
+      - 0.815
+      - -0.52
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 19
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: eb2079e3-e8cc-4077-bd91-191b7d9446b5
+      Material: 79e84ee0-bac1-47be-87ce-f73a9c853e0a
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Table
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 0.7
+      - 0.0
+      - -0.7
+      Orientation:
+      - 0.0
+      - 0.1736481785774231
+      - 0.0
+      - 0.9848077297210693
+      Scale:
+      - 0.75
+      - 0.75
+      - 0.75
+- Id: 20
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: 264f1bc3-48ec-4962-bde3-461471d636ff
+      Material: b8df3c4c-e56c-4489-aea9-9c120b7e834d
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Chair by the Wall
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 0.75
+      - 0.0
+      - -1.72
+      Orientation:
+      - 0.0
+      - -0.0523359589278698
+      - 0.0
+      - 0.9986295104026794
+      Scale:
+      - 0.95
+      - 0.95
+      - 0.95
+- Id: 21
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: 264f1bc3-48ec-4962-bde3-461471d636ff
+      Material: b8df3c4c-e56c-4489-aea9-9c120b7e834d
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Chair by the Shelf
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - -0.42
+      - 0.0
+      - -0.62
+      Orientation:
+      - 0.0
+      - 0.6560590267181396
+      - 0.0
+      - 0.7547096014022827
+      Scale:
+      - 0.95
+      - 0.95
+      - 0.95
+- Id: 22
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: 5d68bce0-e3bb-4fa9-adff-1689a046ef88
+      Material: 1f905b28-3328-4346-aee0-f27a44fc1b45
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Ceiling Lamp
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 0.7
+      - 1.6274
+      - -0.7
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 23
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: ef5c395a-048d-41b7-b228-a079e9cd5c89
+      Material: e9125224-9e48-4973-b274-b2c2d9cc5638
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Ceiling Lamp (Shade)
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 0.7
+      - 1.6274
+      - -0.7
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 24
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: 99a08929-d963-4d3b-8e41-149cbe865f43
+      Material: e1f3b983-47bd-4b5a-8fbc-ea1e8be0eb8b
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Ceiling Lamp (Globe)
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 0.7
+      - 1.6274
+      - -0.7
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 25
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: cdabe332-e05c-44e8-8c41-b8e7f54a49da
+      Material: 17b8b842-c852-45ca-a5fe-5b9a9b323e3a
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Lounge Chair
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - -1.95
+      - 0.0
+      - 0.75
+      Orientation:
+      - 0.0
+      - 0.5150380730628967
+      - 0.0
+      - 0.8571673035621643
+      Scale:
+      - 0.9
+      - 0.9
+      - 0.9
+- Id: 26
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: 75fb1ae2-0ad4-467f-b41a-fe4921222a4d
+      Material: cb7b5a8e-0c22-4596-9c12-acdae3886586
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Shelf
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - -1.75
+      - 0.0
+      - -2.47
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 27
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: cc6ad52e-8510-4ad0-8c75-ce418a2fce40
+      Material: 07708475-2cd6-434b-9a67-4bef273fa634
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Books
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - -2.17
+      - 1.22
+      - -2.36
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 28
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: 673544ab-4601-4f05-97c4-197e048fad35
+      Material: 99ddf70c-e90d-4621-932e-3b4cbc8a0199
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Books (Paper)
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - -2.17
+      - 1.22
+      - -2.36
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 29
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: cc6ad52e-8510-4ad0-8c75-ce418a2fce40
+      Material: 07708475-2cd6-434b-9a67-4bef273fa634
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Books Below
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - -1.95
+      - 0.66
+      - -2.36
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 30
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: 673544ab-4601-4f05-97c4-197e048fad35
+      Material: 99ddf70c-e90d-4621-932e-3b4cbc8a0199
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Books Below (Paper)
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - -1.95
+      - 0.66
+      - -2.36
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 31
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: 944177b2-29d8-45aa-8a9c-5de02a39c115
+      Material: 4a05f68f-2e1c-43e0-9eff-7edbc4d14213
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Brass Vase
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 0.46
+      - 0.75
+      - -0.5
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 32
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: 944177b2-29d8-45aa-8a9c-5de02a39c115
+      Material: 4a05f68f-2e1c-43e0-9eff-7edbc4d14213
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Brass Vase on the Shelf
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - -1.42
+      - 1.22
+      - -2.33
+      Orientation:
+      - 0.0
+      - 0.3420201241970062
+      - 0.0
+      - 0.9396926164627075
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 33
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: 59f7341b-ed8a-4f56-b052-5802aa968c81
+      Material: ac612d3d-ab07-4b95-aa0f-346c3fa3fc76
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Ceramic Vase
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 0.66
+      - 0.75
+      - -0.86
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 0.9
+      - 0.9
+      - 0.9
+- Id: 34
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: 06c5546e-2263-413d-b207-4f7ee37d4886
+      Material: 27ae3de3-aef9-4736-a985-48b5b7d765c9
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Plant in the Corner
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 2.45
+      - 0.1
+      - -1.95
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 35
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: deaafb96-4c46-42b7-9639-384d3c9ee176
+      Material: 640c33d2-7f2a-4900-81e7-6fe60e8d3245
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Plant in the Corner (Leaves)
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 2.45
+      - 0.1
+      - -1.95
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 36
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: 06c5546e-2263-413d-b207-4f7ee37d4886
+      Material: 27ae3de3-aef9-4736-a985-48b5b7d765c9
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Plant by the Door
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - -1.0
+      - 0.0
+      - 3.25
+      Orientation:
+      - 0.0
+      - 0.9063078165054321
+      - 0.0
+      - 0.42261824011802673
+      Scale:
+      - 0.9
+      - 0.9
+      - 0.9
+- Id: 37
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: deaafb96-4c46-42b7-9639-384d3c9ee176
+      Material: 640c33d2-7f2a-4900-81e7-6fe60e8d3245
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Plant by the Door (Leaves)
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - -1.0
+      - 0.0
+      - 3.25
+      Orientation:
+      - 0.0
+      - 0.9063078165054321
+      - 0.0
+      - 0.42261824011802673
+      Scale:
+      - 0.9
+      - 0.9
+      - 0.9
+- Id: 38
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: efaa7888-cf78-415f-8068-9bf296a8e1e9
+      Material: 8e1750ab-6d6c-4d4d-baeb-4d57de38931c
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Bench
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - -2.3
+      - -0.1
+      - 3.2
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 39
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: d02228c9-f9b0-4c25-a2dc-94ccc6c354dc
+      Material: 3ff39437-1194-44c6-85c0-8e8438399e2f
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Barrel
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 3.25
+      - -0.1
+      - 3.25
+      Orientation:
+      - 0.0
+      - 0.2164396196603775
+      - 0.0
+      - 0.9762960076332092
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 40
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: d02228c9-f9b0-4c25-a2dc-94ccc6c354dc
+      Material: 3ff39437-1194-44c6-85c0-8e8438399e2f
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Barrel by the Wall
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 4.05
+      - -0.1
+      - 3.05
+      Orientation:
+      - 0.0
+      - 0.9848077297210693
+      - 0.0
+      - 0.17364822328090668
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 41
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: ca27f7c0-4729-4543-8e29-a6f7090cb939
+      Material: 4995360a-67d8-4037-ad07-8adff52fb5d3
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Lantern
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 3.2
+      - 0.772
+      - 3.28
+      Orientation:
+      - 0.0
+      - 0.258819043636322
+      - 0.0
+      - 0.9659258127212524
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 42
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: 2592ceb5-4231-4d60-99e7-bd64bf8005c8
+      Material: fc1a4220-110d-49c2-afcb-ca1f385a1ebb
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Lantern (Glass)
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 3.2
+      - 0.772
+      - 3.28
+      Orientation:
+      - 0.0
+      - 0.258819043636322
+      - 0.0
+      - 0.9659258127212524
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 43
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: 86b6eeb7-aa7a-454d-876c-bcd34e393d95
+      Material: 267e187d-c356-4535-8ed0-54c61d51a1c2
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Street Lamp
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - -4.3
+      - -0.1
+      - 6.4
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 44
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: bc53c520-2362-44bf-a55f-35fd46250a67
+      Material: 40c63e43-014d-4b79-b8e2-cd3203e85e39
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Street Lamp (Glass)
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - -4.3
+      - -0.1
+      - 6.4
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 45
+  Components:
+  - ComponentType: zenith_engine.model
+    ComponentVersion: "1.0.0"
+    Value:
+      Mesh: eea70969-e32d-45d4-bb2f-d672e98482b6
+      Material: 2f3a0403-1fa1-4f47-aef8-c0af41f1baf9
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Street Lamp (Bulb)
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - -4.3
+      - -0.1
+      - 6.4
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 46
+  Components:
+  - ComponentType: zenith_engine.directional_light
+    ComponentVersion: "1.0.0"
+    Value:
+      Color:
+      - 1.0
+      - 0.949999988079071
+      - 0.8600000143051147
+      Illuminance: 5.0
+      Shadows: true
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Sun
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 6.0
+      - 7.0
+      - 4.0
+      Orientation:
+      - -0.3587552011013031
+      - 0.4276410937309265
+      - 0.189951092004776
+      - 0.8076735138893127
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 47
+  Components:
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Ceiling Lamp Light
+  - ComponentType: zenith_engine.point_light
+    ComponentVersion: "1.0.0"
+    Value:
+      Color:
+      - 1.0
+      - 0.7200000286102295
+      - 0.41999998688697815
+      Intensity: 4.5
+      Range: 6.0
+      Shadows: true
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 0.7
+      - 1.8
+      - -0.7
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 48
+  Components:
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Street Lamp Light
+  - ComponentType: zenith_engine.point_light
+    ComponentVersion: "1.0.0"
+    Value:
+      Color:
+      - 1.0
+      - 0.7200000286102295
+      - 0.41999998688697815
+      Intensity: 2.0
+      Range: 9.0
+      Shadows: true
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - -4.3
+      - 3.05
+      - 6.4
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 49
+  Components:
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Shelf Light
+  - ComponentType: zenith_engine.spot_light
+    ComponentVersion: "1.0.0"
+    Value:
+      Color:
+      - 1.0
+      - 0.800000011920929
+      - 0.5799999833106995
+      Intensity: 7.0
+      Range: 5.0
+      InnerAngle: 0.3499999940395355
+      OuterAngle: 0.699999988079071
+      Shadows: true
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - -1.7
+      - 2.7
+      - -1.3
+      Orientation:
+      - -0.44987359642982483
+      - 0.0
+      - -0.0
+      - 0.8930922746658325
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 50
+  Components:
+  - ComponentType: zenith_engine.camera
+    ComponentVersion: "1.0.0"
+    Value:
+      Projection:
+        Perspective:
+          fov_y: 1.0821040868759155
+          near: 0.05000000074505806
+          far: 500.0
+      Target: Window
+      Viewport: null
+      Order: 0
+      Clear:
+        Color:
+        - 0.10000000149011612
+        - 0.10000000149011612
+        - 0.10000000149011612
+        - 1.0
+      Graph: 124989cd-2089-4693-a12d-38a9bfdbd55c
+  - ComponentType: zenith_engine.environment
+    ComponentVersion: "1.0.0"
+    Value:
+      Sky: 108f9ad5-f6ee-4000-a7dc-b4d97fa33494
+      Intensity: 1.0
+  - ComponentType: zenith_engine.is_active
+    ComponentVersion: "1.0.0"
+    Value:
+      Active: true
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Camera Room
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - -2.55
+      - 1.6
+      - 2.05
+      Orientation:
+      - -0.06993041187524796
+      - -0.39487847685813904
+      - -0.030160414054989815
+      - 0.9155714511871338
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 51
+  Components:
+  - ComponentType: zenith_engine.camera
+    ComponentVersion: "1.0.0"
+    Value:
+      Projection:
+        Perspective:
+          fov_y: 0.9075711965560913
+          near: 0.05000000074505806
+          far: 500.0
+      Target: Window
+      Viewport: null
+      Order: 0
+      Clear:
+        Color:
+        - 0.10000000149011612
+        - 0.10000000149011612
+        - 0.10000000149011612
+        - 1.0
+      Graph: 124989cd-2089-4693-a12d-38a9bfdbd55c
+  - ComponentType: zenith_engine.environment
+    ComponentVersion: "1.0.0"
+    Value:
+      Sky: 108f9ad5-f6ee-4000-a7dc-b4d97fa33494
+      Intensity: 1.0
+  - ComponentType: zenith_engine.is_active
+    ComponentVersion: "1.0.0"
+    Value:
+      Active: false
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Camera Yard
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 5.2
+      - 1.55
+      - 9.3
+      Orientation:
+      - -0.021899770945310593
+      - 0.3326292634010315
+      - 0.007726690266281366
+      - 0.9427716732025146
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0
+- Id: 52
+  Components:
+  - ComponentType: zenith_engine.camera
+    ComponentVersion: "1.0.0"
+    Value:
+      Projection:
+        Perspective:
+          fov_y: 0.6632251143455505
+          near: 0.05000000074505806
+          far: 500.0
+      Target: Window
+      Viewport: null
+      Order: 0
+      Clear:
+        Color:
+        - 0.10000000149011612
+        - 0.10000000149011612
+        - 0.10000000149011612
+        - 1.0
+      Graph: 124989cd-2089-4693-a12d-38a9bfdbd55c
+  - ComponentType: zenith_engine.depth_of_field
+    ComponentVersion: "1.0.0"
+    Value:
+      Focus:
+        Named: Ceramic Vase
+      Lens:
+        Physical:
+          FStop: 2.0
+          FocalLength: null
+          SensorWidth: 36.0
+      MaxRadius: 24.0
+      Quality: Medium
+      Blades: 6
+  - ComponentType: zenith_engine.environment
+    ComponentVersion: "1.0.0"
+    Value:
+      Sky: 108f9ad5-f6ee-4000-a7dc-b4d97fa33494
+      Intensity: 1.0
+  - ComponentType: zenith_engine.is_active
+    ComponentVersion: "1.0.0"
+    Value:
+      Active: false
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Camera Table
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 1.72
+      - 1.2
+      - 0.5
+      Orientation:
+      - -0.09509267657995224
+      - 0.35682013630867004
+      - 0.03653985634446144
+      - 0.9286019802093506
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0

@@ -39,7 +39,7 @@ pub struct Files {
 /// Until "Open Project" exists: a path from the command line or the sandbox.
 pub fn default_root() -> PathBuf {
 	std::env::args_os().nth(1).map_or_else(
-		|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Sandbox/Test/Assets"),
+		|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Sandbox/House/Assets"),
 		PathBuf::from,
 	)
 }

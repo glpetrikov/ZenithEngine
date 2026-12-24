@@ -1,22 +1,23 @@
 //! The world the viewport shows until the editor opens scenes of its own:
-//! the sample project with a cube, seen by the editor camera.
+//! the sample project (`Sandbox/House`), seen by the editor camera.
 
 use std::sync::Arc;
 
+use bevy_ecs::query::With;
 use glam::{DVec3, Quat};
-use zenith_components::Transform;
+use zenith_components::{IsActive, Transform};
+use zenith_error::ZResult;
 use zenith_filesystem::{Project, ZPath};
 use zenith_renderer::{
 	RenderSettings, Renderer,
-	assets::AssetRegistry,
-	components::{ClearMode, Model, Projection},
+	components::{Camera, ClearMode, Environment, Projection},
 	extract::{ExtraViews, ExtractedView, ViewSource, ViewTarget},
 	graph::GraphId,
 	targets::{RenderTargetId, RenderTargets},
 	wgpu,
 };
 
-use super::gpu::FORMAT;
+use super::{camera::EditorCamera, gpu::FORMAT};
 
 /// The number of the editor camera among the views of the host.
 pub const CAMERA: u32 = 1;
@@ -43,33 +44,35 @@ pub fn world(device: &wgpu::Device, queue: &wgpu::Queue, size: (u32, u32)) -> (z
 	});
 	(world, target)
 }
-/// Opens the sample project and puts a cube at the origin. If the project
-/// cannot be read, the viewport still shows the grid.
-pub fn add_sample(world: &mut zenith_world::World) {
-	let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../Sandbox/Test");
-	let project = match Project::open(path) {
-		Ok(project) => Arc::new(project),
-		Err(error) => {
-			eprintln!("the sample project cannot be opened: {error}");
-			return;
-		}
-	};
-	if let Err(error) = zenith_renderer::install_project(world, project) {
-		eprintln!("the assets of the sample cannot be listed: {error}");
-		return;
+
+/// Opens the sample project and its world. The view starts where the active
+/// camera of the world stands and shows its sky. If something cannot be read,
+/// the viewport still shows the grid.
+pub fn open_sample(world: &mut zenith_world::World) -> EditorCamera {
+	if let Err(error) = load_sample(world) {
+		eprintln!("the sample cannot be opened: {error}");
 	}
-	let registry = world.world().resource::<AssetRegistry>();
-	let id = |path: &str| ZPath::new(path).ok().and_then(|path| registry.id_of(&path));
-	let (Some(mesh), Some(material)) = (
-		id("Assets://Models/Cube/cube.zenithmodel"),
-		id("Assets://Models/Cube/Brick.zenithmaterial"),
-	) else {
-		eprintln!("the sample has no cube");
-		return;
+	let ecs = world.world_mut();
+	let mut cameras = ecs.query_filtered::<(&Transform, Option<&IsActive>, Option<&Environment>), With<Camera>>();
+	let Some((place, sky)) = cameras
+		.iter(ecs)
+		.find(|(_, is_active, _)| is_active.is_none_or(IsActive::is_active))
+		.map(|(place, _, sky)| (place.clone(), sky.map(|sky| (sky.sky, sky.intensity))))
+	else {
+		return EditorCamera::default();
 	};
-	let transform = Transform {
-		position: DVec3::new(0.0, 0.5, 0.0),
-		..Transform::default()
-	};
-	world.world_mut().spawn((Model { mesh, material }, transform));
+	for view in &mut ecs.resource_mut::<ExtraViews>().0 {
+		view.environment = sky;
+	}
+	EditorCamera::at(place.position, place.orientation)
+}
+
+fn load_sample(world: &mut zenith_world::World) -> ZResult<()> {
+	let project = Arc::new(Project::open(concat!(
+		env!("CARGO_MANIFEST_DIR"),
+		"/../../Sandbox/House"
+	))?);
+	zenith_renderer::register_components(world.registry_mut());
+	zenith_renderer::install_project(world, Arc::clone(&project))?;
+	world.restore_bytes(&project.read_bytes(&ZPath::new("Worlds://world.zenith")?)?)
 }

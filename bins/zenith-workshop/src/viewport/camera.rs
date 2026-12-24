@@ -1,7 +1,7 @@
 //! The editor camera: orbits a pivot, flies while the right button is held.
 
 use bevy_ecs::prelude::*;
-use glam::{DVec3, Quat, Vec2, Vec3};
+use glam::{DVec3, EulerRot, Quat, Vec2, Vec3};
 use zenith_input::{Input, ZKeyCode, ZMouseButton};
 use zenith_renderer::extract::{ExtraViews, ViewSource};
 use zenith_world::Time;
@@ -38,6 +38,19 @@ impl Default for EditorCamera {
 }
 
 impl EditorCamera {
+	/// A camera that stands at `position` and looks along the -Z of `rotation`.
+	/// It has no roll.
+	pub fn at(position: DVec3, rotation: Quat) -> Self {
+		let (yaw, pitch, _) = rotation.to_euler(EulerRot::YXZ);
+		let mut camera = Self {
+			yaw,
+			pitch,
+			..Self::default()
+		};
+		camera.pivot = position - (camera.rotation() * Vec3::Z).as_dvec3() * camera.distance;
+		camera
+	}
+
 	/// The camera looks along its -Z.
 	pub fn rotation(&self) -> Quat {
 		Quat::from_rotation_y(self.yaw) * Quat::from_rotation_x(self.pitch)

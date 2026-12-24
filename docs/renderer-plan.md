@@ -944,7 +944,7 @@ that. They have new numbers so that the old ones stay valid; the number is not
 the order.
 
 **The order of what is left [decided: 25.1 and 33 early; the rest proposed]:**
-17 (done), 25.1 (anisotropic filtering, done), 33 (the sample scene), 19, 20,
+17 (done), 25.1 (anisotropic filtering, done), 33 (the sample scene, done), 19, 20,
 26, 27, 28, 25.2, 29, 30, 31, 32, and only then 21 (it is expensive, and only machines with
 ray tracing show it) and 24. Stage 22 goes with the scripting. The stages of
 the editor, E1 to E4 in [Editor.md](Editor.md), go beside them; E1 (Details)
@@ -1021,7 +1021,8 @@ only be turned on by editing JSON.
     walking into a cave changes the fog and the exposure smoothly, and the
     frame time stays even while a big model loads.
 
-33. **The sample scene** (taken out of stage 23, early in the order). A room
+33. **The sample scene** (taken out of stage 23, early in the order). *Done,
+    but for the character, which comes with stage 28.* A room
     and a yard: a floor, walls, a sun, a few lamps, metal, wood, cloth and
     glass, a character that can walk around (like the Hazel one), as the project
     the editor opens first. Every later stage is looked at in it, so what is
@@ -2025,9 +2026,34 @@ renderer: it needs a character, input and collision, which belong to the
 game side (scripting and physics) and are not in this plan; a camera that
 walks (no collision) is enough for the demo.
 
-The textures for it (a brick wall, a floor, a sky) are free CC0 ones; they
-have to be put into the sample project by hand or with permission to
-download them.
+It is the project `Sandbox/House` (stage 33): a room with a wooden floor,
+plastered walls, furniture, metal, cloth and glass, and a yard with bricks,
+cobblestones and a street lamp, under an HDR sky. The assets are CC0, from Poly
+Haven, with 2K textures; the authors are in `CREDITS.md` of the project. The
+Workshop opens it first. There is no character yet (stage 28).
+
+`tests/house.rs` checks that nothing it names is missing, and takes the pictures
+from its three cameras (`Camera Room`, `Camera Table`, `Camera Yard`). They are
+kept in [pictures/house](pictures/house), with the number of the stage in the
+name: `33-room.png` is how it looked when it was made.
+
+What the scene showed at once:
+
+- *Repaired with it.* The state of a pass was thrown out every frame by the
+  state of its own `Steps`, so the textures of the post-processing were made
+  anew each frame, and a smooth refocusing never went on. A host without a
+  window let the frames pile up in the memory of the GPU. The history of TAA
+  took in the bloom after it, and its jitter began anew every frame, so it did
+  not smooth the edges at all. Loading a world took away what the editor needs
+  (picking, the outline, the gizmos).
+- *The light of the room is wrong.* The whole sky lights it, through the
+  ceiling, as nothing covers the light of the environment: stages 26 and 27.
+- *Textures take 1.4 GiB* of the memory of the GPU: 2K without compression is
+  21 MiB each. Stage 25.2 makes that about a quarter, and is worth doing
+  earlier than its place in the order.
+- *A model has one material*, so the furniture is split into a model for each.
+- *The Viewport of the editor* draws with the graph of the editor, without the
+  AO, the bloom and the TAA of the scene's own graph.
 
 ## 25. The camera: the sky, the color and the depth of field
 
