@@ -15,7 +15,7 @@
   "roughness": 1.0,
   "metallic": 1.0,
   "orm_texture": "78c923ae-b543-4257-92ec-e12abb0e8982",
-  "occlusion_strength": 1.0,
+  "occlusion_strength": 0.0,
   "emissive": [
     1.0,
     0.72,

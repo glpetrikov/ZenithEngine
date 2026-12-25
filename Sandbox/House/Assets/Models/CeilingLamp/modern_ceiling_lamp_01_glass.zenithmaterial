@@ -15,13 +15,13 @@
   "roughness": 1.0,
   "metallic": 1.0,
   "orm_texture": "78c923ae-b543-4257-92ec-e12abb0e8982",
-  "occlusion_strength": 1.0,
+  "occlusion_strength": 0.0,
   "emissive": [
-    0.0,
-    0.0,
-    0.0
+    1.0,
+    0.76,
+    0.48
   ],
-  "emissive_intensity": 1.0,
+  "emissive_intensity": 0.9,
   "emissive_texture": null,
   "ior": 1.5,
   "specular": 1.0,
@@ -45,7 +45,7 @@
   "detail": null,
   "layer": null,
   "vertex_colors": "unused",
-  "blend": "opaque",
+  "blend": "blend",
   "alpha_cutoff": 0.5,
   "double_sided": true
 }
