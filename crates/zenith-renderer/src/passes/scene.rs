@@ -13,6 +13,7 @@ use zenith_error::{ZResult, ZenithError};
 
 use super::{
 	ao::AoInfo,
+	bounced_light::BOUNCED_FORMAT,
 	contact_shadows::ContactShadowInfo,
 	environment_light::EnvironmentLightData,
 	inputs::{CameraData, EnvironmentData, IndirectDraws, LightsData, MeshesData},
@@ -32,7 +33,7 @@ use crate::{
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 /// The layout of group 0 of the passes that draw meshes.
-pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 15] {
+pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 16] {
 	let uniform = |binding, size: usize| wgpu::BindGroupLayoutEntry {
 		binding,
 		visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -107,6 +108,16 @@ pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 15] {
 		color(12),
 		color(13),
 		color(14),
+		wgpu::BindGroupLayoutEntry {
+			binding: 15,
+			visibility: wgpu::ShaderStages::FRAGMENT,
+			ty: wgpu::BindingType::Texture {
+				sample_type: wgpu::TextureSampleType::Uint,
+				view_dimension: wgpu::TextureViewDimension::D2,
+				multisampled: false,
+			},
+			count: None,
+		},
 	]
 }
 
@@ -129,7 +140,8 @@ pub struct SceneUniform {
 	/// The near plane, the slices per unit of ln(distance), 1 if there is a
 	/// grid of lights.
 	pub cluster: [f32; 4],
-	/// The size of the texture drawn into, 1 if there are contact shadows.
+	/// The size of the texture drawn into, 1 if there are contact shadows, 1 if
+	/// there is bounced light.
 	pub render: [f32; 4],
 	/// The shadows of the point and spot lights: how many lights the squares
 	/// are for (0: none), the filter, the samples, the bias in texels.
@@ -143,6 +155,8 @@ pub struct SceneUniform {
 /// The stand-ins for what a graph does not give.
 struct Defaults {
 	environment: wgpu::TextureView,
+	/// No bounced light.
+	bounced: wgpu::TextureView,
 	shadow: wgpu::TextureView,
 	lights: wgpu::Buffer,
 	/// A storage buffer with no light, and a grid with no list.
@@ -193,6 +207,9 @@ impl SceneBindings {
 			wgpu::TextureFormat::Rgba16Float,
 			wgpu::TextureUsages::TEXTURE_BINDING,
 		));
+		let bounced = ctx
+			.device
+			.create_texture(&one_pixel(BOUNCED_FORMAT, wgpu::TextureUsages::TEXTURE_BINDING));
 		let shadow = ctx.device.create_texture(&one_pixel(
 			DEPTH_FORMAT,
 			wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -236,6 +253,7 @@ impl SceneBindings {
 		};
 		self.defaults = Some(Defaults {
 			environment: environment.create_view(&wgpu::TextureViewDescriptor::default()),
+			bounced: bounced.create_view(&wgpu::TextureViewDescriptor::default()),
 			shadow: shadow_view,
 			lights,
 			no_point_lights: storage("Zenith No Point Lights"),
@@ -272,25 +290,11 @@ impl SceneBindings {
 		let shadow_info = ctx.note::<ShadowInfo>("shadow_map").copied();
 
 		let sky_light = ctx.data::<EnvironmentLightData>("environment_light").cloned();
-		let mut env_view = environment.as_ref().and_then(|env| env.texture.clone());
 		let mut scene = SceneUniform {
 			ambient: lights_data.as_ref().map_or([0.0; 4], |lights| lights.uniform.ambient),
 			..SceneUniform::default()
 		};
-		if let Some(light) = &sky_light {
-			env_view = Some(light.specular.clone());
-			scene.params = [light.glossy, 2.0, light.diffuse, light.levels.saturating_sub(1) as f32];
-			if !light.flat_ambient {
-				scene.ambient = [0.0; 4];
-			}
-		} else if let (Some(environment), Some(_)) = (&environment, &env_view) {
-			scene.params = [
-				environment.intensity,
-				1.0,
-				environment.intensity,
-				environment.mip_levels.saturating_sub(1) as f32,
-			];
-		}
+		let env_view = put_sky(&mut scene, sky_light.as_ref(), environment.as_ref());
 		// A grid with no room for the lights of the view was not filled: every
 		// light is looked at then.
 		let count = lights_data.as_ref().map_or(0, |lights| lights.count);
@@ -311,7 +315,10 @@ impl SceneBindings {
 			.cloned();
 		let has_contact = if contact.is_some() { 1.0 } else { 0.0 };
 		let contact = contact.unwrap_or_else(|| defaults.environment.clone());
-		scene.render = [render.0 as f32, render.1 as f32, has_contact, 0.0];
+		let bounced = ctx.texture("bounced_light").cloned();
+		let has_bounced = if bounced.is_some() { 1.0 } else { 0.0 };
+		let bounced = bounced.unwrap_or_else(|| defaults.bounced.clone());
+		scene.render = [render.0 as f32, render.1 as f32, has_contact, has_bounced];
 		let open = match (ctx.note::<AoInfo>("ao").copied(), ctx.texture("ao")) {
 			(Some(info), Some(view)) => {
 				scene.lamps = [0.0, info.intensity, info.power, 0.0];
@@ -443,6 +450,10 @@ impl SceneBindings {
 					wgpu::BindGroupEntry {
 						binding: 14,
 						resource: wgpu::BindingResource::TextureView(&behind),
+					},
+					wgpu::BindGroupEntry {
+						binding: 15,
+						resource: wgpu::BindingResource::TextureView(&bounced),
 					},
 				],
 			),
@@ -676,4 +687,31 @@ pub fn draw_batch(
 			pass.draw_indexed(submesh.indices.clone(), submesh.base_vertex, range.clone());
 		}
 	}
+}
+
+/// Writes the light of the sky into `scene`: the blurred one of
+/// `zenith.environment_light`, or the picture of the sky as it is. Returns the
+/// picture, if there is one.
+#[allow(clippy::cast_precision_loss)] // a few mip levels
+fn put_sky(
+	scene: &mut SceneUniform,
+	light: Option<&EnvironmentLightData>,
+	environment: Option<&EnvironmentData>,
+) -> Option<wgpu::TextureView> {
+	if let Some(light) = light {
+		scene.params = [light.glossy, 2.0, light.diffuse, light.levels.saturating_sub(1) as f32];
+		if !light.flat_ambient {
+			scene.ambient = [0.0; 4];
+		}
+		return Some(light.specular.clone());
+	}
+	let environment = environment?;
+	let view = environment.texture.clone()?;
+	scene.params = [
+		environment.intensity,
+		1.0,
+		environment.intensity,
+		environment.mip_levels.saturating_sub(1) as f32,
+	];
+	Some(view)
 }

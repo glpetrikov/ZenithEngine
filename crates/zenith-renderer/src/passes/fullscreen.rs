@@ -81,6 +81,15 @@ impl Steps {
 		self.0.clear();
 	}
 
+	/// How many there are.
+	pub const fn len(&self) -> usize {
+		self.0.len()
+	}
+
+	pub const fn is_empty(&self) -> bool {
+		self.0.is_empty()
+	}
+
 	/// Adds a step. `false`: its shader is not there.
 	pub fn add(&mut self, ctx: &mut PrepareContext<'_>, desc: &StepDesc<'_>, target: Target) -> bool {
 		let Some(shader) = ctx.cache.named_shader(desc.shader) else {

@@ -28,6 +28,16 @@ pub const SHADOWS: &str = "Zenith/shadows";
 pub const CONTACT_SHADOWS: &str = "Zenith/contact_shadows";
 /// The light of the sky, made ready for shading (compute).
 pub const ENVIRONMENT: &str = "Zenith/environment";
+/// The voxels and the probes with the bounced light, as the shaders read them.
+pub const PROBES: &str = "Zenith/probes";
+/// The meshes as voxels.
+pub const VOXELIZE: &str = "Zenith/voxelize";
+/// How far the next thing is from each voxel (compute).
+pub const VOXEL_GAPS: &str = "Zenith/voxel_gaps";
+/// The light the probes know (compute).
+pub const PROBE_FILL: &str = "Zenith/probe_fill";
+/// The bounced light of each pixel.
+pub const BOUNCED_LIGHT: &str = "Zenith/bounced_light";
 /// The sky.
 pub const SKY: &str = "Zenith/sky";
 /// Sprites.
@@ -87,7 +97,7 @@ pub const MIPMAP_SOURCE: &str = include_str!("mipmap.wesl");
 pub const MAGENTA: &str = "Zenith/magenta";
 
 /// The engine's copies, by name.
-pub const ENGINE: [(&str, &str); 34] = [
+pub const ENGINE: [(&str, &str); 39] = [
 	(COMMON, include_str!("common.wesl")),
 	(BRDF, include_str!("brdf.wesl")),
 	(SURFACE, include_str!("surface.wesl")),
@@ -97,6 +107,11 @@ pub const ENGINE: [(&str, &str); 34] = [
 	(SHADOWS, include_str!("shadows.wesl")),
 	(CONTACT_SHADOWS, include_str!("contact_shadows.wesl")),
 	(ENVIRONMENT, include_str!("environment.wesl")),
+	(PROBES, include_str!("probes.wesl")),
+	(VOXELIZE, include_str!("voxelize.wesl")),
+	(VOXEL_GAPS, include_str!("voxel_gaps.wesl")),
+	(PROBE_FILL, include_str!("probe_fill.wesl")),
+	(BOUNCED_LIGHT, include_str!("bounced_light.wesl")),
 	(SKY, include_str!("sky.wesl")),
 	(SPRITE, include_str!("sprite.wesl")),
 	(LINES, include_str!("lines.wesl")),

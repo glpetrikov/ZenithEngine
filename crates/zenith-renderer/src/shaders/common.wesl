@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/common 16
+// zenith-shader: Zenith/common 17
 // The structs the passes that draw meshes agree on with the shaders: the
 // camera, the lights and the scene (group 0) and the material (group 1). Their
 // Rust twins are `CameraUniform`, `LightsUniform`, `SceneUniform` and
@@ -165,4 +165,47 @@ struct Material {
 	glass: vec4<f32>,
 	// rgb: how much of each color a meter of it takes, as the exponent.
 	absorption: vec4<f32>,
+}
+
+// The bounced light of a pixel, in 64 bits (`zenith.bounced_light`).
+struct BouncedLight {
+	// The mean light a white matte surface gets there, from all sides.
+	light: vec3<f32>,
+	// The share it grows by when the surface leans 45 degrees to each of `sides_of`.
+	lean: vec2<f32>,
+	// How much of it is known: the rest is the sky.
+	known: f32,
+}
+
+// Three numbers with one exponent for all (9 bits each and 5), the known part in 8
+// bits and the leans in 12 each.
+fn pack_bounced(b: BouncedLight) -> vec4<u32> {
+	let c = clamp(b.light, vec3<f32>(0.0), vec3<f32>(65000.0));
+	let most = max(max(c.r, max(c.g, c.b)), 1e-6);
+	let exponent = clamp(ceil(log2(most)) + 15.0, 0.0, 31.0);
+	let digits = vec3<u32>(min(round(c * exp2(15.0 - exponent) * 511.0), vec3<f32>(511.0)));
+	let lean = vec2<u32>(round(clamp(b.lean * 0.25 + 0.5, vec2<f32>(0.0), vec2<f32>(1.0)) * 4095.0));
+	let known = u32(round(clamp(b.known, 0.0, 1.0) * 255.0));
+	return vec4<u32>(
+		digits.r | ((digits.b & 0x7fu) << 9u),
+		digits.g | ((digits.b >> 7u) << 9u) | (u32(exponent) << 11u),
+		lean.x | ((known & 0xfu) << 12u),
+		lean.y | ((known >> 4u) << 12u),
+	);
+}
+
+fn unpack_bounced(p: vec4<u32>) -> BouncedLight {
+	let digits = vec3<u32>(p.x & 0x1ffu, p.y & 0x1ffu, (p.x >> 9u) | (((p.y >> 9u) & 3u) << 7u));
+	var out: BouncedLight;
+	out.light = vec3<f32>(digits) / 511.0 * exp2(f32(p.y >> 11u) - 15.0);
+	out.lean = (vec2<f32>(p.zw & vec2<u32>(0xfffu)) / 4095.0 - 0.5) * 4.0;
+	out.known = f32((p.z >> 12u) | ((p.w >> 12u) << 4u)) / 255.0;
+	return out;
+}
+
+// Two directions that lie in a surface with the normal `n`, the same for all that ask.
+// They turn quickly only near one direction in which few surfaces look.
+fn sides_of(n: vec3<f32>) -> mat2x3<f32> {
+	let a = normalize(cross(n, vec3<f32>(0.36, 0.48, 0.8)) + vec3<f32>(1e-5, 0.0, 0.0));
+	return mat2x3<f32>(a, cross(n, a));
 }

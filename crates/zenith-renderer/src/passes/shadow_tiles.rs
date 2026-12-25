@@ -85,7 +85,7 @@ pub fn grown(
 
 /// The runs of `instances` whose sphere touches the box of the light, and is in
 /// its `reach`. An instance without bounds (a radius below 0) is kept.
-fn lit_ranges(
+pub(super) fn lit_ranges(
 	frustum: &Frustum,
 	reach: Option<(Vec3, f32)>,
 	spheres: &[[f32; 4]],

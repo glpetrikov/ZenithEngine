@@ -55,6 +55,11 @@ pub mod data {
 	pub const EXPOSURE: &str = "exposure";
 	/// The picture so far, sharp and blurred, for what light goes through.
 	pub const SCENE_COLOR: &str = "scene_color";
+	/// The picture of the last frame, for what looks at it before this one is
+	/// drawn.
+	pub const LAST_FRAME: &str = "last_frame";
+	/// The voxels and the probes with the bounced light.
+	pub const LIGHT_FIELD: &str = "light_field";
 }
 
 /// What a pass does with an input.

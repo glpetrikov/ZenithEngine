@@ -156,6 +156,12 @@
     {
       "id": 20,
       "pass": "zenith.light_shadows",
+      "params": {
+        "filter": "contact_hardening",
+        "light_size": 0.08,
+        "samples": 16,
+        "softness": 0.4
+      },
       "editor": {
         "pos": [
           -120.0,
@@ -334,6 +340,36 @@
         "pos": [
           1850.0,
           300.0
+        ]
+      }
+    },
+    {
+      "id": 31,
+      "pass": "zenith.last_frame",
+      "editor": {
+        "pos": [
+          -120.0,
+          620.0
+        ]
+      }
+    },
+    {
+      "id": 32,
+      "pass": "zenith.light_probes",
+      "editor": {
+        "pos": [
+          40.0,
+          -400.0
+        ]
+      }
+    },
+    {
+      "id": 33,
+      "pass": "zenith.bounced_light",
+      "editor": {
+        "pos": [
+          120.0,
+          560.0
         ]
       }
     }
@@ -827,6 +863,126 @@
       "to": [
         4,
         "exposure"
+      ]
+    },
+    {
+      "from": [
+        31,
+        "last_frame"
+      ],
+      "to": [
+        17,
+        "last_frame"
+      ]
+    },
+    {
+      "from": [
+        31,
+        "last_frame"
+      ],
+      "to": [
+        33,
+        "last_frame"
+      ]
+    },
+    {
+      "from": [
+        14,
+        "meshes"
+      ],
+      "to": [
+        32,
+        "meshes"
+      ]
+    },
+    {
+      "from": [
+        20,
+        "light_shadows"
+      ],
+      "to": [
+        32,
+        "light_shadows"
+      ]
+    },
+    {
+      "from": [
+        21,
+        "environment_light"
+      ],
+      "to": [
+        32,
+        "environment_light"
+      ]
+    },
+    {
+      "from": [
+        32,
+        "light_field"
+      ],
+      "to": [
+        33,
+        "light_field"
+      ]
+    },
+    {
+      "from": [
+        16,
+        "depth"
+      ],
+      "to": [
+        33,
+        "depth"
+      ]
+    },
+    {
+      "from": [
+        16,
+        "normal"
+      ],
+      "to": [
+        33,
+        "normal"
+      ]
+    },
+    {
+      "from": [
+        16,
+        "velocity"
+      ],
+      "to": [
+        33,
+        "velocity"
+      ]
+    },
+    {
+      "from": [
+        25,
+        "ao"
+      ],
+      "to": [
+        33,
+        "ao"
+      ]
+    },
+    {
+      "from": [
+        33,
+        "bounced_light"
+      ],
+      "to": [
+        3,
+        "bounced_light"
+      ]
+    },
+    {
+      "from": [
+        33,
+        "bounced_light"
+      ],
+      "to": [
+        11,
+        "bounced_light"
       ]
     }
   ]

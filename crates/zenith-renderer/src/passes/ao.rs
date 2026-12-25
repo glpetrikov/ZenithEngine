@@ -78,6 +78,33 @@ const fn first<'a>(entry: &'static str, format: wgpu::TextureFormat, inputs: &'a
 	}
 }
 
+/// The texture of `slot` with one sample a pixel: itself, or `kept`, into which
+/// a step takes the first sample of each. `None`: it is not bound.
+pub(super) fn one_sample(
+	ctx: &mut PrepareContext<'_>,
+	steps: &mut Steps,
+	slot: &str,
+	format: wgpu::TextureFormat,
+	kept: &mut Scratch,
+) -> Option<wgpu::TextureView> {
+	let texture = ctx.texture(slot).cloned()?;
+	if ctx.texture_samples(slot).unwrap_or(1) <= 1 {
+		return Some(texture);
+	}
+	let single = kept.view(ctx.device, format, ctx.texture_size(slot)?);
+	let is_depth = ctx
+		.texture_format(slot)
+		.is_some_and(|format| format.is_depth_stencil_format());
+	let (entry, input) = if is_depth {
+		("first_depth", [In::DepthMs(&texture)])
+	} else {
+		("first_normal", [In::ColorMs(&texture)])
+	};
+	steps
+		.add(ctx, &first(entry, format, &input), Target::View(single.clone(), false))
+		.then_some(single)
+}
+
 impl RenderPass for Ao {
 	fn describe() -> PassDesc {
 		PassDesc::new("zenith.ao", "Ambient Occlusion", PassCategory::Post)
@@ -142,9 +169,7 @@ impl RenderPass for Ao {
 	#[allow(clippy::cast_precision_loss)] // a few steps
 	fn prepare(&mut self, ctx: &mut PrepareContext<'_>) -> PassAction {
 		self.pass.clear();
-		let (Some(mut depth), Some(mut normal), Some(ao), Some(camera), Some(size)) = (
-			ctx.texture("depth").cloned(),
-			ctx.texture("normal").cloned(),
+		let (Some(ao), Some(camera), Some(size)) = (
 			ctx.texture("ao").cloned(),
 			ctx.data::<CameraData>("camera").cloned(),
 			ctx.texture_size("depth"),
@@ -153,58 +178,42 @@ impl RenderPass for Ao {
 		};
 		let mut steps = std::mem::take(&mut self.pass);
 		let device = ctx.device;
-		let mut ok = true;
-		if ctx.texture_samples("depth").unwrap_or(1) > 1 {
-			let format = wgpu::TextureFormat::R32Float;
-			let single = ctx.view_state::<AoTextures>().depth.view(device, format, size);
-			let input = [In::DepthMs(&depth)];
-			ok &= steps.add(
-				ctx,
-				&first("first_depth", format, &input),
-				Target::View(single.clone(), false),
-			);
-			depth = single;
-		}
-		if ctx.texture_samples("normal").unwrap_or(1) > 1 {
-			let single = ctx.view_state::<AoTextures>().normal.view(device, NORMAL_FORMAT, size);
-			let input = [In::ColorMs(&normal)];
-			ok &= steps.add(
-				ctx,
-				&first("first_normal", NORMAL_FORMAT, &input),
-				Target::View(single.clone(), false),
-			);
-			normal = single;
-		}
-		let raw = ctx.view_state::<AoTextures>().raw.view(device, AO_FORMAT, size);
+		let mut kept = std::mem::take(ctx.view_state::<AoTextures>());
+		let depth = one_sample(ctx, &mut steps, "depth", wgpu::TextureFormat::R32Float, &mut kept.depth);
+		let normal = one_sample(ctx, &mut steps, "normal", NORMAL_FORMAT, &mut kept.normal);
+		let raw = kept.raw.view(device, AO_FORMAT, size);
+		*ctx.view_state::<AoTextures>() = kept;
+		let (Some(depth), Some(normal)) = (depth, normal) else {
+			return PassAction::Skip;
+		};
 		let numbers = [
 			[self.radius, self.falloff, self.intensity, self.power],
 			[self.slices as f32, self.steps as f32, 0.0, 0.0],
 		];
 		let uniform = In::Uniform(&camera.buffer);
-		ok =
-			ok && steps.add(
-				ctx,
-				&StepDesc {
-					shader: shaders::AO,
-					entry: "gtao",
-					format: AO_FORMAT,
-					inputs: &[In::Color(&normal), In::Color(&normal), In::Unfiltered(&depth), uniform],
-					params: &numbers,
-					additive: false,
-				},
-				Target::View(raw.clone(), false),
-			) && steps.add(
-				ctx,
-				&StepDesc {
-					shader: shaders::AO,
-					entry: "blur",
-					format: AO_FORMAT,
-					inputs: &[In::Color(&raw), In::Color(&raw), In::Unfiltered(&depth), uniform],
-					params: &numbers,
-					additive: false,
-				},
-				Target::Slot("ao"),
-			);
+		let mut ok = steps.add(
+			ctx,
+			&StepDesc {
+				shader: shaders::AO,
+				entry: "gtao",
+				format: AO_FORMAT,
+				inputs: &[In::Color(&normal), In::Color(&normal), In::Unfiltered(&depth), uniform],
+				params: &numbers,
+				additive: false,
+			},
+			Target::View(raw.clone(), false),
+		) && steps.add(
+			ctx,
+			&StepDesc {
+				shader: shaders::AO,
+				entry: "blur",
+				format: AO_FORMAT,
+				inputs: &[In::Color(&raw), In::Color(&raw), In::Unfiltered(&depth), uniform],
+				params: &numbers,
+				additive: false,
+			},
+			Target::Slot("ao"),
+		);
 		if let (Some(hdr), Some(_)) = (ctx.texture("hdr").cloned(), ctx.texture("color")) {
 			ok = ok
 				&& steps.add(

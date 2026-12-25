@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/standard 18
+// zenith-shader: Zenith/standard 19
 // The standard material, as drawn by `zenith.opaque` and `zenith.transparent`.
 //
 // Group 0: what the pass was given (camera, lights, scene, environment,
@@ -13,6 +13,7 @@
 
 import package::Zenith::common::{
 	Camera, Lights, GpuLight, Scene, ShadowTile, GRID_X, GRID_Y, GRID_Z, world_position, clip_position,
+	BouncedLight, unpack_bounced, sides_of,
 };
 import package::Zenith::brdf::{
 	PI, Facets, facets, reflected, is_lit, environment_brdf, widened, main_direction, mirror_occlusion,
@@ -40,7 +41,8 @@ import package::Zenith::shadows::{pixel_noise, sun_tile_light, point_side, light
 @group(0) @binding(13) var ambient_occlusion: texture_2d<f32>;
 // The picture without what light goes through, a blurrier one at each level.
 @if(transmission) @group(0) @binding(14) var scene_color: texture_2d<f32>;
-
+// The light from all sides (`pack_bounced`).
+@group(0) @binding(15) var bounced_light: texture_2d<u32>;
 
 struct Vertex {
 	@location(0) position: vec3<f32>,
@@ -260,26 +262,70 @@ fn openness(frag: vec4<f32>, by_map: f32) -> f32 {
 	return min(by_map, mix(1.0, around, scene.lamps.y));
 }
 
-// The light from all sides. `occlusion` is how open the point is, `face` the
-// normal without the normal map, `stretch` how long the highlight is.
-fn ambient(s: Facets, face: vec3<f32>, roughness: f32, occlusion: f32, stretch: f32) -> vec3<f32> {
-	var color = scene.ambient.rgb * s.diffuse * occlusion;
-	var soft = scene.ambient.rgb;
+// What comes to a point from all sides.
+struct Around {
+	// The mean light on the matte part, and the flat light that is not mirrored.
+	matte: vec3<f32>,
+	flat_light: vec3<f32>,
+	// What a mirror sees where it does not see the sky, and how much of the sky it does.
+	room: vec3<f32>,
+	sky: f32,
+}
+
+// The light from all sides at a pixel: that of the probes, and where there are none that
+// of the sky. `face` is the normal without the normal map.
+fn around(frag: vec4<f32>, normal: vec3<f32>, face: vec3<f32>) -> Around {
+	var out: Around;
+	out.flat_light = scene.ambient.rgb;
+	out.sky = 1.0;
 	if (scene.params.y > 0.5) {
-		let irradiance = irradiance_at(s.normal);
-		soft += scene.params.z * irradiance;
-		color += sky_on(s, face, roughness, occlusion, stretch, irradiance);
+		out.matte = scene.params.z * irradiance_at(normal);
 	}
+	if (scene.render.w < 0.5) {
+		return out;
+	}
+	let known = unpack_bounced(textureLoad(bounced_light, vec2<i32>(frag.xy), 0));
+	if (known.known <= 0.0) {
+		return out;
+	}
+	// The probes were asked about the face; a bump leans to one side of it.
+	let sides = sides_of(face);
+	let lean = vec2<f32>(dot(normal, sides[0]), dot(normal, sides[1])) * 1.41421356;
+	let lit = known.light * clamp(1.0 + dot(lean, known.lean), 0.2, 3.0);
+	// Where it is darker than under the open sky, a part of the sky is hidden, and a
+	// mirror sees what hides it.
+	let level = vec3<f32>(0.2126, 0.7152, 0.0722);
+	let open = clamp(dot(known.light, level) / max(dot(out.matte + out.flat_light, level), 1e-5), 0.0, 1.0);
+	out.sky = mix(1.0, open * open, known.known);
+	out.room = lit;
+	out.matte = mix(out.matte, lit, known.known);
+	out.flat_light *= 1.0 - known.known;
+	return out;
+}
+
+// The sky as a surface mirrors it, or the room.
+fn mirrored_light(direction: vec3<f32>, roughness: f32, light: Around) -> vec3<f32> {
+	var sky = vec3<f32>(0.0);
+	if (scene.params.y > 0.5) {
+		sky = scene.params.x * sky_reflection(direction, roughness);
+	}
+	return mix(light.room, sky, light.sky);
+}
+
+// The light from all sides that a surface gives back. `occlusion` is how open the point
+// is, `face` the normal without the normal map, `stretch` how long the highlight is.
+fn ambient(s: Facets, face: vec3<f32>, roughness: f32, occlusion: f32, stretch: f32, light: Around) -> vec3<f32> {
+	var color = light.flat_light * s.diffuse * occlusion;
+	let soft = light.flat_light + light.matte;
+	color += sky_on(s, face, roughness, occlusion, stretch, light);
 	@if(cloth) {
 		color = color * s.under_cloth + soft * s.fiber * (s.fiber_share * occlusion);
 	}
 	@if(coat) {
 		color *= s.under_coat;
-		if (scene.params.y > 0.5) {
-			let smoothness = material.coat.y;
-			let sky = sky_reflection(main_direction(s.coat_normal, s.view, smoothness), smoothness);
-			color += scene.params.x * sky * (s.coat_share * mirror_occlusion(s.coat_n_dot_v, occlusion, smoothness));
-		}
+		let smoothness = material.coat.y;
+		let sky = mirrored_light(main_direction(s.coat_normal, s.view, smoothness), smoothness, light);
+		color += sky * (s.coat_share * mirror_occlusion(s.coat_n_dot_v, occlusion, smoothness));
 	}
 	return color;
 }
@@ -293,14 +339,14 @@ fn irradiance_at(normal: vec3<f32>) -> vec3<f32> {
 	return textureSampleLevel(env_texture, env_sampler, equirect(normal), scene.params.w).rgb;
 }
 
-// The light of the sky that the surface itself gives back.
+// The light of the sky and of the room that the surface itself gives back.
 fn sky_on(
 	s: Facets,
 	face: vec3<f32>,
 	roughness: f32,
 	occlusion: f32,
 	stretch: f32,
-	irradiance: vec3<f32>,
+	light: Around,
 ) -> vec3<f32> {
 	let share = environment_brdf(roughness, s.n_dot_v);
 	let given_back = (s.f0 * share.x + s.f90 * share.y) * s.again;
@@ -309,15 +355,15 @@ fn sky_on(
 		normal = bent_normal(s, stretch, roughness);
 	}
 	let direction = main_direction(normal, s.view, roughness);
-	var reflection = sky_reflection(direction, roughness);
+	var reflection = mirrored_light(direction, roughness, light);
 	@if(bumps) {
 		// A bump may lean so far that it would mirror what is under the surface.
 		let horizon = clamp(1.0 + dot(direction, face), 0.0, 1.0);
 		reflection *= horizon * horizon;
 	}
 	// What is mirrored does not go into the matte part.
-	return scene.params.z * irradiance * s.diffuse * (vec3<f32>(1.0) - given_back) * occlusion
-		+ scene.params.x * reflection * given_back * mirror_occlusion(s.n_dot_v, occlusion, roughness);
+	return light.matte * s.diffuse * (vec3<f32>(1.0) - given_back) * occlusion
+		+ reflection * given_back * mirror_occlusion(s.n_dot_v, occlusion, roughness);
 }
 
 // The light that comes from behind through a glass of `thickness` meters: the
@@ -408,7 +454,10 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
 		ready = with_coat(ready, face, material.coat.x * surface.own, material.coat.y, coat_for_lights);
 		color *= ready.under_coat;
 	}
-	let noise = pixel_noise(in.clip.xy);
+	// With temporal anti-aliasing the grain of the shadows is another one in each frame, and
+	// the mean of them is smooth. The jitter is as good as the number of the frame.
+	let moved = camera.jitter.x * camera.viewport.x * 0.5 + 0.5;
+	let noise = fract(pixel_noise(in.clip.xy) + select(0.0, moved, camera.jitter.x != 0.0));
 	for (var i = 0u; i < lights.counts.x; i++) {
 		let light = lights.directional[i];
 		let to_light = -normalize(light.direction.xyz);
@@ -422,7 +471,8 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
 		color += reflected(ready, to_light) * light.color.rgb * visibility;
 	}
 	color += lamps(in.clip, in.world, face, noise, ready);
-	color += ambient(ready, face, surface.roughness, openness(in.clip, surface.occlusion), stretch);
+	let from_all_sides = around(in.clip, ready.normal, face);
+	color += ambient(ready, face, surface.roughness, openness(in.clip, surface.occlusion), stretch, from_all_sides);
 	var alpha = surface.albedo.a;
 	@if(transmission) {
 		@if(cloth) {

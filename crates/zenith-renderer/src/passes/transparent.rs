@@ -29,6 +29,8 @@ impl RenderPass for Transparent {
 			.input(InputDesc::read("shadow_map", SlotKind::Depth).optional())
 			.input(InputDesc::read("light_shadows", SlotKind::Depth).optional())
 			.input(InputDesc::read("environment_light", SlotKind::data(data::ENVIRONMENT_LIGHT)).optional())
+			// That of what is behind: near enough for a glass.
+			.input(InputDesc::read("bounced_light", SlotKind::Color).optional())
 			.input(InputDesc::read("light_grid", SlotKind::Buffer).optional())
 			// The output of `zenith.scene_color`: what is seen through a glass.
 			.input(InputDesc::read("scene_color", SlotKind::data(data::SCENE_COLOR)).optional())

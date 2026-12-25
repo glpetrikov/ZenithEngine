@@ -18,6 +18,7 @@ use zenith_error::{ZResult, ZenithError};
 
 use super::{
 	depth_prepass::{ENTITY_FORMAT, NORMAL_FORMAT, VELOCITY_FORMAT},
+	last_frame::LastFrameData,
 	occlusion::{HizBuilder, HizData},
 };
 use crate::{
@@ -109,6 +110,8 @@ impl RenderPass for Resolve {
 			.input(InputDesc::read("color", SlotKind::Color))
 			.input(InputDesc::read("depth", SlotKind::Depth).optional())
 			.input(InputDesc::read("hiz", SlotKind::data(data::HIZ)).optional())
+			// Where the picture is kept for the next frame.
+			.input(InputDesc::read("last_frame", SlotKind::data(data::LAST_FRAME)).optional())
 			.output(OutputDesc::create("resolved_color", SlotKind::Color, TextureDesc::HDR))
 			.output(OutputDesc::create(
 				"resolved_depth",
@@ -222,6 +225,9 @@ impl RenderPass for Resolve {
 				resolved.texture().as_image_copy(),
 				color.texture().size(),
 			);
+		}
+		if let Some(kept) = ctx.data::<LastFrameData>("last_frame") {
+			kept.keep(ctx.encoder, &resolved);
 		}
 		self.exec_g_buffer(ctx)?;
 		let Some(resolved_depth) = ctx.texture("resolved_depth").cloned() else {
