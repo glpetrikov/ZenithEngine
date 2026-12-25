@@ -21,12 +21,12 @@ use crate::{
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// The size of the sharpest level.
-const SIZE: (u32, u32) = (512, 256);
+pub(super) const SIZE: (u32, u32) = (512, 256);
 /// The sizes of the copy of the sky: 512 x 256 down to 4 x 2.
-const COPY_LEVELS: u32 = 8;
+pub(super) const COPY_LEVELS: u32 = 8;
 /// The levels of roughness, from a mirror to a matte surface: 512 x 256 down to
 /// 16 x 8.
-const ROUGH_LEVELS: u32 = 6;
+pub(super) const ROUGH_LEVELS: u32 = 6;
 /// The blue of the default sky is stronger than that of a real one, for the
 /// eye; things lit by it as it is would look painted.
 const DEFAULT_SKY_SATURATION: f32 = 0.5;
@@ -50,10 +50,11 @@ pub struct EnvironmentLightData {
 }
 
 /// A step of the work: a dispatch.
-struct Step {
-	pipeline: ComputePipelineId,
-	group: wgpu::BindGroup,
-	size: (u32, u32),
+pub(super) struct Step {
+	pub pipeline: ComputePipelineId,
+	pub group: wgpu::BindGroup,
+	/// Of the picture that is written.
+	pub size: (u32, u32),
 }
 
 /// What a view keeps: the result, and what it was made from.
@@ -89,7 +90,116 @@ impl Default for EnvironmentLight {
 	}
 }
 
-const fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 5] {
+/// What the steps of the blur are bound to.
+pub(super) struct Bench<'a> {
+	pub layout: &'a wgpu::BindGroupLayout,
+	pub sampler: &'a wgpu::Sampler,
+	pub harmonics: &'a wgpu::Buffer,
+}
+
+impl Bench<'_> {
+	#[allow(clippy::cast_precision_loss)] // sizes of pictures
+	fn step(
+		&self,
+		device: &wgpu::Device,
+		pipeline: ComputePipelineId,
+		from: &wgpu::TextureView,
+		to: &wgpu::TextureView,
+		size: (u32, u32),
+		rest: [f32; 4],
+	) -> Step {
+		use wgpu::util::DeviceExt;
+
+		let numbers: [[f32; 4]; 2] = [
+			[size.0 as f32, size.1 as f32, rest[0], rest[1]],
+			[rest[2], rest[3], 0.0, 0.0],
+		];
+		let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+			label: Some("Zenith Sky Step"),
+			contents: bytemuck::cast_slice(&numbers),
+			usage: wgpu::BufferUsages::UNIFORM,
+		});
+		Step {
+			pipeline,
+			group: device.create_bind_group(&wgpu::BindGroupDescriptor {
+				label: Some("Zenith Sky Step"),
+				layout: self.layout,
+				entries: &[
+					wgpu::BindGroupEntry {
+						binding: 0,
+						resource: params.as_entire_binding(),
+					},
+					wgpu::BindGroupEntry {
+						binding: 1,
+						resource: wgpu::BindingResource::Sampler(self.sampler),
+					},
+					wgpu::BindGroupEntry {
+						binding: 2,
+						resource: wgpu::BindingResource::TextureView(from),
+					},
+					wgpu::BindGroupEntry {
+						binding: 3,
+						resource: wgpu::BindingResource::TextureView(to),
+					},
+					wgpu::BindGroupEntry {
+						binding: 4,
+						resource: self.harmonics.as_entire_binding(),
+					},
+				],
+			}),
+			size,
+		}
+	}
+
+	/// The steps that blur the picture in level 0 of `copy` (made by
+	/// [`sky_texture`] with [`COPY_LEVELS`]) for each roughness, into `levels`.
+	#[allow(clippy::cast_precision_loss)] // a few levels
+	pub(super) fn blur(
+		&self,
+		device: &wgpu::Device,
+		[halve, prefilter]: [ComputePipelineId; 2],
+		copy: &wgpu::Texture,
+		levels: &[wgpu::TextureView],
+	) -> Vec<Step> {
+		let mut steps = Vec::new();
+		for level in 1..COPY_LEVELS {
+			let (from, to) = (level_view(copy, level - 1), level_view(copy, level));
+			steps.push(self.step(device, halve, &from, &to, level_size(level), [0.0; 4]));
+		}
+		let whole = copy.create_view(&wgpu::TextureViewDescriptor::default());
+		for (level, to) in (0..).zip(levels) {
+			let roughness = level as f32 / (levels.len() - 1).max(1) as f32;
+			steps.push(self.step(
+				device,
+				prefilter,
+				&whole,
+				to,
+				level_size(level),
+				[0.0, 0.0, roughness, COPY_LEVELS as f32],
+			));
+		}
+		steps
+	}
+}
+
+/// Records `steps`.
+pub(super) fn run_steps(ctx: &mut ExecContext<'_>, label: &str, steps: &[Step]) {
+	if steps.is_empty() {
+		return;
+	}
+	let cache = ctx.cache;
+	let mut pass = ctx.begin_compute_pass(label);
+	for step in steps {
+		let Some(pipeline) = cache.get_compute_pipeline(step.pipeline) else {
+			continue;
+		};
+		pass.set_pipeline(pipeline);
+		pass.set_bind_group(0, &step.group, &[]);
+		pass.dispatch_workgroups(step.size.0.div_ceil(8), step.size.1.div_ceil(8), 1);
+	}
+}
+
+pub(super) const fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 5] {
 	const fn entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
 		wgpu::BindGroupLayoutEntry {
 			binding,
@@ -128,7 +238,7 @@ const fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 5] {
 	]
 }
 
-fn sky_texture(device: &wgpu::Device, label: &str, levels: u32) -> wgpu::Texture {
+pub(super) fn sky_texture(device: &wgpu::Device, label: &str, levels: u32) -> wgpu::Texture {
 	device.create_texture(&wgpu::TextureDescriptor {
 		label: Some(label),
 		size: wgpu::Extent3d {
@@ -145,7 +255,7 @@ fn sky_texture(device: &wgpu::Device, label: &str, levels: u32) -> wgpu::Texture
 	})
 }
 
-fn level_view(texture: &wgpu::Texture, level: u32) -> wgpu::TextureView {
+pub(super) fn level_view(texture: &wgpu::Texture, level: u32) -> wgpu::TextureView {
 	texture.create_view(&wgpu::TextureViewDescriptor {
 		base_mip_level: level,
 		mip_level_count: Some(1),
@@ -166,8 +276,6 @@ impl EnvironmentLight {
 		source: &wgpu::TextureView,
 		[shrink, halve, irradiance, prefilter]: [ComputePipelineId; 4],
 	) -> Option<(Vec<Step>, wgpu::TextureView, wgpu::Buffer)> {
-		use wgpu::util::DeviceExt;
-
 		let layout = ctx.cache.get_layout(self.layout?).cloned()?;
 		let sampler = ctx.cache.sampler(&SamplerKey {
 			address_mode: wgpu::AddressMode::Repeat,
@@ -182,46 +290,10 @@ impl EnvironmentLight {
 			usage: wgpu::BufferUsages::STORAGE,
 			mapped_at_creation: false,
 		});
-		let step = |pipeline, from: &wgpu::TextureView, to: &wgpu::TextureView, size: (u32, u32), rest: [f32; 4]| {
-			let numbers: [[f32; 4]; 2] = [
-				[size.0 as f32, size.1 as f32, rest[0], rest[1]],
-				[rest[2], rest[3], 0.0, 0.0],
-			];
-			let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-				label: Some("Zenith Sky Step"),
-				contents: bytemuck::cast_slice(&numbers),
-				usage: wgpu::BufferUsages::UNIFORM,
-			});
-			Step {
-				pipeline,
-				group: device.create_bind_group(&wgpu::BindGroupDescriptor {
-					label: Some("Zenith Sky Step"),
-					layout: &layout,
-					entries: &[
-						wgpu::BindGroupEntry {
-							binding: 0,
-							resource: params.as_entire_binding(),
-						},
-						wgpu::BindGroupEntry {
-							binding: 1,
-							resource: wgpu::BindingResource::Sampler(&sampler),
-						},
-						wgpu::BindGroupEntry {
-							binding: 2,
-							resource: wgpu::BindingResource::TextureView(from),
-						},
-						wgpu::BindGroupEntry {
-							binding: 3,
-							resource: wgpu::BindingResource::TextureView(to),
-						},
-						wgpu::BindGroupEntry {
-							binding: 4,
-							resource: harmonics.as_entire_binding(),
-						},
-					],
-				}),
-				size,
-			}
+		let bench = Bench {
+			layout: &layout,
+			sampler: &sampler,
+			harmonics: &harmonics,
 		};
 		// Enough looks that no texel of a large picture is passed over.
 		let source_size = source.texture().size();
@@ -229,36 +301,26 @@ impl EnvironmentLight {
 			.width
 			.div_ceil(SIZE.0)
 			.max(source_size.height.div_ceil(SIZE.1));
-		let mut steps = vec![step(
+		let mut steps = vec![bench.step(
+			device,
 			shrink,
 			source,
 			&level_view(&copy, 0),
 			SIZE,
 			[looks.min(16) as f32, self.max_brightness, 0.0, 0.0],
 		)];
-		for level in 1..COPY_LEVELS {
-			let (from, to) = (level_view(&copy, level - 1), level_view(&copy, level));
-			steps.push(step(halve, &from, &to, level_size(level), [0.0; 4]));
-		}
-		let whole = copy.create_view(&wgpu::TextureViewDescriptor::default());
-		// It writes the buffer only; the picture bound is not touched.
-		steps.push(step(
+		let levels: Vec<_> = (0..ROUGH_LEVELS).map(|level| level_view(&specular, level)).collect();
+		steps.extend(bench.blur(device, [halve, prefilter], &copy, &levels));
+		// It writes the buffer only; the picture bound is not touched. Before
+		// the blurs or after them, the copy is the same.
+		steps.push(bench.step(
+			device,
 			irradiance,
 			&level_view(&copy, HARMONICS_LEVEL),
-			&level_view(&specular, 0),
+			&levels[0],
 			(1, 1),
 			[0.0; 4],
 		));
-		for level in 0..ROUGH_LEVELS {
-			let roughness = level as f32 / (ROUGH_LEVELS - 1) as f32;
-			steps.push(step(
-				prefilter,
-				&whole,
-				&level_view(&specular, level),
-				level_size(level),
-				[0.0, 0.0, roughness, COPY_LEVELS as f32],
-			));
-		}
 		let specular = specular.create_view(&wgpu::TextureViewDescriptor::default());
 		Some((steps, specular, harmonics))
 	}
@@ -361,19 +423,7 @@ impl RenderPass for EnvironmentLight {
 	}
 
 	fn exec(&self, ctx: &mut ExecContext<'_>) -> ZResult<()> {
-		if self.steps.is_empty() {
-			return Ok(());
-		}
-		let cache = ctx.cache;
-		let mut pass = ctx.begin_compute_pass("environment light");
-		for step in &self.steps {
-			let Some(pipeline) = cache.get_compute_pipeline(step.pipeline) else {
-				continue;
-			};
-			pass.set_pipeline(pipeline);
-			pass.set_bind_group(0, &step.group, &[]);
-			pass.dispatch_workgroups(step.size.0.div_ceil(8), step.size.1.div_ceil(8), 1);
-		}
+		run_steps(ctx, "environment light", &self.steps);
 		Ok(())
 	}
 }

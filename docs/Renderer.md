@@ -41,6 +41,22 @@ final grade) is part of the plan.
   node the flat ambient light of `input_lights` is left out unless
   `flat_ambient` is on. Params: `diffuse`, `specular`, `max_brightness`,
   `flat_ambient`.
+- **Bounced light (stage 27).** `light_probes` keeps three grids of probes around the
+  camera and fills a few of them per frame by rays through a coarse copy of the
+  scene; its `light_field` is read by `bounced_light`, which gives the light of the
+  room for each pixel to `opaque` and `transparent`. `last_frame` hands the picture
+  of the last frame (kept by `resolve`) to the passes that need it. A room is lit
+  by its lamps and windows and not by the sky through its ceiling.
+- **Reflections (stage 26).** Put a `ReflectionProbe` in the middle of a room with a
+  box of its size: `reflections` takes what a surface mirrors from the screen, then
+  from the picture of the probe, then from the sky. Params: `intensity` (0 sends no
+  rays), `distance`, `steps`, `thickness`, `max_roughness`, `max_brightness`,
+  `half_size`, `probes`. A changed room is photographed again when `Refresh` gets
+  another number. The views of a probe are drawn by `probe_graph.json`. Glass does
+  not use it yet.
+- **The graph of the editor** has the AO, the bloom, the TAA, the bounced light and
+  the reflections as well; the grid and the gizmos come after the TAA and smooth
+  their own edges.
 - **Large worlds (stage 13a).** A `Transform` is relative to the parent
   (`ChildOf`), and the place of a child is put together from its parents in
   `f64` (`places.rs`); the position of the camera is taken off in `f64` too,
@@ -81,7 +97,8 @@ final grade) is part of the plan.
   `editor.outline`. HDR scene color is `Rgba16Float`.
 - **Clustered forward and culling (stage 13).** Compute passes and buffer
   slots in the graph; lights in storage buffers (point, spot and directional);
-  `depth_prepass` (with the thin G-buffer `normal`, `velocity`, `entity_id`),
+  `depth_prepass` (with the thin G-buffer `normal`, `velocity`, `entity_id` and `gloss`: the normal
+  with its map and the roughness),
   `light_cull` (a 16 x 9 x 24 grid), `resolve` (MSAA 4x and the depth); the
   settings `msaa`, `render_scale`, `cull_distance`, `cull_min_size` and
   `occlusion_culling`; frustum and distance culling on the CPU, occlusion
@@ -138,7 +155,7 @@ model, 17 PBR detail, 18 shadows and ambient light, 19 atmosphere, volumetric
 fog and decals, 20 line rendering and debug views, 21 Software/Hardware graphs,
 22 scriptable passes (after the scripting), 23 later, 24 the big
 ones. What is missing next to HDRP is in the stages after them: 25 sharp and small
-textures, 26 reflections, 27 bounced light without ray tracing, 28 skeletal
+textures, 26 reflections (done), 27 bounced light without ray tracing (done), 28 skeletal
 animation, 29 area lights and physical units, 30 skin, hair and leaves, 31 an
 upscaler, 32 volumes and loading, 33 the sample scene. The number is not the
 order: anisotropic filtering (25.1, done) and the sample scene come right after

@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/standard 19
+// zenith-shader: Zenith/standard 20
 // The standard material, as drawn by `zenith.opaque` and `zenith.transparent`.
 //
 // Group 0: what the pass was given (camera, lights, scene, environment,
@@ -43,6 +43,8 @@ import package::Zenith::shadows::{pixel_noise, sun_tile_light, point_side, light
 @if(transmission) @group(0) @binding(14) var scene_color: texture_2d<f32>;
 // The light from all sides (`pack_bounced`).
 @group(0) @binding(15) var bounced_light: texture_2d<u32>;
+// What a glossy surface mirrors, and how much of it is known.
+@group(0) @binding(16) var reflections: texture_2d<f32>;
 
 struct Vertex {
 	@location(0) position: vec3<f32>,
@@ -270,6 +272,8 @@ struct Around {
 	// What a mirror sees where it does not see the sky, and how much of the sky it does.
 	room: vec3<f32>,
 	sky: f32,
+	// What was found that is mirrored at this pixel, and how much of it is known.
+	mirrored: vec4<f32>,
 }
 
 // The light from all sides at a pixel: that of the probes, and where there are none that
@@ -278,6 +282,9 @@ fn around(frag: vec4<f32>, normal: vec3<f32>, face: vec3<f32>) -> Around {
 	var out: Around;
 	out.flat_light = scene.ambient.rgb;
 	out.sky = 1.0;
+	if (scene.cluster.w > 0.5) {
+		out.mirrored = textureLoad(reflections, vec2<i32>(frag.xy), 0);
+	}
 	if (scene.params.y > 0.5) {
 		out.matte = scene.params.z * irradiance_at(normal);
 	}
@@ -309,7 +316,7 @@ fn mirrored_light(direction: vec3<f32>, roughness: f32, light: Around) -> vec3<f
 	if (scene.params.y > 0.5) {
 		sky = scene.params.x * sky_reflection(direction, roughness);
 	}
-	return mix(light.room, sky, light.sky);
+	return mix(mix(light.room, sky, light.sky), light.mirrored.rgb, light.mirrored.a);
 }
 
 // The light from all sides that a surface gives back. `occlusion` is how open the point

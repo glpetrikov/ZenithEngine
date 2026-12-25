@@ -33,7 +33,7 @@ use crate::{
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 /// The layout of group 0 of the passes that draw meshes.
-pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 16] {
+pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 17] {
 	let uniform = |binding, size: usize| wgpu::BindGroupLayoutEntry {
 		binding,
 		visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -118,6 +118,9 @@ pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 16] {
 			},
 			count: None,
 		},
+		// With the eight of a material these are the 16 textures every device
+		// has.
+		color(16),
 	]
 }
 
@@ -138,7 +141,7 @@ pub struct SceneUniform {
 	/// The flat ambient light.
 	pub ambient: [f32; 4],
 	/// The near plane, the slices per unit of ln(distance), 1 if there is a
-	/// grid of lights.
+	/// grid of lights, 1 if there are reflections.
 	pub cluster: [f32; 4],
 	/// The size of the texture drawn into, 1 if there are contact shadows, 1 if
 	/// there is bounced light.
@@ -316,6 +319,11 @@ impl SceneBindings {
 		let has_contact = if contact.is_some() { 1.0 } else { 0.0 };
 		let contact = contact.unwrap_or_else(|| defaults.environment.clone());
 		let bounced = ctx.texture("bounced_light").cloned();
+		let mirrored = ctx.texture("reflections").cloned();
+		if mirrored.is_some() {
+			scene.cluster[3] = 1.0;
+		}
+		let mirrored = mirrored.unwrap_or_else(|| defaults.environment.clone());
 		let has_bounced = if bounced.is_some() { 1.0 } else { 0.0 };
 		let bounced = bounced.unwrap_or_else(|| defaults.bounced.clone());
 		scene.render = [render.0 as f32, render.1 as f32, has_contact, has_bounced];
@@ -454,6 +462,10 @@ impl SceneBindings {
 					wgpu::BindGroupEntry {
 						binding: 15,
 						resource: wgpu::BindingResource::TextureView(&bounced),
+					},
+					wgpu::BindGroupEntry {
+						binding: 16,
+						resource: wgpu::BindingResource::TextureView(&mirrored),
 					},
 				],
 			),

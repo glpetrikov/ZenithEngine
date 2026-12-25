@@ -29,6 +29,12 @@ impl GraphId {
 	pub const EDITOR: Self = Self(AssetId::from_bytes([
 		0xe7, 0xd1, 0xc3, 0xa2, 0x5b, 0x94, 0x4f, 0x0e, 0x8a, 0x16, 0x3c, 0x2d, 0x9b, 0x7f, 0x4e, 0x51,
 	]));
+
+	/// The graph that draws the views of a reflection probe
+	/// (`probe_graph.json`).
+	pub const PROBE: Self = Self(AssetId::from_bytes([
+		0x5a, 0x1d, 0x02, 0x9e, 0x77, 0xc4, 0x4d, 0x31, 0x9f, 0x0b, 0x6e, 0x52, 0xd8, 0x13, 0xa6, 0xff,
+	]));
 }
 
 /// The text of the built-in graph.
@@ -37,6 +43,9 @@ pub const BUILTIN_GRAPH: &str = include_str!("builtin_graph.json");
 /// The text of the graph of the editor: the built-in one with its own passes
 /// (`editor_graph.json`).
 pub const EDITOR_GRAPH: &str = include_str!("editor_graph.json");
+
+/// The text of the graph of the reflection probes.
+pub const PROBE_GRAPH: &str = include_str!("probe_graph.json");
 
 /// A graph of the registry: what it is, and what runs.
 pub struct GraphEntry {
@@ -105,6 +114,14 @@ impl GraphRegistry {
 	/// The text of the graph cannot be read (a bug of the engine).
 	pub fn set_editor(&mut self, passes: &PassRegistry) -> ZResult<&[Diagnostic]> {
 		Ok(self.set(GraphDesc::parse(EDITOR_GRAPH)?, passes))
+	}
+
+	/// Puts the graph of the reflection probes in.
+	///
+	/// # Errors
+	/// The text of the graph cannot be read (a bug of the engine).
+	pub fn set_probe(&mut self, passes: &PassRegistry) -> ZResult<&[Diagnostic]> {
+		Ok(self.set(GraphDesc::parse(PROBE_GRAPH)?, passes))
 	}
 
 	/// Compiles every graph again (the passes changed: a plugin, a script).

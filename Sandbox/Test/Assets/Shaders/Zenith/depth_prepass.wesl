@@ -1,20 +1,24 @@
-// zenith-shader: Zenith/depth_prepass 5
+// zenith-shader: Zenith/depth_prepass 6
 // The depth pre-pass and the thin G-buffer: the depth of the opaque meshes,
 // and on the side the normal, the velocity and the number of the entity of
 // each pixel. The passes that shade the meshes then run once for each pixel.
 //
 // Group 0: the camera. Group 1: the material (the base color and the alpha
-// test only). A fragment entry is made for each set of the targets that the
-// graph reads: `fs_N`, where bit 0 of N is the normal, bit 1 the velocity and
-// bit 2 the entity (a target that is not read is not made, and the entries
+// test, and for the fourth target the normal map and the roughness). A fragment entry is made for each set of the targets that the
+// graph reads: `fs_N`, where bit 0 of N is the normal, bit 1 the velocity, bit
+// 2 the entity and bit 3 the gloss (a target that is not read is not made, and the entries
 // write the ones that are, in this order).
 //
 // The normal is in view space, packed in an octahedron: x and y in the first
 // two channels, the roughness in the third. The velocity is how far the pixel
-// moved on the screen since the last frame, in 0..1 units of the picture.
+// moved on the screen since the last frame, in 0..1 units of the picture. The
+// gloss is packed like the normal, with the normal map in it and the roughness of
+// the texture: what a reflection needs.
 
 import package::Zenith::common::{Camera, world_position, clip_position};
-import package::Zenith::surface::{material, placed_uv, is_cut};
+import package::Zenith::surface::{
+	material, placed_uv, is_cut, normal_texture, normal_sampler, orm_texture, orm_sampler, PLANAR,
+};
 
 @group(0) @binding(0) var<uniform> camera: Camera;
 
@@ -45,6 +49,8 @@ struct VertexOutput {
 	@location(2) now: vec4<f32>,
 	@location(3) before: vec4<f32>,
 	@location(4) @interpolate(flat) id: u32,
+	// In view space.
+	@location(5) place: vec3<f32>,
 }
 
 @vertex
@@ -63,6 +69,7 @@ fn vs_main(vertex: Vertex, instance: Instance) -> VertexOutput {
 	// to the last bit.
 	out.before = clip_position(camera.prev_view_proj, world_position(prev, vertex.position));
 	out.id = u32(instance.normal_0.w);
+	out.place = (camera.view * vec4<f32>(world.xyz, 0.0)).xyz;
 	return out;
 }
 
@@ -84,6 +91,35 @@ fn octahedral(n: vec3<f32>) -> vec2<f32> {
 fn packed_normal(in: VertexOutput) -> vec4<f32> {
 	let e = octahedral(normalize(in.normal));
 	return vec4<f32>(e, clamp(material.roughness, 0.0, 1.0), 0.0);
+}
+
+fn packed_gloss(in: VertexOutput) -> vec4<f32> {
+	var normal = normalize(in.normal);
+	var roughness = material.roughness;
+	let texel = textureSample(normal_texture, normal_sampler, in.uv).xyz * 2.0 - 1.0;
+	let green = textureSample(orm_texture, orm_sampler, in.uv).g;
+	// Where u and v go up in the surface, by how they change from pixel to pixel.
+	let place_x = dpdx(in.place);
+	let place_y = dpdy(in.place);
+	let uv_x = dpdx(in.uv);
+	let uv_y = dpdy(in.uv);
+	// Textures that are laid on by the place are not looked at: they would be read
+	// three times.
+	if ((material.flags & PLANAR) == 0u) {
+		roughness *= green;
+		let across_x = cross(place_y, normal);
+		let across_y = cross(normal, place_x);
+		let along_u = across_x * uv_x.x + across_y * uv_y.x;
+		let along_v = across_x * uv_x.y + across_y * uv_y.y;
+		let longest = max(dot(along_u, along_u), dot(along_v, along_v));
+		if (longest > 0.0) {
+			let up = texel.xy / max(texel.z, 0.05) * material.maps.x;
+			normal = normalize(normal + (along_u * up.x - along_v * up.y) / sqrt(longest));
+		}
+	}
+	// The varnish on top is what mirrors.
+	roughness = mix(roughness, min(roughness, material.coat.y), clamp(material.coat.x, 0.0, 1.0));
+	return vec4<f32>(octahedral(normal), clamp(roughness, 0.0, 1.0), 0.0);
 }
 
 fn velocity(in: VertexOutput) -> vec2<f32> {
@@ -110,6 +146,14 @@ struct NV { @location(0) a: vec4<f32>, @location(1) b: vec2<f32> }
 struct NE { @location(0) a: vec4<f32>, @location(1) b: vec2<u32> }
 struct VE { @location(0) a: vec2<f32>, @location(1) b: vec2<u32> }
 struct NVE { @location(0) a: vec4<f32>, @location(1) b: vec2<f32>, @location(2) c: vec2<u32> }
+struct G { @location(0) a: vec4<f32> }
+struct NG { @location(0) a: vec4<f32>, @location(1) b: vec4<f32> }
+struct VG { @location(0) a: vec2<f32>, @location(1) b: vec4<f32> }
+struct NVG { @location(0) a: vec4<f32>, @location(1) b: vec2<f32>, @location(2) c: vec4<f32> }
+struct EG { @location(0) a: vec2<u32>, @location(1) b: vec4<f32> }
+struct NEG { @location(0) a: vec4<f32>, @location(1) b: vec2<u32>, @location(2) c: vec4<f32> }
+struct VEG { @location(0) a: vec2<f32>, @location(1) b: vec2<u32>, @location(2) c: vec4<f32> }
+struct NVEG { @location(0) a: vec4<f32>, @location(1) b: vec2<f32>, @location(2) c: vec2<u32>, @location(3) d: vec4<f32> }
 
 @fragment
 fn fs_0(in: VertexOutput) {
@@ -156,4 +200,52 @@ fn fs_6(in: VertexOutput) -> VE {
 fn fs_7(in: VertexOutput) -> NVE {
 	alpha_test(in.uv);
 	return NVE(packed_normal(in), velocity(in), id_pair(in.id));
+}
+
+@fragment
+fn fs_8(in: VertexOutput) -> G {
+	alpha_test(in.uv);
+	return G(packed_gloss(in));
+}
+
+@fragment
+fn fs_9(in: VertexOutput) -> NG {
+	alpha_test(in.uv);
+	return NG(packed_normal(in), packed_gloss(in));
+}
+
+@fragment
+fn fs_10(in: VertexOutput) -> VG {
+	alpha_test(in.uv);
+	return VG(velocity(in), packed_gloss(in));
+}
+
+@fragment
+fn fs_11(in: VertexOutput) -> NVG {
+	alpha_test(in.uv);
+	return NVG(packed_normal(in), velocity(in), packed_gloss(in));
+}
+
+@fragment
+fn fs_12(in: VertexOutput) -> EG {
+	alpha_test(in.uv);
+	return EG(id_pair(in.id), packed_gloss(in));
+}
+
+@fragment
+fn fs_13(in: VertexOutput) -> NEG {
+	alpha_test(in.uv);
+	return NEG(packed_normal(in), id_pair(in.id), packed_gloss(in));
+}
+
+@fragment
+fn fs_14(in: VertexOutput) -> VEG {
+	alpha_test(in.uv);
+	return VEG(velocity(in), id_pair(in.id), packed_gloss(in));
+}
+
+@fragment
+fn fs_15(in: VertexOutput) -> NVEG {
+	alpha_test(in.uv);
+	return NVEG(packed_normal(in), velocity(in), id_pair(in.id), packed_gloss(in));
 }

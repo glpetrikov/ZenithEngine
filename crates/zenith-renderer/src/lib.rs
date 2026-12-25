@@ -23,6 +23,7 @@ pub mod passes;
 pub mod pick;
 pub mod places;
 pub mod prepare;
+pub mod reflection;
 pub mod render;
 pub mod renderer;
 pub mod settings;
@@ -101,6 +102,9 @@ pub fn add_systems(schedule: &mut Schedule) {
 			extract::extract_lights,
 		)
 			.in_set(RenderSet::Extract),
+		reflection::extract_reflection_probes
+			.after(extract::extract_cameras)
+			.in_set(RenderSet::Extract),
 		pick::collect.in_set(RenderSet::Extract),
 		pick::finish.in_set(RenderSet::Cleanup),
 		apply_settings.in_set(RenderSet::Prepare),
@@ -144,6 +148,7 @@ pub fn insert_resources(world: &mut World, renderer: Renderer, settings: RenderS
 fn init_frame_resources(world: &mut World) {
 	world.init_resource::<extract::ExtractedViews>();
 	world.init_resource::<extract::ViewFocus>();
+	world.init_resource::<reflection::ReflectionProbes>();
 	world.init_resource::<extract::ExtractedMeshes>();
 	world.init_resource::<extract::ExtractedSprites>();
 	world.init_resource::<extract::ExtractedLights>();
@@ -180,6 +185,7 @@ fn keep_resources(world: &mut zenith_world::World) {
 	// world's.
 	world.keep_resource::<extract::ExtractedViews>();
 	world.keep_resource::<extract::ViewFocus>();
+	world.keep_resource::<reflection::ReflectionProbes>();
 	world.keep_resource::<extract::ExtractedMeshes>();
 	world.keep_resource::<extract::ExtractedSprites>();
 	world.keep_resource::<extract::ExtractedLights>();
@@ -294,6 +300,7 @@ pub fn uninstall(world: &mut zenith_world::World) -> Option<Installed> {
 	// What the frame held is of no use to another world, and has buffers.
 	ecs.remove_resource::<extract::ExtractedViews>();
 	ecs.remove_resource::<extract::ViewFocus>();
+	ecs.remove_resource::<reflection::ReflectionProbes>();
 	ecs.remove_resource::<extract::ExtractedMeshes>();
 	ecs.remove_resource::<extract::ExtractedSprites>();
 	ecs.remove_resource::<extract::ExtractedLights>();

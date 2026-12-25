@@ -938,14 +938,15 @@ Every stage ends with something that can be checked.
 ### What is still missing next to HDRP
 
 With stages 17, 19, 20 and 21 done the list of effects is close to HDRP, and
-the picture still is not: the light does not bounce, metals reflect only the
-sky, and floors blur at a shallow angle (not since 25.1). Stages 25 to 33 are for
+the picture still is not: the light does not bounce (it does since 27), metals
+reflect only the sky (not since 26), and floors blur at a shallow angle (not since
+25.1). Stages 25 to 33 are for
 that. They have new numbers so that the old ones stay valid; the number is not
 the order.
 
 **The order of what is left [decided: 25.1 and 33 early; the rest proposed]:**
-17 (done), 25.1 (anisotropic filtering, done), 33 (the sample scene, done), 19, 20,
-26, 27, 28, 25.2, 29, 30, 31, 32, and only then 21 (it is expensive, and only machines with
+17 (done), 25.1 (anisotropic filtering, done), 33 (the sample scene, done), 27 and 26
+(done, before 19, as the room needed them most), 19, 20, 28, 25.2, 29, 30, 31, 32, and only then 21 (it is expensive, and only machines with
 ray tracing show it) and 24. Stage 22 goes with the scripting. The stages of
 the editor, E1 to E4 in [Editor.md](Editor.md), go beside them; E1 (Details)
 and E2 (the material editor) come first: without them what stage 17 made can
@@ -972,23 +973,44 @@ only be turned on by editing JSON.
     raw source, so it is a cache made at import, not the asset). Check: the
     memory the cache counts for the textures of the sample, and no blocks to be
     seen on a smooth wall.
-26. **Reflections.** Two parts, each useful alone. *Reflection probes*: a
-    component with a box, a picture of the surroundings blurred for each
-    roughness as `zenith.environment_light` does it, corrected by the box,
-    blended between neighbors, made again on request. *Screen-space
-    reflections*: a march in the hierarchical depth, blurred by the roughness,
-    with a history. What the screen does not have comes from the probe, and
-    what no probe covers from the sky. **[proposed]** SSR runs before
-    `zenith.opaque` on the color of the last frame, as the ambient occlusion
-    does, so the surface model mixes it in place of the reflection of the sky
-    and does not add it on top. Check: a metal ball and a wet floor in a room
-    reflect the room and not the sky.
-27. **Bounced light without ray tracing.** Steps 1 and 2 of "Lumen-like global
-    illumination" in section 23, taken out of stage 24: first screen-space GI,
-    then a grid of probes with irradiance, baked or updated a few per frame.
-    Baked lightmaps stay out: they need a second set of UVs and a long bake.
-    Check: a red wall colors the white floor beside it, and a room lit only
-    through its window is not black in the corners.
+26. **Reflections.** *Done* (`src/reflection.rs`, `src/passes/reflections.rs`,
+    `tests/reflections.rs`). Two parts, each useful alone and both in the node
+    `zenith.reflections`, which runs before `zenith.opaque`, so the surface model
+    mixes its result in place of the reflection of the sky.
+    *Reflection probes*: the component `ReflectionProbe` (`Size`, `Offset`,
+    `Blend`, `Intensity`, `Refresh`). Its picture is six views drawn by a graph of
+    its own (`probe_graph.json`), one a frame, blurred for each roughness by the
+    steps of `zenith.environment_light`, and corrected by the box. It is taken when
+    the world is loaded, when the probe is moved and when `Refresh` gets another
+    number: twice, as the second one has the bounced light at rest, and what
+    shines in it mirrors the first one. The nearest 16 are used, a smaller box
+    before a larger one.
+    *Screen-space reflections*: a ray for every fourth pixel, spread by the
+    roughness, a mean over the frames, a blur that is wider for rough surfaces. The
+    color is that of the last frame. What the screen does not have comes from the
+    probe, and what no probe covers from the sky.
+    *Not as planned*: the march goes through the depth in even steps (48 at most)
+    and not through a hierarchy; it finds things thinner than a step only by luck.
+    *Left*: what blends (glass) still mirrors the sky and the mean light of the
+    room, as the node knows only the opaque surface of a pixel.
+    Checked: a metal ball in a closed room mirrors the red and the green wall at
+    their full light and nothing of the sky; a mirror floor shows a stripe on the
+    wall at its right place with the probe out of the middle of the room; two
+    boxes on a floor stand on their pictures. It takes 0.8 to 1.1 ms at 1280 x 720
+    on an RTX 3050 Ti Laptop.
+27. **Bounced light without ray tracing.** *Done* (`src/passes/light_probes.rs`,
+    `src/passes/bounced_light.rs`, `tests/bounced_light.rs`). Steps 1 and 2 of
+    "Lumen-like global illumination" in section 23, taken out of stage 24:
+    `zenith.light_probes` keeps grids of probes around the camera, filled a few per
+    frame by rays through a coarse copy of the scene (voxels), and
+    `zenith.bounced_light` asks them for each pixel and adds what near rays on the
+    screen find. Nothing is baked. A change of the scene makes the probes hurry for
+    a while.
+    Checked: a red wall colors the white floor beside it; the corner of a room lit
+    through its window is within 30 percent of a path tracer (0.0576), and the same
+    room without the window is black; in a closed room that glows the light adds up
+    to what the sum of all bounces says, within 12 percent. Both nodes take 1.7 to
+    2.3 ms at 1280 x 720 on an RTX 3050 Ti Laptop.
 28. **Skeletal animation in the renderer.** Import of skins, joints and clips
     from glTF, skinning in a compute pass (so the depth pre-pass, the shadows
     and the opaque pass read the same vertices), the joints of the last frame
@@ -1031,8 +1053,10 @@ only be turned on by editing JSON.
     after every stage.
 
 **The limit of 16 textures.** A stage of a shader may read 16 textures, and the
-material (8) and the scene (5, and one more for a glass) take 14 of them. That is
-only what we ask for:
+material (8) and the scene (8) take all of them since stage 26: the bounced light and
+the reflections are each one texture for `zenith.opaque`, made by a pass before it, so
+no more had to be asked for. The next texture of a material or of the scene needs it.
+The 16 are only what we ask for:
 the device is opened with the limits every WebGPU device has. What the adapters
 of one laptop give (measured, with a pipeline that reads 32 textures made on
 each):
@@ -1045,7 +1069,7 @@ each):
 | OpenGL | 16 | 16 |
 
 So there is no need to save textures on DX12 and Vulkan. **[proposed]** With the
-first stage that needs more than 16 (26 or 27): one function in the renderer
+first stage that needs more than 16: one function in the renderer
 gives the limits for an adapter (up to 48 textures and as many samplers), and
 every host opens its device with it; the workshop, the editor and the tests ask
 for the default by themselves today. Where the adapter has only 16 (OpenGL,
@@ -1375,9 +1399,9 @@ number of shadowed lights is a budget, not a limit of the shader.
 | --- | --- |
 | Image based lighting from the environment picture | done (diffuse and specular from the same picture) |
 | Prefiltered specular (roughness in the mips), irradiance as spherical harmonics, the split sum with an analytic fit in place of a lookup table | done, stage 18 (`zenith.environment_light`) |
-| Reflection probes (box-projected) | planned, stage 26 |
+| Reflection probes (box-projected) | done, stage 26 (`ReflectionProbe`, `zenith.reflections`) |
 | SSAO, as GTAO (depth and normal) | done, stage 14.4 |
-| Screen-space reflections (hierarchical depth march) | planned, stage 26 |
+| Screen-space reflections | done, stage 26 (`zenith.reflections`; a march in even steps, not hierarchical) |
 | Specular occlusion from AO | done, stage 16: `zenith.ao` before `zenith.opaque`, see section 24 |
 
 **Anti-aliasing**
@@ -1415,7 +1439,7 @@ graph):
 | Order independent transparency (weighted blended) | later, if sorting is not enough |
 | Particles (compute, billboards) | later |
 | Path tracing, ray traced shadows, reflections, GI | the Hardware profile and a slow Software path tracer, section 22 | planned, stage 21 |
-| Global illumination | screen-space GI and irradiance probes planned, stage 27; the rest of it in stage 24; no baked lightmaps |
+| Global illumination | screen-space GI and irradiance probes done, stage 27; the rest of it in stage 24; no baked lightmaps |
 
 Every effect is a node with parameters in the graph, so it is off by being
 left out, and the cost is paid only when it is in. Each needs the compute and
@@ -1795,7 +1819,7 @@ in steps, each one useful alone and each a node of the graph:
 5. **Reflections** from the same cache, so metals and wet floors are lit by
    the room, not only by the sky.
 It is the biggest piece of the list and sits after the Hardware profile
-(stage 21) and the denoiser; steps 1 and 2 come earlier, as stage 27.
+(stage 21) and the denoiser; steps 1 and 2 came earlier, as stage 27 (done).
 
 ### Culling (stage 13)
 
@@ -2046,14 +2070,18 @@ What the scene showed at once:
   took in the bloom after it, and its jitter began anew every frame, so it did
   not smooth the edges at all. Loading a world took away what the editor needs
   (picking, the outline, the gizmos).
-- *The light of the room is wrong.* The whole sky lights it, through the
-  ceiling, as nothing covers the light of the environment: stages 26 and 27.
+- *The light of the room was wrong.* The whole sky lit it, through the
+  ceiling, as nothing covered the light of the environment. Repaired by stages 26
+  and 27: `docs/pictures/house` has the pictures of both.
 - *Textures take 1.4 GiB* of the memory of the GPU: 2K without compression is
   21 MiB each. Stage 25.2 makes that about a quarter, and is worth doing
   earlier than its place in the order.
 - *A model has one material*, so the furniture is split into a model for each.
-- *The Viewport of the editor* draws with the graph of the editor, without the
-  AO, the bloom and the TAA of the scene's own graph.
+- *The Viewport of the editor* drew with the graph of the editor, without the
+  AO, the bloom and the TAA of the scene's own graph. That graph has them now, with
+  the bounced light and the reflections; the grid, the gizmos and the frame are
+  drawn after them. The fog, the exposure and the grading of the scene's graph are
+  still not in it.
 
 ## 25. The camera: the sky, the color and the depth of field
 

@@ -339,6 +339,42 @@ pub enum BlurQuality {
 	High,
 }
 
+/// A place the surroundings are photographed from, for the reflections of
+/// what stands around it: the metal things in a room mirror the room, not the
+/// sky. The graph needs the node `zenith.reflections`.
+///
+/// Put it in the middle of a room, not inside of a thing, and make the box as
+/// large as the room: the picture is corrected as if the walls were there.
+/// The picture is taken when the world is loaded and when the probe is moved,
+/// not when something in the room changes: count [`refresh`](Self::refresh) up
+/// for that.
+#[derive(Component, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct ReflectionProbe {
+	/// The sides of the box in meters, along the axes of the entity.
+	pub size: [f32; 3],
+	/// The middle of the box, seen from the entity.
+	pub offset: [f32; 3],
+	/// How far outside the box it goes over into the next probe or the sky, in
+	/// meters.
+	pub blend: f32,
+	pub intensity: f32,
+	/// Another number takes the picture again.
+	pub refresh: u32,
+}
+
+impl Default for ReflectionProbe {
+	fn default() -> Self {
+		Self {
+			size: [8.0, 4.0, 8.0],
+			offset: [0.0; 3],
+			blend: 0.3,
+			intensity: 1.0,
+			refresh: 0,
+		}
+	}
+}
+
 /// Registers the components of the renderer, so worlds can save and load
 /// them.
 pub fn register_components(registry: &mut ComponentRegistry) {
@@ -350,7 +386,8 @@ pub fn register_components(registry: &mut ComponentRegistry) {
 	registry.register::<PointLight>("zenith_engine.point_light", version.clone());
 	registry.register::<SpotLight>("zenith_engine.spot_light", version.clone());
 	registry.register::<Environment>("zenith_engine.environment", version.clone());
-	registry.register::<DepthOfField>("zenith_engine.depth_of_field", version);
+	registry.register::<DepthOfField>("zenith_engine.depth_of_field", version.clone());
+	registry.register::<ReflectionProbe>("zenith_engine.reflection_probe", version);
 }
 
 #[cfg(test)]

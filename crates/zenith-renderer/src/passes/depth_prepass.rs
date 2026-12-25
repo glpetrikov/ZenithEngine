@@ -1,6 +1,6 @@
 //! `zenith.depth_prepass`: draws the depth of the opaque and masked meshes
-//! first, and with it the thin G-buffer: `normal`, `velocity` and
-//! `entity_id`.
+//! first, and with it the thin G-buffer: `normal`, `velocity`, `entity_id` and
+//! `gloss`.
 //!
 //! The pass that shades the meshes (`zenith.opaque`) is linked to the depth
 //! and draws only the front-most pixel of each, so a pixel is lit once. An
@@ -14,6 +14,8 @@
 //! - `entity_id` (`Rg16Uint`, which multisamples where a 32 bit format does
 //!   not): the number of the entity plus 1 in two halves of 16 bits (read as
 //!   one little-endian number it is the number), 0 where there is none.
+//! - `gloss` (`Rgb10a2Unorm`): like `normal`, but with the normal map and the
+//!   roughness of the textures: for `zenith.reflections`.
 //!
 //! The G-buffer is made with the samples of the MSAA setting, like the depth.
 
@@ -41,7 +43,18 @@ pub const VELOCITY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 pub const ENTITY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Uint;
 
 /// The fragment entries of `depth_prepass.wesl`, by which targets are made.
-const ENTRIES: [&str; 8] = ["fs_0", "fs_1", "fs_2", "fs_3", "fs_4", "fs_5", "fs_6", "fs_7"];
+const ENTRIES: [&str; 16] = [
+	"fs_0", "fs_1", "fs_2", "fs_3", "fs_4", "fs_5", "fs_6", "fs_7", "fs_8", "fs_9", "fs_10", "fs_11", "fs_12", "fs_13",
+	"fs_14", "fs_15",
+];
+/// The outputs that are only made when they are read, in the order of the
+/// targets.
+const LAZY: [(&str, wgpu::TextureFormat); 4] = [
+	("normal", NORMAL_FORMAT),
+	("velocity", VELOCITY_FORMAT),
+	("entity_id", ENTITY_FORMAT),
+	("gloss", NORMAL_FORMAT),
+];
 
 struct DrawItem {
 	pipeline: PipelineId,
@@ -59,8 +72,8 @@ pub struct DepthPrepass {
 	camera_layout: Option<LayoutId>,
 	group: Option<wgpu::BindGroup>,
 	items: Vec<DrawItem>,
-	/// Which of `normal`, `velocity` and `entity_id` are made.
-	bound: [bool; 3],
+	/// Which of [`LAZY`] are made.
+	bound: [bool; 4],
 }
 
 impl RenderPass for DepthPrepass {
@@ -86,6 +99,11 @@ impl RenderPass for DepthPrepass {
 				"entity_id",
 				SlotKind::Color,
 				TextureDesc::view(ENTITY_FORMAT).with_msaa().with_lazy(),
+			))
+			.output(OutputDesc::create(
+				"gloss",
+				SlotKind::Color,
+				TextureDesc::view(NORMAL_FORMAT).with_msaa().with_lazy(),
 			))
 	}
 
@@ -123,23 +141,16 @@ impl RenderPass for DepthPrepass {
 		let Some(samples) = ctx.texture_samples("depth") else {
 			return PassAction::Skip;
 		};
-		self.bound = [
-			ctx.texture("normal").is_some(),
-			ctx.texture("velocity").is_some(),
-			ctx.texture("entity_id").is_some(),
-		];
+		self.bound = LAZY.map(|(slot, _)| ctx.texture(slot).is_some());
 		let mut targets = Vec::new();
-		for (bound, format) in self
-			.bound
-			.into_iter()
-			.zip([NORMAL_FORMAT, VELOCITY_FORMAT, ENTITY_FORMAT])
-		{
+		let mut entry = 0;
+		for (bit, (bound, (_, format))) in self.bound.into_iter().zip(LAZY).enumerate() {
 			if bound {
 				targets.push(Some(format.into()));
+				entry |= 1 << bit;
 			}
 		}
-		let entry =
-			ENTRIES[usize::from(self.bound[0]) | usize::from(self.bound[1]) << 1 | usize::from(self.bound[2]) << 2];
+		let entry = ENTRIES[entry];
 		self.group = Some(ctx.bind_group(
 			&layout,
 			&[wgpu::BindGroupEntry {
@@ -198,7 +209,7 @@ impl RenderPass for DepthPrepass {
 		let indirect = meshes.and_then(|meshes| meshes.indirect.as_ref());
 		let clear = wgpu::Color::TRANSPARENT;
 		let mut colors: Vec<(&str, wgpu::Color)> = Vec::new();
-		for (bound, slot) in self.bound.into_iter().zip(["normal", "velocity", "entity_id"]) {
+		for (bound, slot) in self.bound.into_iter().zip(LAZY.map(|(slot, _)| slot)) {
 			if bound {
 				colors.push((slot, clear));
 			}

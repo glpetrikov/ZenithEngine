@@ -23,6 +23,7 @@ use super::{
 	inputs::{CameraData, EnvironmentData, LightsData, MeshesData},
 	light_shadows::LightShadowInfo,
 	shadow_tiles::{ShadowTile, lit_ranges},
+	shared_light_field::SharedField,
 };
 use crate::{
 	assets::AssetId,
@@ -33,6 +34,7 @@ use crate::{
 		PrepareContext, RenderPass, SlotKind, pass::data,
 	},
 	prepare::{InstanceData, culling::Frustum},
+	reflection::ReflectionProbes,
 	shaders,
 };
 
@@ -854,6 +856,19 @@ impl LightProbes {
 				view(sky),
 			]),
 		);
+		// For the pictures of the reflection probes.
+		if let Some(probes) = ctx.world.get_resource::<ReflectionProbes>() {
+			probes.share(SharedField {
+				uniform,
+				camera: camera.position,
+				layout: layouts.field,
+				voxels: store.voxels.clone(),
+				probes: store.probes.clone(),
+				light: store.light.clone(),
+				sight: store.sight.clone(),
+				sky: sky.clone(),
+			});
+		}
 		let fill_group = ctx.bind_group(
 			fill_layout.as_ref()?,
 			&entries([

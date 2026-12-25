@@ -1452,3 +1452,39 @@ Entities:
       - 1.0
       - 1.0
       - 1.0
+- Id: 53
+  Components:
+  - ComponentType: zenith_engine.name
+    ComponentVersion: "1.0.0"
+    Value:
+      Name: Room Reflections
+  - ComponentType: zenith_engine.reflection_probe
+    ComponentVersion: "1.0.0"
+    Value:
+      Size:
+      - 6.0
+      - 2.8
+      - 5.0
+      Offset:
+      - 0.0
+      - 0.0
+      - 0.0
+      Blend: 0.3
+      Intensity: 1.0
+      Refresh: 0
+  - ComponentType: zenith_engine.transform.v1
+    ComponentVersion: "1.1.0"
+    Value:
+      Position:
+      - 0.0
+      - 1.4
+      - 0.0
+      Orientation:
+      - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+      Scale:
+      - 1.0
+      - 1.0
+      - 1.0

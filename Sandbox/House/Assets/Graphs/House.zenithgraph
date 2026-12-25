@@ -372,6 +372,16 @@
           560.0
         ]
       }
+    },
+    {
+      "id": 34,
+      "pass": "zenith.reflections",
+      "editor": {
+        "pos": [
+          120,
+          760
+        ]
+      }
     }
   ],
   "links": [
@@ -983,6 +993,56 @@
       "to": [
         11,
         "bounced_light"
+      ]
+    },
+    {
+      "from": [
+        16,
+        "depth"
+      ],
+      "to": [
+        34,
+        "depth"
+      ]
+    },
+    {
+      "from": [
+        16,
+        "gloss"
+      ],
+      "to": [
+        34,
+        "gloss"
+      ]
+    },
+    {
+      "from": [
+        16,
+        "velocity"
+      ],
+      "to": [
+        34,
+        "velocity"
+      ]
+    },
+    {
+      "from": [
+        31,
+        "last_frame"
+      ],
+      "to": [
+        34,
+        "last_frame"
+      ]
+    },
+    {
+      "from": [
+        34,
+        "reflections"
+      ],
+      "to": [
+        3,
+        "reflections"
       ]
     }
   ]

@@ -41,6 +41,9 @@ impl RenderPass for Opaque {
 			// That of `zenith.bounced_light`: it takes the place of the light of the
 			// sky.
 			.input(InputDesc::read("bounced_light", SlotKind::Color).optional())
+			// That of `zenith.reflections`: it takes the place of the sky in what is
+			// mirrored.
+			.input(InputDesc::read("reflections", SlotKind::Color).optional())
 			.input(InputDesc::read("environment_light", SlotKind::data(data::ENVIRONMENT_LIGHT)).optional())
 			.input(InputDesc::read("light_grid", SlotKind::Buffer).optional())
 			// The depth of the pre-pass, if it is linked: then this pass draws the

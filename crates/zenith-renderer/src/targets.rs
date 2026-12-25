@@ -11,7 +11,7 @@ use bevy_ecs::{
 
 use crate::{
 	assets::AssetId,
-	extract::{ExtractedViews, ViewTarget},
+	extract::{ExtractedViews, ViewSource, ViewTarget},
 	renderer::Renderer,
 };
 
@@ -154,7 +154,12 @@ fn make(device: &wgpu::Device, size: (u32, u32), format: wgpu::TextureFormat) ->
 pub fn prepare_targets(views: Res<ExtractedViews>, renderer: Res<Renderer>, mut targets: ResMut<RenderTargets>) {
 	for view in &views.0 {
 		if let ViewTarget::Texture { id, size } = view.target {
-			targets.ensure_texture(renderer.device(), id, size, renderer.output_format());
+			// The picture of a probe is light, not what is seen.
+			let format = match view.source {
+				ViewSource::Probe => wgpu::TextureFormat::Rgba16Float,
+				_ => renderer.output_format(),
+			};
+			targets.ensure_texture(renderer.device(), id, size, format);
 		}
 	}
 }

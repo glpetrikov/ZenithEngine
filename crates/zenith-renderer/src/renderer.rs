@@ -360,5 +360,8 @@ fn builtin_graphs() -> (GraphRegistry, PassRegistry) {
 	if let Err(e) = graphs.set_editor(&passes) {
 		zenith_log::error!("The render graph of the editor cannot be read: {e}");
 	}
+	if let Err(e) = graphs.set_probe(&passes) {
+		zenith_log::error!("The render graph of the reflection probes cannot be read: {e}");
+	}
 	(graphs, passes)
 }

@@ -34,6 +34,9 @@ pub enum ViewSource {
 	/// A view the host added without an entity (the camera of the editor), by
 	/// a number of its own.
 	Host(u32),
+	/// The camera that takes the pictures of the reflection probes
+	/// ([`crate::reflection`]).
+	Probe,
 }
 
 impl ViewSource {
@@ -43,6 +46,7 @@ impl ViewSource {
 		match self {
 			Self::Entity(entity) => ViewKey(entity.to_bits()),
 			Self::Host(number) => ViewKey((1 << 63) | u64::from(number)),
+			Self::Probe => ViewKey(1 << 62),
 		}
 	}
 }
