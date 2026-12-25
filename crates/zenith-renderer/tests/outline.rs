@@ -38,9 +38,12 @@ fn frame_of(scene: &mut Scene, entity: Entity) -> (usize, usize) {
 	(frame.len(), full)
 }
 
-/// The editor graph with a cube at the origin, or without it.
+/// The editor graph with a cube at the origin, or without it. The temporal
+/// anti-aliasing does not move the camera, so that two pictures of the same
+/// thing are the same; `the_frame_does_not_shake` is the test with it.
 fn scene(cube: bool, msaa: u32) -> Option<Scene> {
 	let mut scene = Scene::new()?;
+	jitter(&mut scene, 0.0);
 	if cube {
 		scene.spawn_cube(DVec3::ZERO);
 	}
@@ -49,8 +52,18 @@ fn scene(cube: bool, msaa: u32) -> Option<Scene> {
 		msaa,
 		..RenderSettings::default()
 	});
-	scene.render_frames(30);
+	scene.render_frames(60);
 	Some(scene)
+}
+
+fn jitter(scene: &mut Scene, pixels: f32) {
+	common::edit_graph_of(scene, GraphId::EDITOR, |desc| {
+		for node in &mut desc.nodes {
+			if node.pass == "zenith.taa" {
+				node.params.insert("jitter_scale".into(), pixels.into());
+			}
+		}
+	});
 }
 
 fn cube(scene: &mut Scene) -> Entity {
@@ -63,12 +76,13 @@ fn cube(scene: &mut Scene) -> Entity {
 		.expect("the cube")
 }
 
-/// The places where two pictures differ.
+/// The places where two pictures differ, by more than the last steps of the
+/// history of the temporal anti-aliasing.
 fn same(a: &Image, b: &Image) -> Vec<usize> {
 	a.iter()
 		.zip(b)
 		.enumerate()
-		.filter(|(_, (a, b))| a != b)
+		.filter(|(_, (a, b))| (0..3).any(|channel| a[channel].abs_diff(b[channel]) > 2))
 		.map(|(i, _)| i)
 		.collect()
 }
@@ -225,7 +239,7 @@ fn the_frame_goes_through_what_is_in_front(msaa: u32) {
 
 	// A wall in front of the right half.
 	scene.spawn_box(WALL_RIGHT, WALL);
-	scene.render_frames(3);
+	scene.render_frames(60);
 	let (half, half_full) = frame_of(&mut scene, entity);
 	assert!(
 		half.abs_diff(open) * 5 < open,
@@ -238,7 +252,7 @@ fn the_frame_goes_through_what_is_in_front(msaa: u32) {
 
 	// And one in front of the other half.
 	scene.spawn_box(WALL_LEFT, WALL);
-	scene.render_frames(3);
+	scene.render_frames(60);
 	let (hidden, hidden_full) = frame_of(&mut scene, entity);
 	assert!(
 		hidden.abs_diff(open) * 5 < open,
@@ -273,6 +287,32 @@ fn the_frame_is_wider_on_a_screen_with_a_scale() {
 }
 
 #[test]
+fn the_frame_does_not_shake() {
+	let Some(mut scene) = scene(true, 4) else {
+		return;
+	};
+	jitter(&mut scene, 1.0);
+	let entity = cube(&mut scene);
+	scene.world.world_mut().insert_resource(Outlined(vec![entity]));
+	scene.render_frames(30);
+	// The jitter comes back to where it was after eight frames.
+	let pictures: Vec<Image> = (0..8)
+		.map(|_| {
+			scene.render_frames(1);
+			scene.image()
+		})
+		.collect();
+	let full = |image: &Image| image.iter().map(|&pixel| is_orange(pixel)).collect::<Vec<_>>();
+	let first = full(&pictures[0]);
+	let count = first.iter().filter(|&&full| full).count();
+	assert!(count > 100, "{count} full pixels");
+	for picture in &pictures[1..] {
+		let moved = first.iter().zip(full(picture)).filter(|(a, b)| **a != *b).count();
+		assert_eq!(moved, 0, "of {count} pixels of the frame");
+	}
+}
+
+#[test]
 fn the_edge_of_a_round_thing_is_not_seen_through_a_wall_near_it() {
 	let Some(mut scene) = scene(false, 4) else {
 		return;
@@ -288,7 +328,8 @@ fn the_edge_of_a_round_thing_is_not_seen_through_a_wall_near_it() {
 	assert!(open > 1000 && open_full * 2 > open, "{open_full} full pixels of {open}");
 	// It touches the front of this cube from inside.
 	scene.spawn_cube(DVec3::new(0.0, 0.5, 0.0));
-	scene.render_frames(5);
+	// It is loaded only now.
+	scene.render_frames(60);
 	let (hidden, hidden_full) = frame_of(&mut scene, ball);
 	assert!(hidden > 1000, "{hidden}");
 	assert_eq!(hidden_full, 0, "it is weak everywhere");

@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/outline_mask 1
+// zenith-shader: Zenith/outline_mask 2
 // Where the selected entities are in the picture, whether something stands in
 // front of them or not: 1 where one is seen, 0.5 where it is behind something,
 // 0 where there is none. The larger one wins (the blending is `max`), so the
@@ -43,6 +43,20 @@ fn vs_main(vertex: Vertex, instance: Instance) -> VertexOutput {
 	return out;
 }
 
+// The farthest of the four depths around the point. The scene was drawn with the
+// jitter, so the point is a bit to the side in it.
+fn depth_around(at: vec2<f32>) -> f32 {
+	let size = vec2<i32>(textureDimensions(scene_depth));
+	let moved = at + camera.jitter.xy * vec2<f32>(0.5, -0.5) * vec2<f32>(size);
+	let corner = vec2<i32>(floor(moved - 0.5));
+	var farthest = 1.0;
+	for (var i = 0; i < 4; i++) {
+		let texel = clamp(corner + vec2<i32>(i & 1, i >> 1u), vec2<i32>(0), size - 1);
+		farthest = min(farthest, textureLoad(scene_depth, texel, 0));
+	}
+	return farthest;
+}
+
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 	let depth = in.clip.z;
@@ -52,7 +66,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 	if (is_cut(in.uv)) {
 		discard;
 	}
-	let scene = textureLoad(scene_depth, vec2<i32>(in.clip.xy), 0);
+	let scene = depth_around(in.clip.xy);
 	// Nearer is larger.
 	let seen = depth + slope + depth * 0.0002 >= scene;
 	return vec4<f32>(select(0.5, 1.0, seen), 0.0, 0.0, 1.0);

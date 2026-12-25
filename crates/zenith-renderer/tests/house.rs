@@ -153,7 +153,9 @@ fn a_project_brings_its_graphs_and_a_world_keeps_what_the_host_needs() {
 /// cargo test -p zenith-renderer --test house -- --ignored --nocapture write_house_pictures
 /// ```
 ///
-/// The pictures of a finished stage are kept in `docs/pictures/house`.
+/// The pictures of a finished stage are kept in `docs/pictures/house`. With
+/// `HOUSE_GRAPH=editor` they are what the view of the editor shows, in
+/// `house-<camera>-editor.png`; with `HOUSE_CAMERA=Room` only one is drawn.
 #[test]
 #[ignore = "writes pictures to look at"]
 fn write_house_pictures() {
@@ -165,12 +167,20 @@ fn write_house_pictures() {
 	std::fs::create_dir_all(folder).expect("the folder");
 	let timings = GpuTimings::default();
 	scene.world.world_mut().insert_resource(timings.clone());
+	let editor = std::env::var("HOUSE_GRAPH").is_ok_and(|graph| graph == "editor");
+	let only = std::env::var("HOUSE_CAMERA").ok();
 	for (at, wanted) in (1..).zip(CAMERAS) {
+		if only.as_ref().is_some_and(|only| !wanted.ends_with(only.as_str())) {
+			continue;
+		}
 		let target = AssetId::from_bytes([at; 16]);
 		let ecs = scene.world.world_mut();
 		let mut cameras = ecs.query::<(Entity, &Name, &mut Camera, &mut IsActive)>();
 		for (_, name, mut camera, mut is_active) in cameras.iter_mut(ecs) {
 			is_active.active = name.name == wanted;
+			if editor {
+				camera.graph = Some(GraphId::EDITOR);
+			}
 			camera.target = CameraTarget::Texture {
 				id: target,
 				size: SIZE.into(),
@@ -200,7 +210,7 @@ fn write_house_pictures() {
 		for (pixel, color) in picture.pixels_mut().zip(scene.image()) {
 			*pixel = image::Rgb([color[0], color[1], color[2]]);
 		}
-		let name = wanted.replace("Camera ", "").to_lowercase();
+		let name = wanted.replace("Camera ", "").to_lowercase() + if editor { "-editor" } else { "" };
 		picture
 			.save(format!("{folder}/house-{name}.png"))
 			.expect("write the picture");

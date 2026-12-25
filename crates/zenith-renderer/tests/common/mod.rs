@@ -38,13 +38,13 @@ pub fn id_of(registry: &AssetRegistry, path: &str) -> AssetId {
 
 /// Changes the built-in graph.
 pub fn edit_graph(scene: &mut Scene, change: impl FnOnce(&mut GraphDesc)) {
+	edit_graph_of(scene, GraphId::BUILTIN, change);
+}
+
+/// Changes the graph `id`.
+pub fn edit_graph_of(scene: &mut Scene, id: GraphId, change: impl FnOnce(&mut GraphDesc)) {
 	let mut renderer = scene.world.world_mut().resource_mut::<Renderer>();
-	let mut desc = renderer
-		.graphs()
-		.get(GraphId::BUILTIN)
-		.expect("the built-in graph")
-		.desc
-		.clone();
+	let mut desc = renderer.graphs().get(id).expect("the graph").desc.clone();
 	change(&mut desc);
 	renderer.set_graph(desc);
 }

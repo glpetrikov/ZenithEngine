@@ -3,6 +3,8 @@
 //!
 //! They draw lines over what the passes before drew and are in the graph
 //! [`GraphId::EDITOR`](crate::graph::GraphId::EDITOR), not in the built-in one.
+//! They come after the temporal anti-aliasing there, which would blur them: a
+//! line smooths its own edges, and does not have the jitter of the camera.
 //! The grid and the outline have a depth test; the gizmos are drawn over
 //! everything (`on_top`), as a handle inside a model could not be taken.
 //!
@@ -26,6 +28,7 @@ use crate::{
 	},
 	prepare::PreparedViews,
 	shaders,
+	targets::DisplayScale,
 };
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -105,19 +108,29 @@ pub fn box_corners(min: Vec3, max: Vec3) -> [Vec3; 8] {
 	})
 }
 
-/// A vertex of a line, relative to the camera.
+/// The width of a line in pixels of a screen at 100 percent.
+const LINE_WIDTH: f32 = 1.5;
+const GRID_WIDTH: f32 = 1.0;
+
+/// A line, relative to the camera. The vertex shader makes a strip of it.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
-struct LineVertex {
-	position: [f32; 3],
+struct LineInstance {
+	from: [f32; 3],
+	to: [f32; 3],
 	color: [f32; 4],
+	/// In pixels of the target.
+	width: f32,
+	/// 1: a surface in the plane of the line hides it (the grid under a floor),
+	/// 0: it does not.
+	sunk: f32,
 }
 
-impl LineVertex {
+impl LineInstance {
 	const LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
 		array_stride: size_of::<Self>() as wgpu::BufferAddress,
-		step_mode: wgpu::VertexStepMode::Vertex,
-		attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4],
+		step_mode: wgpu::VertexStepMode::Instance,
+		attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32, 4 => Float32],
 	};
 }
 
@@ -151,12 +164,13 @@ impl Lines {
 		Ok(())
 	}
 
-	/// Gets ready to draw the lines `make` gives; it is told where the camera
-	/// is.
+	/// Gets ready to draw the lines `make` gives, `width` pixels wide on a
+	/// screen at 100 percent; it is told where the camera is.
 	fn prepare(
 		&mut self,
 		ctx: &mut PrepareContext<'_>,
-		make: impl FnOnce(&PrepareContext<'_>, DVec3) -> Vec<LineVertex>,
+		width: f32,
+		make: impl FnOnce(&PrepareContext<'_>, DVec3) -> Vec<LineInstance>,
 	) -> PassAction {
 		self.pipeline = None;
 		self.camera_group = None;
@@ -180,17 +194,24 @@ impl Lines {
 		let Some(layout) = ctx.cache.get_layout(layout_id).cloned() else {
 			return PassAction::Skip;
 		};
-		let vertices = make(ctx, position);
-		if vertices.is_empty() {
+		let mut lines = make(ctx, position);
+		if lines.is_empty() {
 			return PassAction::Skip;
 		}
-		self.count = u32::try_from(vertices.len()).unwrap_or(u32::MAX);
+		let display = ctx
+			.world
+			.get_resource::<DisplayScale>()
+			.map_or(1.0, |scale| scale.0.clamp(0.25, 8.0));
+		for line in &mut lines {
+			line.width = width * display;
+		}
+		self.count = u32::try_from(lines.len()).unwrap_or(u32::MAX);
 		// A new buffer every frame: the views of a frame are recorded one
 		// after the other and submitted together, so one that is written
 		// again would show the last view's lines in all of them.
 		self.buffer = Some(ctx.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
 			label: Some("Zenith Lines"),
-			contents: bytemuck::cast_slice(&vertices),
+			contents: bytemuck::cast_slice(&lines),
 			usage: wgpu::BufferUsages::VERTEX,
 		}));
 		self.camera_group = Some(ctx.bind_group(
@@ -202,7 +223,7 @@ impl Lines {
 		));
 		let key = PipelineKey {
 			layouts: vec![layout_id],
-			vertex_buffers: vec![LineVertex::LAYOUT],
+			vertex_buffers: vec![LineInstance::LAYOUT],
 			targets: vec![Some(wgpu::ColorTargetState {
 				format,
 				blend: Some(wgpu::BlendState::ALPHA_BLENDING),
@@ -220,7 +241,7 @@ impl Lines {
 				bias: wgpu::DepthBiasState::default(),
 			}),
 			primitive: wgpu::PrimitiveState {
-				topology: wgpu::PrimitiveTopology::LineList,
+				topology: wgpu::PrimitiveTopology::TriangleStrip,
 				..wgpu::PrimitiveState::default()
 			},
 			multisample: wgpu::MultisampleState {
@@ -248,19 +269,20 @@ impl Lines {
 		pass.set_pipeline(pipeline);
 		pass.set_bind_group(0, group, &[]);
 		pass.set_vertex_buffer(0, buffer.slice(..));
-		pass.draw(0..self.count, 0..1);
+		pass.draw(0..4, 0..self.count);
 		Ok(())
 	}
 }
 
 /// A line from `from` to `to`, seen from `camera`.
-fn push(vertices: &mut Vec<LineVertex>, camera: DVec3, from: DVec3, to: DVec3, color: [f32; 4]) {
-	for point in [from, to] {
-		vertices.push(LineVertex {
-			position: (point - camera).as_vec3().to_array(),
-			color,
-		});
-	}
+fn push(lines: &mut Vec<LineInstance>, camera: DVec3, from: DVec3, to: DVec3, color: [f32; 4]) {
+	lines.push(LineInstance {
+		from: (from - camera).as_vec3().to_array(),
+		to: (to - camera).as_vec3().to_array(),
+		color,
+		width: 1.0,
+		sunk: 0.0,
+	});
 }
 
 fn pass_description(name: &'static str, display: &'static str) -> PassDesc {
@@ -309,7 +331,8 @@ impl RenderPass for Grid {
 
 	fn prepare(&mut self, ctx: &mut PrepareContext<'_>) -> PassAction {
 		let extent = self.extent;
-		self.lines.prepare(ctx, |_, camera| grid_lines(camera, extent))
+		self.lines
+			.prepare(ctx, GRID_WIDTH, |_, camera| grid_lines(camera, extent))
 	}
 
 	fn exec(&self, ctx: &mut ExecContext<'_>) -> ZResult<()> {
@@ -318,8 +341,8 @@ impl RenderPass for Grid {
 }
 
 /// The lines of the grid around `camera`, one unit apart.
-fn grid_lines(camera: DVec3, extent: i64) -> Vec<LineVertex> {
-	let mut vertices = Vec::new();
+fn grid_lines(camera: DVec3, extent: i64) -> Vec<LineInstance> {
+	let mut lines = Vec::new();
 	let (cx, cz) = (camera.x.floor() as i64, camera.z.floor() as i64);
 	let reach = extent as f64;
 	let fade = |distance: f64| (1.0 - distance / reach).clamp(0.0, 1.0) as f32;
@@ -352,10 +375,13 @@ fn grid_lines(camera: DVec3, extent: i64) -> Vec<LineVertex> {
 					DVec3::new(end, 0.0, line_position),
 				)
 			};
-			push(&mut vertices, camera, from, to, color);
+			push(&mut lines, camera, from, to, color);
+			if let Some(line) = lines.last_mut() {
+				line.sunk = 1.0;
+			}
 		}
 	}
-	vertices
+	lines
 }
 
 /// `editor.gizmos`: the lines in [`GizmoLines`].
@@ -380,14 +406,14 @@ impl RenderPass for Gizmos {
 	}
 
 	fn prepare(&mut self, ctx: &mut PrepareContext<'_>) -> PassAction {
-		self.lines.prepare(ctx, |ctx, camera| {
-			let mut vertices = Vec::new();
+		self.lines.prepare(ctx, LINE_WIDTH, |ctx, camera| {
+			let mut found = Vec::new();
 			if let Some(lines) = ctx.world.get_resource::<GizmoLines>() {
 				for line in &lines.0 {
-					push(&mut vertices, camera, line.from, line.to, line.color);
+					push(&mut found, camera, line.from, line.to, line.color);
 				}
 			}
-			vertices
+			found
 		})
 	}
 
@@ -427,14 +453,14 @@ impl RenderPass for Outline {
 				boxes.push(box_corners(min, max).map(|corner| mesh.position + (mesh.linear * corner).as_dvec3()));
 			}
 		}
-		self.lines.prepare(ctx, |_, camera| {
-			let mut vertices = Vec::new();
+		self.lines.prepare(ctx, LINE_WIDTH, |_, camera| {
+			let mut found = Vec::new();
 			for corners in &boxes {
 				for (a, b) in BOX_EDGES {
-					push(&mut vertices, camera, corners[a], corners[b], OUTLINE_COLOR);
+					push(&mut found, camera, corners[a], corners[b], OUTLINE_COLOR);
 				}
 			}
-			vertices
+			found
 		})
 	}
 
@@ -463,14 +489,19 @@ mod tests {
 
 	#[test]
 	fn the_grid_has_a_line_each_way_for_every_unit_and_colors_the_axes() {
-		let vertices = grid_lines(DVec3::new(0.5, 3.0, 0.5), 4);
-		// 9 lines each way, 2 vertices each (the ones that fade to nothing are
-		// left out: none at this extent).
-		assert!(vertices.len() <= 9 * 2 * 2);
-		assert!(vertices.iter().any(|v| v.color[..3] == AXIS_X_COLOR));
-		assert!(vertices.iter().any(|v| v.color[..3] == AXIS_Z_COLOR));
+		let lines = grid_lines(DVec3::new(0.5, 3.0, 0.5), 4);
+		// 9 lines each way (the ones that fade to nothing are left out: none at
+		// this extent).
+		assert!(lines.len() <= 9 * 2);
+		assert!(lines.iter().any(|line| line.color[..3] == AXIS_X_COLOR));
+		assert!(lines.iter().any(|line| line.color[..3] == AXIS_Z_COLOR));
 		// Relative to the camera: the ground is 3 units below it.
-		assert!(vertices.iter().all(|v| (v.position[1] + 3.0).abs() < 1e-6));
+		assert!(
+			lines
+				.iter()
+				.flat_map(|line| [line.from, line.to])
+				.all(|end| (end[1] + 3.0).abs() < 1e-6)
+		);
 	}
 
 	#[test]
