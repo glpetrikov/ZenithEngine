@@ -13,10 +13,11 @@ use glam::{Quat, Vec3};
 use zenith_components::{IsActive, Name, Transform};
 use zenith_filesystem::{Project, ZPath};
 use zenith_renderer::{
-	GpuCache, ProjectRes, RenderSettings, Renderer,
+	DebugShow, DebugViews, GpuCache, ProjectRes, RenderSettings, Renderer,
 	assets::{AssetId, AssetRegistry, builtin, json::MaterialData},
 	components::{Camera, CameraTarget, Decal, DirectionalLight, Environment, Model},
-	extract::ExtraViews,
+	debug_view::DebugView,
+	extract::{ExtraViews, ViewSource},
 	graph::{GraphDesc, GraphId, Severity, SlotRef},
 	pick::{Outlined, PickRequest, PickResult},
 	targets::{DisplayScale, RenderTargets},
@@ -279,4 +280,92 @@ fn write_house_pictures() {
 			eprintln!("  {ms:6.2} ms  {node}");
 		}
 	}
+}
+
+/// Writes every debug view of the camera in `HOUSE_CAMERA` (`Room` if there is
+/// none), two in a row, to `target/tmp/house-<camera>-debug.png`:
+///
+/// ```text
+/// cargo test -p zenith-renderer --test house -- --ignored --nocapture write_house_debug_views
+/// ```
+#[test]
+#[ignore = "writes pictures to look at"]
+#[allow(clippy::cast_possible_truncation)] // ten small pictures
+fn write_house_debug_views() {
+	const SIZE: (u32, u32) = (896, 504);
+	let Some(mut scene) = scene() else {
+		return;
+	};
+	let timings = GpuTimings::default();
+	scene.world.world_mut().insert_resource(timings.clone());
+	let wanted = std::env::var("HOUSE_CAMERA").unwrap_or_else(|_| "Room".into());
+	let target = AssetId::from_bytes([9; 16]);
+	let ecs = scene.world.world_mut();
+	let mut seen_by = None;
+	for (entity, name, mut camera, mut is_active) in
+		ecs.query::<(Entity, &Name, &mut Camera, &mut IsActive)>().iter_mut(ecs)
+	{
+		is_active.active = name.name.ends_with(&wanted);
+		if is_active.active {
+			seen_by = Some(entity);
+		}
+		camera.target = CameraTarget::Texture {
+			id: target,
+			size: SIZE.into(),
+		};
+	}
+	let camera = seen_by.expect("the camera");
+	scene.render_frames(2);
+	while scene.world.world().resource::<GpuCache>().pending() > 0 {
+		scene.render_frames(1);
+	}
+	scene.target = scene
+		.world
+		.world()
+		.resource::<RenderTargets>()
+		.texture_target(target)
+		.expect("the camera has drawn");
+	let mut sheet = image::RgbImage::new(SIZE.0 * 2 + 8, (SIZE.1 + 8) * DebugShow::ALL.len().div_ceil(2) as u32);
+	for (i, show) in (0..).zip(DebugShow::ALL) {
+		let view = match show {
+			DebugShow::Depth => DebugView::new(show.clone()).with("high", 12.0),
+			DebugShow::Lights => DebugView::new(show.clone()).with("high", 8.0),
+			_ => show.clone().into(),
+		};
+		let ecs = scene.world.world_mut();
+		ecs.resource_mut::<DebugViews>().set(ViewSource::Entity(camera), view);
+		scene.render_frames(4);
+		timings.reset();
+		scene.render_frames(12);
+		scene.wait_for_gpu();
+		// For the velocity: the camera goes sideways, all in one frame.
+		if show == DebugShow::Velocity {
+			let mut place = scene.world.world_mut().get_mut::<Transform>(camera).expect("its place");
+			place.position.x += 0.03;
+			scene.render_frames(1);
+		}
+		let (left, top) = (i % 2 * (SIZE.0 + 8), i / 2 * (SIZE.1 + 8));
+		for (at, color) in (0..).zip(scene.image()) {
+			sheet.put_pixel(
+				left + at % SIZE.0,
+				top + at / SIZE.0,
+				image::Rgb([color[0], color[1], color[2]]),
+			);
+		}
+		let of = |name: &str| {
+			let found = timings.averages().into_iter().filter(|(label, _)| label.contains(name));
+			found.map(|(_, ms)| ms).sum::<f64>()
+		};
+		eprintln!(
+			"{show:?}: {:.2} ms, the copy {:.2} ms",
+			of("Debug View"),
+			of("Debug Tap")
+		);
+	}
+	let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp");
+	std::fs::create_dir_all(folder).expect("the folder");
+	let name = wanted.to_lowercase();
+	sheet
+		.save(format!("{folder}/house-{name}-debug.png"))
+		.expect("write the picture");
 }

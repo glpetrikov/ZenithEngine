@@ -137,6 +137,17 @@ final grade) is part of the plan.
   after `tonemap`, with `depth` from `resolve`) colors each pixel by the number of
   lights in its cell, and `LightGridStats` in the world gives the mean and the most
   over the cells that hold any.
+- **Lines (stage 20).** The resource `DebugDraw`: lines, boxes, spheres, circles,
+  arrows, frustums and grids in the world, with a width in pixels, hidden by
+  things or seen through them (`Stroke::on_top`), for one frame or for some
+  seconds (`Stroke::lasting`). The node `zenith.lines` (before `tonemap`) draws
+  them and is skipped while there are none.
+- **Debug views (stage 20).** The resource `DebugViews` says what a view shows in
+  place of its picture: the depth, normals, roughness, velocity, a color for
+  each entity, overdraw, the lights of a cell, the cascades, mip levels, a
+  wireframe, or any texture output of its graph (`DebugShow::Slot`). The palette
+  and the range are parameters of the node `zenith.debug_view`, which is put into a
+  copy of the graph only while it is asked for.
 - **Selection frame.** `pick::Outlined` (the entities to frame, written by the
   editor every frame) and the node `zenith.outline` after `tonemap` in the editor
   graph: an orange frame (`color`, `width`) outside the selected entities, seen
@@ -175,7 +186,7 @@ post-processing, in steps: 14.1 exposure and tone mapping, 14.2 bloom and lens
 effects, 14.3 anti-aliasing, 14.4 SSAO and fog, 14.5 color grading, 14.6 motion
 blur and physical bokeh, 14.7 outline and picking, 15 depth of field, 16 PBR
 model, 17 PBR detail, 18 shadows and ambient light, 19 atmosphere, volumetric
-fog and decals (done), 20 line rendering and debug views, 21 Software/Hardware graphs,
+fog and decals (done), 20 line rendering and debug views (done), 21 Software/Hardware graphs,
 22 scriptable passes (after the scripting), 23 later, 24 the big
 ones. What is missing next to HDRP is in the stages after them: 25 sharp and small
 textures (done), 26 reflections (done), 27 bounced light without ray tracing (done), 28 skeletal

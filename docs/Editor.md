@@ -207,5 +207,6 @@ the colliders can be edited there.
 ## Left out for now
 
 Undo, copy and paste of nodes in the graph editor, a view of the textures of a
-graph (stage 20 of the renderer plan), renaming a graph, snapping nodes to a
+graph and a Debug view menu (the renderer has both since its stage 20:
+`DebugViews`, `DebugShow::Slot` for a click on a pin), renaming a graph, snapping nodes to a
 grid and an auto-layout button, the Game panel, a silhouette outline.

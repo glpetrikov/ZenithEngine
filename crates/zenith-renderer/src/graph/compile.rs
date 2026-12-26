@@ -195,6 +195,27 @@ impl CompiledGraph {
 		self.physical.len()
 	}
 
+	/// Changes the parameters of a node, of the pass `type_name`, as it runs.
+	pub(crate) fn set_params(
+		&mut self,
+		node: NodeId,
+		type_name: &str,
+		params: &serde_json::Map<String, serde_json::Value>,
+		passes: &PassRegistry,
+	) {
+		let (Some(pass), Some(node)) = (passes.get(type_name), self.nodes.iter_mut().find(|n| n.id == node)) else {
+			return;
+		};
+		let (values, warnings) = ParamMap::resolve(pass, params);
+		for warning in warnings {
+			zenith_log::warn!("{}: {warning}", node.label);
+		}
+		if let Err(e) = node.pass.set_params(&values) {
+			zenith_log::warn!("{}: {e}", node.label);
+		}
+		node.params = values;
+	}
+
 	/// The parameters of a node.
 	pub fn params(&self, node: NodeId) -> Option<&ParamMap> {
 		self.nodes.iter().find(|n| n.id == node).map(|n| &n.params)

@@ -393,6 +393,16 @@
           760
         ]
       }
+    },
+    {
+      "id": 36,
+      "pass": "zenith.lines",
+      "editor": {
+        "pos": [
+          1850,
+          420
+        ]
+      }
     }
   ],
   "links": [
@@ -862,8 +872,8 @@
         "color"
       ],
       "to": [
-        4,
-        "hdr"
+        36,
+        "color"
       ]
     },
     {
@@ -1134,6 +1144,26 @@
       "to": [
         34,
         "decals"
+      ]
+    },
+    {
+      "from": [
+        17,
+        "resolved_depth"
+      ],
+      "to": [
+        36,
+        "depth"
+      ]
+    },
+    {
+      "from": [
+        36,
+        "color"
+      ],
+      "to": [
+        4,
+        "hdr"
       ]
     }
   ]

@@ -12,6 +12,7 @@ use bevy_ecs::{change_detection::Mut, resource::Resource, world::World};
 use crate::{
 	cache::GpuCache,
 	components::ClearMode,
+	debug_view::DebugViews,
 	extract::{ExtractedViews, ViewTarget},
 	graph::{Frame, ViewInfo},
 	prepare::views::PreparedViews,
@@ -58,8 +59,13 @@ fn draw(world: &World, renderer: &mut Renderer, cache: &mut GpuCache) {
 		return;
 	};
 	let targets = world.get_resource::<RenderTargets>();
+	let debug = world.get_resource::<DebugViews>();
 
 	let parts = renderer.parts();
+	parts.graphs.retain_debug(|key| {
+		let mut shown = views.0.iter().filter(|view| view.key() == key);
+		shown.any(|view| debug.is_some_and(|debug| debug.get(view.source).is_some()))
+	});
 	let mut encoder = parts.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
 		label: Some("Zenith Frame"),
 	});
@@ -97,8 +103,16 @@ fn draw(world: &World, renderer: &mut Renderer, cache: &mut GpuCache) {
 			viewport: view.viewport,
 			clear,
 		};
-		match parts.graphs.resolve(view.graph) {
-			Some((_, graph)) => {
+		if let Some(shown) = debug.and_then(|debug| debug.get(view.source)) {
+			parts.graphs.prepare_debug(view.graph, view.key(), shown, parts.passes);
+		}
+		let graph = if parts.graphs.debug(view.key()).is_some() {
+			parts.graphs.debug(view.key())
+		} else {
+			parts.graphs.resolve(view.graph).map(|(_, graph)| graph)
+		};
+		match graph {
+			Some(graph) => {
 				let mut frame = Frame {
 					device: parts.device,
 					queue: parts.queue,

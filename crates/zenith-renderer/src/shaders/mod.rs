@@ -54,10 +54,14 @@ pub const AERIAL: &str = "Zenith/aerial";
 pub const DECALS: &str = "Zenith/decals";
 /// Sprites.
 pub const SPRITE: &str = "Zenith/sprite";
-/// Lines (the grid, the gizmos and the outline of the editor).
+/// Lines (`DebugDraw`, and the grid, the gizmos and the outline of the editor).
 pub const LINES: &str = "Zenith/lines";
 /// The sorting of the lights into a grid (a compute shader).
 pub const LIGHT_CULL: &str = "Zenith/light_cull";
+/// What a debug view shows, as colors.
+pub const DEBUG_VIEW: &str = "Zenith/debug_view";
+/// The debug views that draw the meshes again.
+pub const DEBUG_MESH: &str = "Zenith/debug_mesh";
 /// Fast approximate anti-aliasing.
 pub const FXAA: &str = "Zenith/fxaa";
 /// Morphological anti-aliasing.
@@ -116,7 +120,7 @@ pub const COMPRESS_SOURCE: &str = include_str!("compress.wesl");
 pub const MAGENTA: &str = "Zenith/magenta";
 
 /// The engine's copies, by name.
-pub const ENGINE: [(&str, &str); 46] = [
+pub const ENGINE: [(&str, &str); 48] = [
 	(COMMON, include_str!("common.wesl")),
 	(BRDF, include_str!("brdf.wesl")),
 	(SURFACE, include_str!("surface.wesl")),
@@ -162,6 +166,8 @@ pub const ENGINE: [(&str, &str); 46] = [
 	(GBUFFER_RESOLVE, include_str!("gbuffer_resolve.wesl")),
 	(OUTLINE, include_str!("outline.wesl")),
 	(OUTLINE_MASK, include_str!("outline_mask.wesl")),
+	(DEBUG_VIEW, include_str!("debug_view.wesl")),
+	(DEBUG_MESH, include_str!("debug_mesh.wesl")),
 	(MAGENTA, include_str!("magenta.wesl")),
 ];
 

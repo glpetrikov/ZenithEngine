@@ -8,10 +8,14 @@ use zenith_error::ZResult;
 
 use super::{
 	compile::{CompiledGraph, Diagnostic, Severity, compile},
-	desc::GraphDesc,
+	desc::{GraphDesc, NodeId},
+	exec::ViewKey,
 	pass::PassRegistry,
 };
-use crate::assets::AssetId;
+use crate::{
+	assets::AssetId,
+	debug_view::{self, DebugView},
+};
 
 /// A graph: the id of its asset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -55,6 +59,18 @@ pub struct GraphEntry {
 	pub compiled: Option<CompiledGraph>,
 	/// What the last compiling found.
 	pub diagnostics: Vec<Diagnostic>,
+	/// Counts the times it was set.
+	version: u64,
+}
+
+/// The graph of a view that shows something else than its picture.
+struct DebugGraph {
+	/// What it was made from.
+	from: (GraphId, u64),
+	view: DebugView,
+	/// It, and its node `zenith.debug_view`. `None`: the graph has not what is
+	/// asked for.
+	made: Option<(CompiledGraph, NodeId)>,
 }
 
 /// The graphs of the renderer, compiled.
@@ -62,6 +78,7 @@ pub struct GraphEntry {
 pub struct GraphRegistry {
 	graphs: HashMap<GraphId, GraphEntry>,
 	main: Option<GraphId>,
+	debug: HashMap<ViewKey, DebugGraph>,
 }
 
 impl GraphRegistry {
@@ -91,7 +108,9 @@ impl GraphRegistry {
 			desc: desc.clone(),
 			compiled: None,
 			diagnostics: Vec::new(),
+			version: 0,
 		});
+		entry.version += 1;
 		entry.desc = desc;
 		if compiled.is_some() {
 			entry.compiled = compiled;
@@ -162,6 +181,68 @@ impl GraphRegistry {
 			.find(|id| self.graphs.get(id).is_some_and(|entry| entry.compiled.is_some()))?;
 		let compiled = self.graphs.get_mut(&id)?.compiled.as_mut()?;
 		Some((id, compiled))
+	}
+
+	/// Makes the graph for the view `key` ready that shows `view` in place of
+	/// the picture of the graph [`resolve`](Self::resolve) gives for `wanted`:
+	/// [`debug`](Self::debug) has it then, if that graph has what is asked for (the
+	/// log says so once if it has not).
+	pub(crate) fn prepare_debug(
+		&mut self,
+		wanted: Option<GraphId>,
+		key: ViewKey,
+		view: &DebugView,
+		passes: &PassRegistry,
+	) {
+		let Some((id, _)) = self.resolve(wanted) else {
+			return;
+		};
+		let Some(entry) = self.graphs.get(&id) else {
+			return;
+		};
+		let from = (id, entry.version);
+		if let Some(debug) = self.debug.get_mut(&key)
+			&& debug.from == from
+			&& debug.view.show == view.show
+		{
+			// Another palette or range is no other graph: nothing begins anew.
+			if debug.view.params != view.params {
+				debug.view = view.clone();
+				if let (Some((compiled, node)), Ok((desc, _))) =
+					(&mut debug.made, debug_view::graph_with(&entry.desc, passes, view))
+					&& let Some(desc) = desc.node(*node)
+				{
+					compiled.set_params(*node, &desc.pass, &desc.params, passes);
+				}
+			}
+		} else {
+			let name = &entry.desc.name;
+			let made = debug_view::graph_with(&entry.desc, passes, view)
+				.map_err(|message| zenith_log::warn!("{name:?} cannot show {:?}: {message}", view.show))
+				.ok()
+				.and_then(|(desc, node)| {
+					compile(&desc, passes)
+						.map_err(|found| {
+							for diagnostic in found {
+								zenith_log::warn!("{name:?} cannot show {:?}: {diagnostic}", view.show);
+							}
+						})
+						.ok()
+						.map(|compiled| (compiled, node))
+				});
+			let view = view.clone();
+			self.debug.insert(key, DebugGraph { from, view, made });
+		}
+	}
+
+	/// The graph [`prepare_debug`](Self::prepare_debug) made for the view `key`.
+	pub(crate) fn debug(&mut self, key: ViewKey) -> Option<&mut CompiledGraph> {
+		self.debug.get_mut(&key)?.made.as_mut().map(|(compiled, _)| compiled)
+	}
+
+	/// Forgets the graphs of the views that show their picture again.
+	pub(crate) fn retain_debug(&mut self, stays: impl Fn(ViewKey) -> bool) {
+		self.debug.retain(|&key, _| stays(key));
 	}
 
 	/// The ids of the graphs, in a fixed order.

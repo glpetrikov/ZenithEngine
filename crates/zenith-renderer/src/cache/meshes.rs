@@ -134,12 +134,13 @@ impl GpuMesh {
 		let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
 			label: Some(&format!("{label} vertices")),
 			contents: bytemuck::cast_slice(vertices),
-			usage: wgpu::BufferUsages::VERTEX,
+			// Storage: the debug view of the triangles reads them by hand.
+			usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE,
 		});
 		let indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
 			label: Some(&format!("{label} indices")),
 			contents: bytemuck::cast_slice(indices),
-			usage: wgpu::BufferUsages::INDEX,
+			usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::STORAGE,
 		});
 		Self {
 			bytes: vertices.size() + indices.size(),

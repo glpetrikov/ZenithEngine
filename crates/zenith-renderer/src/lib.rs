@@ -16,6 +16,8 @@
 pub mod assets;
 pub mod cache;
 pub mod components;
+pub mod debug_draw;
+pub mod debug_view;
 pub mod depth;
 pub mod extract;
 pub mod graph;
@@ -41,6 +43,8 @@ use bevy_ecs::{
 };
 pub use cache::{CacheSettings, GpuCache};
 pub use components::register_components;
+pub use debug_draw::{DebugDraw, Stroke};
+pub use debug_view::{DebugShow, DebugViews};
 pub use prepare::ProjectRes;
 pub use render::ClearColor;
 pub use renderer::Renderer;
@@ -108,6 +112,8 @@ pub fn add_systems(schedule: &mut Schedule) {
 			.in_set(RenderSet::Extract),
 		pick::collect.in_set(RenderSet::Extract),
 		pick::finish.in_set(RenderSet::Cleanup),
+		debug_draw::begin.in_set(RenderSet::Extract),
+		debug_draw::end.in_set(RenderSet::Cleanup),
 		apply_settings.in_set(RenderSet::Prepare),
 		(
 			prepare::assets::load_shaders.run_if(resource_exists::<GpuCache>),
@@ -164,6 +170,8 @@ fn init_frame_resources(world: &mut World) {
 	world.init_resource::<targets::DisplayScale>();
 	world.init_resource::<prepare::SpriteLists>();
 	world.init_resource::<prepare::ReloadShaders>();
+	world.init_resource::<debug_draw::DebugDraw>();
+	world.init_resource::<debug_view::DebugViews>();
 	world.init_resource::<passes::editor::GizmoLines>();
 	world.init_resource::<passes::editor::EditorSelection>();
 }
@@ -204,6 +212,8 @@ fn keep_resources(world: &mut zenith_world::World) {
 	world.keep_resource::<pick::PickResult>();
 	world.keep_resource::<pick::PickInbox>();
 	world.keep_resource::<pick::Outlined>();
+	world.keep_resource::<debug_draw::DebugDraw>();
+	world.keep_resource::<debug_view::DebugViews>();
 	world.keep_resource::<passes::editor::GizmoLines>();
 	world.keep_resource::<passes::editor::EditorSelection>();
 }
@@ -275,6 +285,7 @@ pub struct Installed {
 	clear: ClearColor,
 	targets: targets::RenderTargets,
 	extra_views: extract::ExtraViews,
+	debug_views: debug_view::DebugViews,
 }
 
 impl Installed {
@@ -299,6 +310,7 @@ pub fn uninstall(world: &mut zenith_world::World) -> Option<Installed> {
 		clear: ecs.remove_resource::<ClearColor>().unwrap_or_default(),
 		targets: ecs.remove_resource::<targets::RenderTargets>().unwrap_or_default(),
 		extra_views: ecs.remove_resource::<extract::ExtraViews>().unwrap_or_default(),
+		debug_views: ecs.remove_resource::<debug_view::DebugViews>().unwrap_or_default(),
 	};
 	// What the frame held is of no use to another world, and has buffers.
 	ecs.remove_resource::<extract::ExtractedViews>();
@@ -311,6 +323,7 @@ pub fn uninstall(world: &mut zenith_world::World) -> Option<Installed> {
 	ecs.remove_resource::<prepare::PreparedViews>();
 	ecs.remove_resource::<prepare::DrawLists>();
 	ecs.remove_resource::<prepare::SpriteLists>();
+	ecs.remove_resource::<debug_draw::DebugDraw>();
 	ecs.remove_resource::<passes::editor::GizmoLines>();
 	ecs.remove_resource::<passes::editor::EditorSelection>();
 	Some(installed)
@@ -326,6 +339,7 @@ pub fn install_again(world: &mut zenith_world::World, installed: Installed) {
 		clear,
 		targets,
 		extra_views,
+		debug_views,
 	} = installed;
 	keep_resources(world);
 	let ecs = world.world_mut();
@@ -335,5 +349,6 @@ pub fn install_again(world: &mut zenith_world::World, installed: Installed) {
 	ecs.insert_resource(clear);
 	ecs.insert_resource(targets);
 	ecs.insert_resource(extra_views);
+	ecs.insert_resource(debug_views);
 	init_frame_resources(ecs);
 }

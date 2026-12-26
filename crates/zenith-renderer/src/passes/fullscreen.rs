@@ -33,6 +33,10 @@ pub enum In<'a> {
 	DepthMs(&'a wgpu::TextureView),
 	/// A multisampled color texture.
 	ColorMs(&'a wgpu::TextureView),
+	/// A texture of whole numbers.
+	Uint(&'a wgpu::TextureView),
+	/// The same multisampled.
+	UintMs(&'a wgpu::TextureView),
 	/// A 3D color texture that can be filtered.
 	Volume(&'a wgpu::TextureView),
 	/// A storage buffer that is only read.
@@ -131,6 +135,8 @@ impl Steps {
 				In::Depth(_) => texture(wgpu::TextureSampleType::Depth, false),
 				In::DepthMs(_) => texture(wgpu::TextureSampleType::Depth, true),
 				In::ColorMs(_) => texture(wgpu::TextureSampleType::Float { filterable: false }, true),
+				In::Uint(_) => texture(wgpu::TextureSampleType::Uint, false),
+				In::UintMs(_) => texture(wgpu::TextureSampleType::Uint, true),
 				In::Volume(_) => wgpu::BindingType::Texture {
 					sample_type: wgpu::TextureSampleType::Float { filterable: true },
 					view_dimension: wgpu::TextureViewDimension::D3,
@@ -186,6 +192,8 @@ impl Steps {
 					| In::Depth(view)
 					| In::DepthMs(view)
 					| In::ColorMs(view)
+					| In::Uint(view)
+					| In::UintMs(view)
 					| In::Volume(view) => wgpu::BindingResource::TextureView(view),
 					In::Storage(buffer) | In::Uniform(buffer) => buffer.as_entire_binding(),
 				},
