@@ -18,7 +18,7 @@ use zenith_renderer::{
 		json::MaterialData,
 		ops,
 	},
-	cache::{AssetState, GpuMesh, PipelineKey, textures::GpuTexture},
+	cache::{AssetState, GpuMesh, PipelineKey, compress, textures::GpuTexture},
 	wgpu,
 };
 
@@ -122,12 +122,27 @@ fn the_sample_cube_loads_with_its_material_and_its_textures() {
 		assert_eq!(cache.state(texture), Some(AssetState::Ready));
 	}
 	let [color, normal] = [0, 1].map(|at| cache.texture(textures[at]).expect("loaded"));
-	assert_eq!(color.texture.format(), wgpu::TextureFormat::Rgba8UnormSrgb);
+	// Compressed where the GPU can read it so.
+	let compressed = compress::is_supported(cache.device());
+	let format = |blocks, plain| if compressed { blocks } else { plain };
+	assert_eq!(
+		color.texture.format(),
+		format(
+			wgpu::TextureFormat::Bc7RgbaUnormSrgb,
+			wgpu::TextureFormat::Rgba8UnormSrgb
+		)
+	);
 	assert!(color.texture.mip_level_count() > 1, "with mipmaps");
-	assert_eq!(normal.texture.format(), wgpu::TextureFormat::Rgba8Unorm);
+	assert_eq!(
+		normal.texture.format(),
+		format(wgpu::TextureFormat::Bc5RgUnorm, wgpu::TextureFormat::Rgba8Unorm)
+	);
 
 	let sky = cache.texture(sky).expect("the sky is ready");
-	assert_eq!(sky.texture.format(), wgpu::TextureFormat::Rgba16Float);
+	assert_eq!(
+		sky.texture.format(),
+		format(wgpu::TextureFormat::Bc6hRgbUfloat, wgpu::TextureFormat::Rgba16Float)
+	);
 	assert_eq!(sky.texture.mip_level_count(), 1, "a sky has no mipmaps of its own");
 	assert!(cache.memory() > 0);
 }

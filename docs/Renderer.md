@@ -139,6 +139,10 @@ final grade) is part of the plan.
 - **Assets and cache.** Import of glTF, textures, materials; `GpuCache`.
 - **Anisotropic filtering (stage 25.1).** The setting `anisotropic_filtering`, 1
   (off) to 16 (the default): a floor stays sharp to the horizon.
+- **Compressed textures (stage 25.2).** BC7, BC5 for normal maps and BC6H for
+  light, made by a compute shader when a texture is loaded: a quarter of the
+  memory. The setting `texture_compression` and the field `compress` of a
+  texture turn it off. A normal map has only red and green then: a shader makes the third.
 
 ## Next (by the plan's stages)
 
@@ -155,7 +159,7 @@ model, 17 PBR detail, 18 shadows and ambient light, 19 atmosphere, volumetric
 fog and decals, 20 line rendering and debug views, 21 Software/Hardware graphs,
 22 scriptable passes (after the scripting), 23 later, 24 the big
 ones. What is missing next to HDRP is in the stages after them: 25 sharp and small
-textures, 26 reflections (done), 27 bounced light without ray tracing (done), 28 skeletal
+textures (done), 26 reflections (done), 27 bounced light without ray tracing (done), 28 skeletal
 animation, 29 area lights and physical units, 30 skin, hair and leaves, 31 an
 upscaler, 32 volumes and loading, 33 the sample scene. The number is not the
 order: anisotropic filtering (25.1, done) and the sample scene come right after

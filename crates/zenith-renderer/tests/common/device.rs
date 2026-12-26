@@ -41,8 +41,10 @@ fn open() -> Option<(wgpu::Device, wgpu::Queue)> {
 	.ok()?;
 	pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
 		label: Some("test device"),
-		// For the measurements of the nodes, where the adapter has it.
-		required_features: adapter.features() & wgpu::Features::TIMESTAMP_QUERY,
+		// For the measurements of the nodes, and for textures as a game has
+		// them, where the adapter has it.
+		required_features: adapter.features()
+			& (wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TEXTURE_COMPRESSION_BC),
 		required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
 		memory_hints: zenith_renderer::RenderSettings::default().memory_hints(),
 		..Default::default()

@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/depth_prepass 6
+// zenith-shader: Zenith/depth_prepass 7
 // The depth pre-pass and the thin G-buffer: the depth of the opaque meshes,
 // and on the side the normal, the velocity and the number of the entity of
 // each pixel. The passes that shade the meshes then run once for each pixel.
@@ -17,7 +17,7 @@
 
 import package::Zenith::common::{Camera, world_position, clip_position};
 import package::Zenith::surface::{
-	material, placed_uv, is_cut, normal_texture, normal_sampler, orm_texture, orm_sampler, PLANAR,
+	material, placed_uv, is_cut, normal_texture, normal_sampler, orm_texture, orm_sampler, slope_of, PLANAR,
 };
 
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -96,7 +96,7 @@ fn packed_normal(in: VertexOutput) -> vec4<f32> {
 fn packed_gloss(in: VertexOutput) -> vec4<f32> {
 	var normal = normalize(in.normal);
 	var roughness = material.roughness;
-	let texel = textureSample(normal_texture, normal_sampler, in.uv).xyz * 2.0 - 1.0;
+	let texel = textureSample(normal_texture, normal_sampler, in.uv).xy * 2.0 - 1.0;
 	let green = textureSample(orm_texture, orm_sampler, in.uv).g;
 	// Where u and v go up in the surface, by how they change from pixel to pixel.
 	let place_x = dpdx(in.place);
@@ -113,7 +113,7 @@ fn packed_gloss(in: VertexOutput) -> vec4<f32> {
 		let along_v = across_x * uv_x.y + across_y * uv_y.y;
 		let longest = max(dot(along_u, along_u), dot(along_v, along_v));
 		if (longest > 0.0) {
-			let up = texel.xy / max(texel.z, 0.05) * material.maps.x;
+			let up = slope_of(texel) * material.maps.x;
 			normal = normalize(normal + (along_u * up.x - along_v * up.y) / sqrt(longest));
 		}
 	}

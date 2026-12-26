@@ -27,7 +27,8 @@ pub struct ProjectRes(pub Arc<Project>);
 /// be loaded: everything is drawn with stand-ins.
 ///
 /// What is loaded already is read as the settings say now (their anisotropic
-/// filtering).
+/// filtering), and loaded again if they are to be compressed now or not any
+/// more.
 #[allow(clippy::needless_pass_by_value)] // a system takes its parameters by value
 pub fn prepare_assets(
 	meshes: Res<ExtractedMeshes>,
@@ -38,10 +39,9 @@ pub fn prepare_assets(
 	settings: Option<Res<RenderSettings>>,
 	mut cache: ResMut<GpuCache>,
 ) {
-	cache.set_anisotropy(settings.map_or_else(
-		|| RenderSettings::default().anisotropy(),
-		|settings| settings.anisotropy(),
-	));
+	let settings = settings.as_deref();
+	cache.set_anisotropy(settings.map_or_else(|| RenderSettings::default().anisotropy(), RenderSettings::anisotropy));
+	cache.set_compression(settings.is_none_or(|settings| settings.texture_compression));
 	for mesh in &meshes.0 {
 		cache.request_mesh(mesh.mesh);
 		cache.request_material(mesh.material);

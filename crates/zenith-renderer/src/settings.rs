@@ -48,6 +48,12 @@ pub struct RenderSettings {
 	/// such a floor is blurred) to 16. Textures with sharp pixels (`Nearest`)
 	/// or without mipmaps have none of it. At once.
 	pub anisotropic_filtering: u32,
+	/// Keep the textures compressed in the memory of the GPU: a quarter of the
+	/// size. A GPU that cannot read them so (most phones) keeps them as they
+	/// are. Which textures can be is up to them
+	/// ([`TextureImport::compress`](crate::assets::import::image::TextureImport::compress)).
+	/// At once: they are loaded again.
+	pub texture_compression: bool,
 	/// Models farther than this many meters from the camera are not drawn to
 	/// it (they still cast shadows). 0: no limit. At once.
 	pub cull_distance: f32,
@@ -74,6 +80,7 @@ impl Default for RenderSettings {
 			msaa: 1,
 			render_scale: 100,
 			anisotropic_filtering: 16,
+			texture_compression: true,
 			cull_distance: 0.0,
 			cull_min_size: 0.0,
 			occlusion_culling: true,
@@ -367,6 +374,7 @@ mod tests {
 			alpha_mode: AlphaMode::Transparent,
 			max_frame_latency: 3,
 			anisotropic_filtering: 1,
+			texture_compression: false,
 			..RenderSettings::default()
 		};
 		let device = RenderSettings {
@@ -397,6 +405,7 @@ mod tests {
 			present_mode: PresentMode::Mailbox,
 			alpha_mode: AlphaMode::Transparent,
 			anisotropic_filtering: 4,
+			texture_compression: false,
 			..RenderSettings::default()
 		};
 		let text = toml::to_string(&settings).unwrap_or_default();

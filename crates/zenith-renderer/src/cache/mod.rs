@@ -13,6 +13,7 @@
 //! A failed asset is warned about once and not tried again until its file
 //! changes ([`GpuCache::invalidate`]) or [`GpuCache::reload_failed`].
 
+pub mod compress;
 pub mod evict;
 pub mod fallback;
 pub mod materials;
@@ -147,6 +148,8 @@ pub struct GpuCache {
 	settings: CacheSettings,
 	/// The anisotropic filtering the textures are read with, 1 to 16.
 	anisotropy: u16,
+	/// Whether the textures that can be are compressed.
+	compression: bool,
 	/// The time of the frame ([`GpuCache::begin_frame`]).
 	now: Instant,
 	/// What the ready assets take of the GPU, in bytes.
@@ -195,6 +198,7 @@ impl GpuCache {
 			pinned: HashSet::new(),
 			settings,
 			anisotropy: 1,
+			compression: true,
 			now: Instant::now(),
 			memory: 0,
 			sources: ShaderSources::default(),
@@ -263,6 +267,32 @@ impl GpuCache {
 				let textures = textures_of(&self.textures, &self.fallback, &material.textures);
 				material.bind_again(&self.device, &self.material_layout, textures);
 			}
+		}
+	}
+
+	/// Compresses the textures that are loaded from now on, or not (see
+	/// [`RenderSettings::texture_compression`]). The ones that are here are let
+	/// go, with the materials that use them: they are loaded again when they
+	/// are next asked for.
+	///
+	/// [`RenderSettings::texture_compression`]: crate::RenderSettings::texture_compression
+	pub fn set_compression(&mut self, on: bool) {
+		if self.compression == on {
+			return;
+		}
+		self.compression = on;
+		// Nothing changes on a GPU that has them as they are either way.
+		if !compress::is_supported(&self.device) {
+			return;
+		}
+		let ready: Vec<AssetId> = self
+			.textures
+			.iter()
+			.filter(|(_, entry)| matches!(entry.slot, Slot::Ready(_)))
+			.map(|(&id, _)| id)
+			.collect();
+		for id in ready {
+			self.invalidate(id);
 		}
 	}
 
@@ -365,7 +395,8 @@ impl GpuCache {
 	}
 
 	fn load_texture(&mut self, project: &Project, registry: &AssetRegistry, id: AssetId) {
-		let texture = load::texture(project, registry, id).and_then(|(image, settings)| {
+		let texture = load::texture(project, registry, id).and_then(|(image, mut settings)| {
+			settings.compress &= self.compression;
 			GpuTexture::upload(
 				&self.device,
 				&self.queue,

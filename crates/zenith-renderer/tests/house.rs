@@ -12,7 +12,7 @@ use common::Scene;
 use zenith_components::{IsActive, Name};
 use zenith_filesystem::{Project, ZPath};
 use zenith_renderer::{
-	GpuCache, ProjectRes, Renderer,
+	GpuCache, ProjectRes, RenderSettings, Renderer,
 	assets::{AssetId, AssetRegistry, builtin, json::MaterialData},
 	components::{Camera, CameraTarget, Environment, Model},
 	extract::ExtraViews,
@@ -155,7 +155,8 @@ fn a_project_brings_its_graphs_and_a_world_keeps_what_the_host_needs() {
 ///
 /// The pictures of a finished stage are kept in `docs/pictures/house`. With
 /// `HOUSE_GRAPH=editor` they are what the view of the editor shows, in
-/// `house-<camera>-editor.png`; with `HOUSE_CAMERA=Room` only one is drawn.
+/// `house-<camera>-editor.png`; with `HOUSE_CAMERA=Room` only one is drawn;
+/// with `HOUSE_COMPRESSION=off` the textures are not compressed.
 #[test]
 #[ignore = "writes pictures to look at"]
 fn write_house_pictures() {
@@ -169,6 +170,11 @@ fn write_house_pictures() {
 	scene.world.world_mut().insert_resource(timings.clone());
 	let editor = std::env::var("HOUSE_GRAPH").is_ok_and(|graph| graph == "editor");
 	let only = std::env::var("HOUSE_CAMERA").ok();
+	let plain = std::env::var("HOUSE_COMPRESSION").is_ok_and(|compression| compression == "off");
+	scene.world.world_mut().insert_resource(RenderSettings {
+		texture_compression: !plain,
+		..RenderSettings::default()
+	});
 	for (at, wanted) in (1..).zip(CAMERAS) {
 		if only.as_ref().is_some_and(|only| !wanted.ends_with(only.as_str())) {
 			continue;

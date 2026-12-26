@@ -1,8 +1,12 @@
-//! Textures on the GPU, with their mipmaps made on the GPU.
+//! Textures on the GPU, with their mipmaps made on the GPU, and compressed
+//! there ([`compress`]).
 
 use zenith_error::{ZResult, ZenithError};
 
-use super::pipelines::{PipelineKey, Pipelines, SamplerKey};
+use super::{
+	compress,
+	pipelines::{PipelineKey, Pipelines, SamplerKey},
+};
 use crate::assets::import::image::{Filter, ImageData, Pixels, TextureImport, Wrap};
 
 /// A texture on the GPU, with the sampler its import settings ask for.
@@ -35,7 +39,8 @@ pub struct TexturePixels<'a> {
 
 impl GpuTexture {
 	/// Puts a decoded picture on the GPU: colors as sRGB, the rest as they
-	/// are, light brighter than white as 16-bit floats.
+	/// are, light brighter than white as 16-bit floats. Then it is compressed,
+	/// if its settings allow it and the GPU can read it ([`compress`]).
 	///
 	/// # Errors
 	/// `InvalidAsset` for a picture bigger than the GPU allows, or with fewer
@@ -60,7 +65,7 @@ impl GpuTexture {
 				(wgpu::TextureFormat::Rgba16Float, bytemuck::cast_slice(&halves))
 			}
 		};
-		Self::create(
+		let mut texture = Self::create(
 			device,
 			queue,
 			pipelines,
@@ -73,7 +78,15 @@ impl GpuTexture {
 				mipmaps: settings.mipmaps,
 				sampler: sampler_key(settings),
 			},
-		)
+		)?;
+		if let Some(blocks) = compress::format_for(device, &texture.texture, settings)
+			&& let Some(small) = compress::compress(device, queue, pipelines, label, &texture.texture, blocks)
+		{
+			texture.view = small.create_view(&wgpu::TextureViewDescriptor::default());
+			texture.bytes = compress::bytes(&small);
+			texture.texture = small;
+		}
+		Ok(texture)
 	}
 
 	/// A texture of `pixels`.
@@ -254,21 +267,24 @@ pub const fn sampler_key(settings: &TextureImport) -> SamplerKey {
 	}
 }
 
-/// The WGSL of the mip shader, made from its WESL once.
+/// The WGSL of a shader that is not one of a project, from its WESL.
+pub(super) fn inner_wgsl(name: &str, source: &str) -> Option<String> {
+	let mut sources = crate::shaders::ShaderSources::engine();
+	sources.set(name, source);
+	match crate::shaders::compile::compile(name, &sources, &[]) {
+		Ok(wgsl) => Some(wgsl),
+		Err(e) => {
+			zenith_log::error!("The shader {name} of the engine does not compile: {e}");
+			None
+		}
+	}
+}
+
+/// The WGSL of the mip shader, made once.
 fn mipmap_wgsl() -> Option<&'static str> {
 	static WGSL: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-	WGSL.get_or_init(|| {
-		let mut sources = crate::shaders::ShaderSources::engine();
-		sources.set(crate::shaders::MIPMAP, crate::shaders::MIPMAP_SOURCE);
-		match crate::shaders::compile::compile(crate::shaders::MIPMAP, &sources, &[]) {
-			Ok(wgsl) => Some(wgsl),
-			Err(e) => {
-				zenith_log::error!("The mip shader of the engine does not compile: {e}");
-				None
-			}
-		}
-	})
-	.as_deref()
+	WGSL.get_or_init(|| inner_wgsl(crate::shaders::MIPMAP, crate::shaders::MIPMAP_SOURCE))
+		.as_deref()
 }
 
 /// Fills the levels below the first, each from the one above it. The GPU

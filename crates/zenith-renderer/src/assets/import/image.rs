@@ -95,6 +95,11 @@ pub struct TextureImport {
 	/// The green of a normal map points down the picture (as Direct3D has it):
 	/// it is turned around when it is read. For [`TextureUsage::Normal`] only.
 	pub flip_green: bool,
+	/// It is kept compressed in the memory of the GPU, where it can be: a
+	/// quarter of the size, and quicker to read. Off for what has to stay as it
+	/// is to the last bit. (Textures with sharp pixels, small ones and tables
+	/// of colors never are.)
+	pub compress: bool,
 }
 
 impl Default for TextureImport {
@@ -118,6 +123,7 @@ impl TextureImport {
 				Wrap::Repeat
 			},
 			flip_green: false,
+			compress: true,
 		}
 	}
 }

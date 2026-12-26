@@ -946,7 +946,7 @@ the order.
 
 **The order of what is left [decided: 25.1 and 33 early; the rest proposed]:**
 17 (done), 25.1 (anisotropic filtering, done), 33 (the sample scene, done), 27 and 26
-(done, before 19, as the room needed them most), 19, 20, 28, 25.2, 29, 30, 31, 32, and only then 21 (it is expensive, and only machines with
+(done, before 19, as the room needed them most), 19, 20, 28, 25.2 (done, before 19), 29, 30, 31, 32, and only then 21 (it is expensive, and only machines with
 ray tracing show it) and 24. Stage 22 goes with the scripting. The stages of
 the editor, E1 to E4 in [Editor.md](Editor.md), go beside them; E1 (Details)
 and E2 (the material editor) come first: without them what stage 17 made can
@@ -965,14 +965,26 @@ only be turned on by editing JSON.
     picture, 1x against 16x: 2.64 and 2.71 ms of the opaque pass for a
     checkered floor (one texture), 3.10 and 3.42 ms for bricks with bumps (two
     textures); 2x to 8x cost no more than the noise of the measurement.
-    *25.2, block compression*: BC7 for color and packed data, BC5 for normal
-    maps (the shader rebuilds z), BC6H for HDR; 4 times less memory than
-    `Rgba8` for BC7 and BC5. It needs `TEXTURE_COMPRESSION_BC`; without it the
-    textures stay as they are now. **[verify]** an encoder in Rust with a
-    fitting license, and where the compressed copy is kept (an asset holds the
-    raw source, so it is a cache made at import, not the asset). Check: the
-    memory the cache counts for the textures of the sample, and no blocks to be
-    seen on a smooth wall.
+    *25.2, block compression: done* (`src/cache/compress.rs`,
+    `src/shaders/compress.wesl`, `tests/compression.rs`): BC7 for color and packed
+    data, BC5 for normal maps (the shaders rebuild z, for every normal map, so a
+    material looks the same with and without it), BC6H for HDR. The questions of
+    the plan, answered: the encoder is a compute shader of our own, so there is no
+    dependency and no license; the compressed copy is kept nowhere but on the
+    GPU. It is made when a texture is loaded, after its mipmaps. The setting
+    `texture_compression` (on by default, at once: the textures are loaded again)
+    and the field `compress` of a texture turn it off. What stays as it is: a
+    texture with sharp pixels (`Nearest`), a side that is not a multiple of 4,
+    fewer than 64 x 64 pixels, a strip of colors for the grading, and
+    everything on a GPU without `TEXTURE_COMPRESSION_BC`.
+    Of BC7 the modes 6 (one line, with alpha) and 1 (two lines, 32 of the 64 cuts)
+    are written, of BC6H the four with one line. Measured on the 65 pictures of the
+    house at 2K, on an RTX 3050 Ti: 37 to 72 dB (typically 48) against the
+    picture, about 15 ms of the GPU for BC7 and 2 for BC5. The assets of the house take
+    361 MiB where they took 1415, and no difference is to be seen in its pictures.
+    A game that is shipped still decodes the PNG or JPEG on the processor, which
+    is most of the time of loading: blocks made when a game is built belong to the asset
+    index of stage 23.
 26. **Reflections.** *Done* (`src/reflection.rs`, `src/passes/reflections.rs`,
     `tests/reflections.rs`). Two parts, each useful alone and both in the node
     `zenith.reflections`, which runs before `zenith.opaque`, so the surface model
@@ -1864,7 +1876,8 @@ virtual geometry.
   picture than its roughness, an `.mtl` with `map_Pr` and `map_Pm`.
 - **How a picture is read** is a setting of the texture (`TextureImport`:
   `usage`, `mipmaps`, `filter`, `wrap`, `flip_green` for a normal map made for
-  Direct3D). It is guessed from the last word of the file name (`wall_roughness`
+  Direct3D, `compress`). A compressed normal map has no blue: a shader of a project
+  that reads one makes z of x and y (`slope_of` in `Zenith/surface`). It is guessed from the last word of the file name (`wall_roughness`
   is data, `rough_wall_color` is a color), taken from the sampler of a glTF, and
   changed with `ops::set_texture_settings`, which keeps the id. How sharp it
   stays at a shallow angle is not of the texture but of the renderer: the
@@ -2073,9 +2086,8 @@ What the scene showed at once:
 - *The light of the room was wrong.* The whole sky lit it, through the
   ceiling, as nothing covered the light of the environment. Repaired by stages 26
   and 27: `docs/pictures/house` has the pictures of both.
-- *Textures take 1.4 GiB* of the memory of the GPU: 2K without compression is
-  21 MiB each. Stage 25.2 makes that about a quarter, and is worth doing
-  earlier than its place in the order.
+- *Textures took 1.4 GiB* of the memory of the GPU: 2K without compression is
+  21 MiB each. Stage 25.2 made that 361 MiB.
 - *A model has one material*, so the furniture is split into a model for each.
 - *The Viewport of the editor* drew with the graph of the editor, without the
   AO, the bloom and the TAA of the scene's own graph. That graph has them now, with

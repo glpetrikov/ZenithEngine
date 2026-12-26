@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/surface 5
+// zenith-shader: Zenith/surface 6
 // The material (group 1) and what its textures say about a point.
 //
 // A material is compiled with the parts it uses, and pays for no other. The
@@ -17,7 +17,8 @@
 // - `tangents`: one of these needs the tangents of the mesh.
 //
 // A normal map is read as a slope: how the surface goes up along two
-// directions that lie in it. Slopes can be added and mixed, normals cannot.
+// directions that lie in it. Slopes can be added and mixed, normals cannot. Only
+// red and green are read: a compressed one has no blue.
 
 import package::Zenith::common::Material;
 
@@ -264,11 +265,15 @@ fn read_map(map: texture_2d<f32>, map_sampler: sampler, at: Look, scale: vec2<f3
 	}
 }
 
+// The slope of a normal of the length 1, from two of its three numbers.
+fn slope_of(n: vec2<f32>) -> vec2<f32> {
+	return n / max(sqrt(max(1.0 - dot(n, n), 0.0)), 0.05);
+}
+
 // How a texel of a normal map goes up to the right and up the picture.
 @if(bumps)
 fn rise(texel: vec4<f32>) -> vec2<f32> {
-	let n = texel.xyz * 2.0 - 1.0;
-	return n.xy / max(n.z, 0.05);
+	return slope_of(texel.xy * 2.0 - 1.0);
 }
 
 // The slope a normal map gives, in the world.

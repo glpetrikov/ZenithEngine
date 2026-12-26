@@ -97,6 +97,11 @@ pub const COMMON: &str = "Zenith/common";
 pub const MIPMAP: &str = "Zenith/mipmap";
 /// The text of [`MIPMAP`].
 pub const MIPMAP_SOURCE: &str = include_str!("mipmap.wesl");
+/// A mip level of a texture as compressed blocks. Inside the cache, like
+/// [`MIPMAP`].
+pub const COMPRESS: &str = "Zenith/compress";
+/// The text of [`COMPRESS`].
+pub const COMPRESS_SOURCE: &str = include_str!("compress.wesl");
 /// What stands in for a shader of a material that is missing or broken.
 pub const MAGENTA: &str = "Zenith/magenta";
 
