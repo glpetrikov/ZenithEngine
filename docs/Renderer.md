@@ -179,7 +179,7 @@ fog and decals (done), 20 line rendering and debug views, 21 Software/Hardware g
 22 scriptable passes (after the scripting), 23 later, 24 the big
 ones. What is missing next to HDRP is in the stages after them: 25 sharp and small
 textures (done), 26 reflections (done), 27 bounced light without ray tracing (done), 28 skeletal
-animation, 29 area lights and physical units, 30 skin, hair and leaves, 31 an
+animation (on `ozz-animation-rs`), 29 area lights and physical units, 30 skin, hair and leaves, 31 an
 upscaler, 32 volumes and loading, 33 the sample scene, 34 caustics. The number is not the
 order: anisotropic filtering (25.1, done) and the sample scene come right after
 17, and 21 and 24 last; see section 16 of the plan. The editor stages are in

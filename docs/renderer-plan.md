@@ -939,6 +939,46 @@ Every stage ends with something that can be checked.
     tracer, Gaussian splatting. (The bokeh discs of the depth of field and motion blur moved to stage 14.)
     See their sections at the end of section 23.
 
+### Skeletal animation (stage 28)
+
+**The library.** `ozz-animation-rs` is a Rust rewrite of the runtime of
+ozz-animation: sampling, blending, local to model space, two-bone and aim IK,
+root motion, user tracks, and the same result on every platform. MPL-2.0, which
+`deny.toml` allows. Its rules for us:
+
+- **It needs unstable SIMD** (`portable_simd`), and the engine is built with a
+  pinned stable Rust. A stable compiler takes it when `RUSTC_BOOTSTRAP` names
+  the crates that use it (`ozz_animation_rs,glam,glam_ext`, in `[env]` of
+  `.cargo/config.toml`), so the engine itself stays on stable features. The
+  price: the feature may change with any Rust, so the toolchain and the version
+  of ozz go up together.
+- **Which version.** 0.11.0, the last one checked, does not compile with
+  Rust 1.100: `Mask::to_int` was renamed to `to_simd`. A copy with that one word
+  changed does compile and runs. The unreleased 0.12.0 has the new name. So:
+  0.12 once it is on crates.io, and until then a pinned revision from git, not
+  a branch. If neither builds on our Rust, a patched copy in the repository.
+  The feature `rkyv` has to be on: without it 0.11.0 does not compile.
+- **Its `glam` is another version than ours.** Matrices and vectors cross the
+  border as arrays, in `zenith-animation` only; no type of ozz is in the public
+  API of the engine, so the library can be replaced.
+- **It has no offline part** and plans none: it only reads `.ozz` files, which
+  the C++ tools (`gltf2ozz`, MIT) write. A C++ tool in the way of every import is
+  not wanted, so our importer writes the archive itself: the skeleton in depth
+  first order, and the clips with their keys sorted, made smaller and quantized
+  as the C++ builder does. The versions have to fit (0.11 reads the files of
+  ozz 0.16, 0.12 those of 0.17). `gltf2ozz` stays as the reference in the tests
+  and as the way out if the writer takes too long. This is the biggest risk of
+  the stage, so it comes first.
+
+**Who does what.** `zenith-animation` turns clips and time into the matrices of
+the joints. The renderer gets, for each skinned instance, the matrices of this
+frame and of the last one, already times the inverse bind matrices, and knows
+nothing about clips. The skinning job of ozz runs on the processor and is not
+used.
+
+**What is not in the stage:** a graph of animation states and its editor,
+retargeting between skeletons, cloth and other physics.
+
 ### What is still missing next to HDRP
 
 With stages 17, 19 (both done), 20 and 21 done the list of effects is close to HDRP, and
@@ -1027,13 +1067,24 @@ only be turned on by editing JSON.
     room without the window is black; in a closed room that glows the light adds up
     to what the sum of all bounces says, within 12 percent. Both nodes take 1.7 to
     2.3 ms at 1280 x 720 on an RTX 3050 Ti Laptop.
-28. **Skeletal animation in the renderer.** Import of skins, joints and clips
-    from glTF, skinning in a compute pass (so the depth pre-pass, the shadows
-    and the opaque pass read the same vertices), the joints of the last frame
-    for the velocity, and morph targets. Playing and blending clips belongs to
-    `zenith-animation`. Simple levels of detail by the size on the screen come
-    here too. Check: a walking character with a right shadow and no ghosting
-    under TAA.
+28. **Skeletal animation with `ozz-animation-rs`.** The clips are played by
+    the Rust port of ozz-animation, the skinning is ours, on the GPU. In four
+    pieces, each useful alone (the details are in "Skeletal animation" below):
+    - **28.1 Import.** Skins, joints and clips from glTF, written by our own
+      importer as a skeleton and an animation in the archive format of ozz; the
+      vertices get four joints and four weights.
+    - **28.2 Playing.** `zenith-animation` on ozz: sampling, blending (also of a
+      part of the body, and additive), two-bone and aim IK, root motion, events
+      on a track. The components are the animator with its clips and the
+      skeleton.
+    - **28.3 Skinning.** A compute pass writes the vertices of each skinned
+      instance once a frame, so the depth pre-pass, the shadows and the opaque
+      pass read the same ones; the joints of the last frame give the velocity.
+      Morph targets go through the same pass (ozz has none).
+    - **28.4 Levels of detail** by the size on the screen, simple ones.
+
+    Check: a walking character with a right shadow and no ghosting under TAA;
+    a pose of our importer next to the same pose of `gltf2ozz`.
 29. **Area lights and physical units.** Rectangle, disc and tube lights by
     linearly transformed cosines. Units: lux for the sun, lumen or candela for
     lamps, nits for emissive, and the exposure in EV100. The numbers of today
