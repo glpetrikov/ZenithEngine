@@ -950,8 +950,8 @@ the order.
 
 **The order of what is left [decided: 25.1 and 33 early; the rest proposed]:**
 17 (done), 25.1 (anisotropic filtering, done), 33 (the sample scene, done), 27 and 26
-(done, before 19, as the room needed them most), 19 (done), 20, 28, 25.2 (done, before 19), 29, 30, 31, 32, and only then 21 (it is expensive, and only machines with
-ray tracing show it) and 24. Stage 22 goes with the scripting. The stages of
+(done, before 19, as the room needed them most), 19 (done), 20, 28, 25.2 (done, before 19), 29, 34.1 (the shadows of glass), 30, 31, 32, and only then 21 (it is expensive, and only machines with
+ray tracing show it), 34.2 (the traced caustics, which need 21) and 24. Stage 22 goes with the scripting. The stages of
 the editor, E1 to E4 in [Editor.md](Editor.md), go beside them; E1 (Details)
 and E2 (the material editor) come first: without them what stage 17 made can
 only be turned on by editing JSON.
@@ -1067,6 +1067,21 @@ only be turned on by editing JSON.
     missing is seen at once. The assets are CC0. See "The sample scene" in
     section 24. Check: a picture of it from the same three places is kept
     after every stage.
+34. **Caustics.** *Not started.* The light that glass gathers. The design, the
+    costs and the limits are in "Caustics" in section 22. In two pieces, each
+    useful alone:
+    - **34.1 Shadows of glass, with a bright spot** (the imitation). Glass casts
+      a tinted shadow, brighter in the middle where the material asks for it.
+      Software profile, no ray tracing. **[proposed]** After stage 29, as the size
+      and the units of the lamps say how soft and how bright the spot is; besides
+      that it only needs more than 16 textures (below).
+    - **34.2 Traced caustics.** Photons from the lamps through the glass. Needs the
+      Hardware profile of stage 21, so it comes after it.
+
+    Check, for both: the glass ball on the table of the house has a shadow with a
+    bright spot in it; the spot moves when the lamp or the ball moves, and is gone
+    when the lamp is off. For 34.2 also: the brightness across the shadow against
+    the numbers in section 22.
 
 **The limit of 16 textures.** A stage of a shader may read 16 textures, and the
 material (8) and the scene (8) take all of them since stage 26: the bounced light and
@@ -1599,8 +1614,10 @@ A **profile** says what the graph needs from the machine:
   structure). Ray traced shadows, reflections, ambient occlusion and global
   illumination, and the **path tracer**. In `wgpu` ray tracing is behind an
   experimental feature on Vulkan, DX12 and Metal and does not exist on the
-  web, so this profile is native only. **[verify]** the state of the feature
-  in the `wgpu` version in use.
+  web, so this profile is native only. Looked up in the
+  source of `wgpu` 30: `EXPERIMENTAL_RAY_QUERY` is offered on all three (DX12 from
+  ray tracing tier 1.1), the vertices of the triangle that was hit
+  (`EXPERIMENTAL_RAY_HIT_VERTEX_RETURN`) are documented for Vulkan only.
 
 How it fits the graphs:
 
@@ -1721,10 +1738,115 @@ what is wanted:
   (bidirectional tracing, photon mapping or light tracing). That is a
   separate piece of work after the path tracer works, and the result is a
   slow picture that converges over seconds, not a real-time effect. It is
-  noted as **later**, after stage 21.
+  noted as **later**, after stage 21; the photons of stage 34.2 ("Caustics" below)
+  are its first half.
 
 So: rainbows in the glass, soon and cheap; a rainbow on the wall, as a fake
 at once or physically much later.
+
+### Caustics
+
+Glass, water and polished metal do not only stop light, they gather it: a ball of
+glass has a dark shadow with a bright spot in it. **The example to check with** is
+the glass ball on the table of the house (`Glass Ball`, material `SolidGlass`)
+under the pendant lamp.
+
+*What we have.* Nothing of it: glass casts no shadow at all, as the shadow passes
+get the list of the opaque models. The table under the ball is lit as if the ball
+were not there. Ray tracing is in the plan (stage 21), but none of it is built.
+
+*What it should look like.* Calculated by following 600 000 rays from the lamp
+through the ball (12 cm, index of refraction 1.5, the lamp a point 1.04 m away,
+19 degrees from the vertical): the shadow is 13 cm wide, the spot in it 2.6 cm.
+73 percent of the light gets through, so the spot is on average about 18 times
+as bright as the table beside the shadow, and more in places. A lamp with a size
+blurs it. So the spot is small and very bright, and it needs the HDR picture, the
+exposure and the bloom that are there.
+
+**1. The imitation** (Software profile)
+
+*1a. A decal, today, without code.* A `Decal` under the ball with a dark ring and
+a light middle, `Normal` and `Gloss` at 0.
+
+- Needs: a texture, a material and an entity. The ball takes no decals, so it
+  stays clean, and shows the decal through itself.
+- Costs: next to nothing. The decals pass with the puddle of the yard took 0.07 to
+  0.13 ms (measured on a hot GPU, 1280 x 720).
+- Limits: a decal changes the color of the surface and adds no light, so the spot
+  is at most as bright as white paper in that place, not 18 times the table. It does not
+  know the lamp: it stays when the lamp is off, or when the ball rolls away, and it
+  darkens the light of every other lamp too. For a still picture only.
+
+*1b. A texture projected by the lamp* (a light cookie). It multiplies the light, so it
+can be brighter than 1 and goes out with the lamp. But the engine has no cookies
+yet, a point lamp needs six sides of it, and the picture still has to be made by hand for one
+place of the ball. Good for windows and water; not the way for the ball.
+
+*1c. Shadows of glass* **[proposed]**: this is stage 34.1. A node
+`zenith.glass_shadows` draws the glass from each lamp, in the same tiles as
+`zenith.light_shadows` (and the cascades of the sun), into a second atlas: how much
+light gets through, by color, and the depth of the glass. The lit passes multiply the light
+of the lamp with it behind the glass. The middle, where the surface faces the lamp,
+lets through more than 1, the rim almost nothing.
+
+- Needs: the glass models as input (`zenith.input_meshes` with the phase
+  `transparent`, only materials with a `transmission`); one texture, `Rgba16Float`
+  (the color, and the depth in alpha); two values in the `transmission` of the
+  material, the strength and the size of the spot, 0 by default, so a window casts
+  a plain tinted shadow. The absorption and the index of refraction are
+  already there. The texture is the 17th of the lit passes, so the function that asks an adapter for
+  more ("The limit of 16 textures", section 16) comes first.
+- Costs **[estimate, to be measured]**: 0.2 to 0.4 ms at 1280 x 720 on the RTX 3050 Ti
+  laptop: few triangles into the tiles, and one more read for every lamp with a
+  shadow. Nothing with no glass near a lamp.
+- Limits: the shape of the spot is a guess, right for balls and drops, wrong for a
+  bottle or a prism. It stays inside the shadow and does not change with the distance to
+  the table, where a real one gathers and spreads again. No light thrown aside by
+  metal or by the inside of the glass, no rainbow. It is as sharp as the tile of the
+  lamp: with the 512 texels a side of today the spot of the ball in the house is about 6
+  texels wide, so such a lamp wants a bigger tile (`point_size`). Without the 17th texture
+  (OpenGL, some browsers) the node is left out.
+
+**2. Traced caustics** (Hardware profile, stage 34.2)
+
+A path from the camera does not find a small lamp through glass (see the prism
+above), so the light is followed from the lamp. A node `zenith.caustics`: photons go
+from each lamp only toward the models marked as casters, a ray query follows them
+through the glass (bent at each surface, dimmed by the absorption, with the Fresnel
+term), and where they land they are added to a picture of the light on the screen, each
+as a small spot as wide as its bundle of rays has become. Then the mean over the frames
+and the denoiser. `zenith.opaque` adds it as diffuse light.
+
+- Needs: stage 21 (the acceleration structures with the glass in them, ray queries, the
+  denoiser); the normals and the material at a hit, read from the mesh buffers by
+  the number of the triangle; a flag on the model or the material that makes it a caster;
+  and glass that casts a **full** shadow, since the photons bring back what gets
+  through (with 34.1 on as well the light would be counted twice, so a graph has one of
+  them).
+- Costs **[estimate, to be measured]**: 1.5 to 3 ms at 1280 x 720 on the same laptop,
+  for one ball and one lamp with 65 000 to 260 000 photons a frame, each of about three
+  rays: tracing 0.3 to 1 ms, drawing the photons 0.3 to 0.7 ms, the mean and the
+  denoiser 0.7 to 1.3 ms. The tracing and the drawing grow with every pair of a lamp and
+  a caster, so there is a limit of pairs, the nearest first.
+- Limits: only with ray tracing hardware, native, behind an experimental feature of
+  `wgpu`; elsewhere the graph falls back to 34.1. Noise and a trail behind a fast ball or
+  lamp. Light only on what is on the screen: not in reflections, not behind other glass.
+  One index of refraction for all colors at first; a rainbow takes one ray for each
+  of three colors, about three times the tracing.
+- What it gives beyond the ball: bottles, lenses, the light a brass vase throws on the
+  table, moving water.
+
+For a still picture the path tracer of stage 21 needs the same photons (light tracing);
+it can take them from this node and let them add up for some seconds.
+
+| | Decal (1a) | Shadows of glass (34.1) | Traced (34.2) |
+| --- | --- | --- | --- |
+| Needs ray tracing | no | no | yes, stage 21 |
+| Follows the lamp and the ball | no | yes | yes |
+| The shape is right | drawn by hand | for balls, about | yes |
+| Brighter than the lit table | only up to white paint | yes | yes |
+| Cost a frame | about 0.1 ms | 0.2 to 0.4 ms (estimate) | 1.5 to 3 ms (estimate) |
+| Web | yes | with more than 16 textures | no |
 
 ## 23. Bright spots, lens effects and the rest of the catalog
 
@@ -1760,7 +1882,7 @@ What the lists of modern techniques name, with what we do about each.
 | Subsurface scattering | light that enters a material and leaves nearby (skin, wax, leaves) | screen-space blur of the diffuse light for raster, stage 30; true in the path tracer |
 | Iridescence / thin film | rainbow on soap, oil, beetles, heated metal | a material parameter (thickness and index of the film), the shader computes the interference per color; cheap, planned with the material work |
 | Dispersion | the rainbow in glass | section 22 |
-| Caustics | patterns of light from glass and water | section 22: a fake for water (animated texture projected by the light), the real one later in the Hardware profile |
+| Caustics | patterns of light from glass and water | "Caustics" in section 22: stage 34.1 (glass, an imitation) and 34.2 (traced, after stage 21); water is an animated texture projected by the light, later |
 | Displacement | the surface really moved by a height map | needs tessellation or a dense mesh; later |
 | Parallax occlusion mapping | the look of relief on a flat surface by a ray in the height map | a material option, later; cheaper than displacement |
 | Decals | section 22 | done, stage 19 |
