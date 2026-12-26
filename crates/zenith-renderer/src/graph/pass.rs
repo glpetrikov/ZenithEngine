@@ -60,6 +60,10 @@ pub mod data {
 	pub const LAST_FRAME: &str = "last_frame";
 	/// The voxels and the probes with the bounced light.
 	pub const LIGHT_FIELD: &str = "light_field";
+	/// The decals on the surfaces of the view.
+	pub const DECALS: &str = "decals";
+	/// The tables of the air around the planet.
+	pub const ATMOSPHERE: &str = "atmosphere";
 }
 
 /// What a pass does with an input.

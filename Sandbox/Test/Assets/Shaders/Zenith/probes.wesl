@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/probes 1
+// zenith-shader: Zenith/probes 2
 // The light field of `zenith.light_probes`: what the passes read that take the
 // bounced light from it.
 //
@@ -320,4 +320,67 @@ fn bounced_light(
 		out.lean /= out.known;
 	}
 	return out;
+}
+
+// The light that comes to a point of the air from the half of the world around `side`
+// (rgb), and how much of it the probes know (a). It is `bounced_light` for no surface.
+fn air_light(world: vec3<f32>, side: vec3<f32>) -> vec4<f32> {
+	var out = vec4<f32>(0.0);
+	var left = 1.0;
+	let boxes = u32(field.counts.x);
+	for (var i = 0u; i < boxes && left > 0.001; i++) {
+		if (field.boxes[i].first.w == 0) {
+			continue;
+		}
+		let inside = clamp(inside_box(i, world) - 0.5, 0.0, 1.0);
+		if (inside <= 0.0) {
+			continue;
+		}
+		let size = field.boxes[i].corner.w;
+		let corner = field.boxes[i].corner.xyz;
+		let spacing = size * f32(STEP);
+		let at = (world - corner) / spacing - 0.5;
+		let low = vec3<i32>(floor(at));
+		let share = at - vec3<f32>(low);
+		var sum = vec3<f32>(0.0);
+		var whole = 0.0;
+		var known = 0.0;
+		for (var n = 0; n < 8; n++) {
+			let pick = vec3<i32>(n & 1, (n >> 1u) & 1, n >> 2u);
+			let cell = low + pick;
+			if (any(cell < vec3<i32>(0)) || any(cell >= PROBES)) {
+				continue;
+			}
+			let number = field.boxes[i].first.xyz + cell;
+			let slot = slot_of(number);
+			let probe = probes[probe_index(i, slot)];
+			if (probe.moved.w < field.counts.w || any(probe.number.xyz != number)) {
+				continue;
+			}
+			let near = mix(vec3<f32>(1.0) - share, share, vec3<f32>(pick));
+			var weight = near.x * near.y * near.z;
+			known += weight;
+			let from_probe = world - (corner + (vec3<f32>(cell) + 0.5) * spacing + probe.moved.xyz);
+			let distance = max(length(from_probe), 1e-4);
+			let sight = textureSampleLevel(
+				probe_sight, field_sampler, square_uv(i, slot, from_probe / distance, SIGHT_SIDE), 0.0,
+			).rg;
+			if (distance > sight.x) {
+				let spread = max(abs(sight.y - sight.x * sight.x), size * size * 0.1);
+				let past = distance - sight.x;
+				let seen = spread / (spread + past * past);
+				weight *= max(seen * seen * seen, 0.0002);
+			}
+			weight += 1e-6;
+			let light = textureSampleLevel(probe_light, field_sampler, square_uv(i, slot, side, LIGHT_SIDE), 0.0).rgb;
+			sum += light * weight;
+			whole += weight;
+		}
+		if (whole > 0.0) {
+			let part = left * inside * clamp(known * 4.0, 0.0, 1.0);
+			out += vec4<f32>(sum / whole, 1.0) * part;
+			left -= part;
+		}
+	}
+	return vec4<f32>(out.rgb / max(out.a, 1e-5), out.a);
 }

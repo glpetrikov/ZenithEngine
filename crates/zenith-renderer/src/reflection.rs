@@ -31,7 +31,10 @@ use crate::{
 	components::{ClearMode, Projection, ReflectionProbe},
 	extract::{ExtractedView, ExtractedViews, ViewSource, ViewTarget},
 	graph::GraphId,
-	passes::shared_light_field::SharedField,
+	passes::{
+		atmosphere::{AirUniform, AtmosphereData, same_day},
+		shared_light_field::SharedField,
+	},
 	places::{Placed, Places},
 };
 
@@ -113,6 +116,8 @@ struct Shared {
 	/// The pictures: a layer for each probe.
 	pictures: Option<wgpu::Texture>,
 	field: Option<SharedField>,
+	/// With the frame it was given in.
+	atmosphere: Option<(u64, AtmosphereData)>,
 }
 
 /// The reflection probes of the renderer.
@@ -124,6 +129,8 @@ pub struct ReflectionProbes {
 	slots: [Option<Slot>; MOST],
 	/// The probe that is photographed, and the view that comes next.
 	running: Option<(usize, usize)>,
+	/// The sun and the air of the pictures.
+	air: Option<AirUniform>,
 	shared: Mutex<Shared>,
 }
 
@@ -163,6 +170,18 @@ impl ReflectionProbes {
 
 	pub(crate) fn shared_field(&self) -> Option<SharedField> {
 		self.lock().field.clone()
+	}
+
+	/// Gives the atmosphere of a camera to the pictures of the probes.
+	pub(crate) fn share_atmosphere(&self, atmosphere: AtmosphereData) {
+		self.lock().atmosphere = Some((self.tick, atmosphere));
+	}
+
+	/// The atmosphere, if a camera still has one.
+	pub(crate) fn shared_atmosphere(&self) -> Option<AtmosphereData> {
+		let shared = self.lock().atmosphere.clone();
+		let (given, atmosphere) = shared?;
+		(self.tick <= given + FORGOTTEN).then_some(atmosphere)
 	}
 
 	/// The probes that have a picture and its layer, the smallest box first:
@@ -228,6 +247,24 @@ impl ReflectionProbes {
 					due: Some(tick + SETTLE),
 					rounds: ROUNDS,
 				});
+			}
+		}
+		// Another sun: the pictures are taken again one after the other, and
+		// the old ones are used until then.
+		let air = shared
+			.atmosphere
+			.as_ref()
+			.filter(|(given, _)| tick <= given + FORGOTTEN)
+			.map(|(_, atmosphere)| atmosphere.air);
+		let same = match (&self.air, &air) {
+			(Some(before), Some(now)) => same_day(before, now),
+			(before, now) => before.is_none() && now.is_none(),
+		};
+		if !same {
+			self.air = air;
+			for slot in self.slots.iter_mut().flatten().filter(|slot| slot.due.is_none()) {
+				slot.due = Some(tick + SETTLE);
+				slot.rounds = 1;
 			}
 		}
 		if loading {

@@ -1,14 +1,19 @@
-//! `zenith.sky`: the environment picture behind everything the passes before
-//! drew. It is drawn where the depth is still the far plane.
+//! `zenith.sky`: the environment picture, or the sky of `zenith.atmosphere` if
+//! that is linked, behind everything the passes before drew. It is drawn where
+//! the depth is still the far plane.
 
 use zenith_error::{ZResult, ZenithError};
 
-use super::inputs::{CameraData, EnvironmentData};
+use super::{
+	atmosphere::{AirUniform, AtmosphereData},
+	inputs::{CameraData, EnvironmentData},
+	light_probes::entries,
+};
 use crate::{
 	cache::{LayoutId, PipelineId, PipelineKey, SamplerKey},
 	graph::{
 		ExecContext, InitContext, InputDesc, OutputDesc, ParamDesc, ParamMap, PassAction, PassCategory, PassDesc,
-		PrepareContext, RenderPass, SlotKind,
+		PrepareContext, RenderPass, SlotKind, pass::data,
 	},
 	shaders,
 };
@@ -23,36 +28,49 @@ struct Params {
 	_pad: [f32; 3],
 }
 
-fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 4] {
-	let uniform = |binding, size: usize| wgpu::BindGroupLayoutEntry {
+const fn entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
+	wgpu::BindGroupLayoutEntry {
 		binding,
 		visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-		ty: wgpu::BindingType::Buffer {
-			ty: wgpu::BufferBindingType::Uniform,
-			has_dynamic_offset: false,
-			min_binding_size: wgpu::BufferSize::new(size as u64),
-		},
+		ty,
 		count: None,
-	};
+	}
+}
+
+const fn uniform(size: usize) -> wgpu::BindingType {
+	wgpu::BindingType::Buffer {
+		ty: wgpu::BufferBindingType::Uniform,
+		has_dynamic_offset: false,
+		min_binding_size: wgpu::BufferSize::new(size as u64),
+	}
+}
+
+const PICTURE: wgpu::BindingType = wgpu::BindingType::Texture {
+	sample_type: wgpu::TextureSampleType::Float { filterable: true },
+	view_dimension: wgpu::TextureViewDimension::D2,
+	multisampled: false,
+};
+const SAMPLER: wgpu::BindingType = wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering);
+
+const fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 4] {
 	[
-		uniform(0, size_of::<crate::prepare::CameraUniform>()),
-		uniform(1, size_of::<Params>()),
-		wgpu::BindGroupLayoutEntry {
-			binding: 2,
-			visibility: wgpu::ShaderStages::FRAGMENT,
-			ty: wgpu::BindingType::Texture {
-				sample_type: wgpu::TextureSampleType::Float { filterable: true },
-				view_dimension: wgpu::TextureViewDimension::D2,
-				multisampled: false,
-			},
-			count: None,
-		},
-		wgpu::BindGroupLayoutEntry {
-			binding: 3,
-			visibility: wgpu::ShaderStages::FRAGMENT,
-			ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-			count: None,
-		},
+		entry(0, uniform(size_of::<crate::prepare::CameraUniform>())),
+		entry(1, uniform(size_of::<Params>())),
+		entry(2, PICTURE),
+		entry(3, SAMPLER),
+	]
+}
+
+/// The same for the sky of an atmosphere: its tables in the place of the
+/// picture.
+const fn air_layout_entries() -> [wgpu::BindGroupLayoutEntry; 6] {
+	[
+		entry(0, uniform(size_of::<crate::prepare::CameraUniform>())),
+		entry(1, uniform(size_of::<Params>())),
+		entry(3, SAMPLER),
+		entry(4, uniform(size_of::<AirUniform>())),
+		entry(5, PICTURE),
+		entry(6, PICTURE),
 	]
 }
 
@@ -63,6 +81,7 @@ struct ViewParams(Option<wgpu::Buffer>);
 pub struct Sky {
 	intensity: f32,
 	layout: Option<LayoutId>,
+	air_layout: Option<LayoutId>,
 	/// The picture of the default sky, for a view with no `Environment`.
 	fallback: Option<wgpu::TextureView>,
 	// The pass of one view is prepared and recorded before the next view's.
@@ -75,6 +94,7 @@ impl Default for Sky {
 		Self {
 			intensity: 1.0,
 			layout: None,
+			air_layout: None,
 			fallback: None,
 			pipeline: None,
 			group: None,
@@ -87,6 +107,7 @@ impl RenderPass for Sky {
 		PassDesc::new("zenith.sky", "Sky", PassCategory::Geometry)
 			.input(InputDesc::write("color", SlotKind::Color))
 			.input(InputDesc::read("depth", SlotKind::Depth))
+			.input(InputDesc::read("atmosphere", SlotKind::data(data::ATMOSPHERE)).optional())
 			.output(OutputDesc::pass_through("color", SlotKind::Color, "color"))
 			.param(
 				ParamDesc::float("intensity", 1.0)
@@ -102,6 +123,7 @@ impl RenderPass for Sky {
 
 	fn init(&mut self, ctx: &mut InitContext<'_>) -> ZResult<()> {
 		self.layout = Some(ctx.cache.layout(&layout_entries()));
+		self.air_layout = Some(ctx.cache.layout(&air_layout_entries()));
 		self.fallback = Some(default_sky(ctx.device, ctx.queue, 1.0));
 		if ctx.cache.named_shader(shaders::SKY).is_none() {
 			return Err(ZenithError::Other(format!("no shader {}", shaders::SKY)));
@@ -112,27 +134,34 @@ impl RenderPass for Sky {
 	fn prepare(&mut self, ctx: &mut PrepareContext<'_>) -> PassAction {
 		self.pipeline = None;
 		self.group = None;
-		let (Some(camera), Some(environment), Some(layout_id), Some(shader), Some(format)) = (
+		let (Some(camera), Some(shader), Some(format)) = (
 			ctx.data::<CameraData>("camera").cloned(),
-			ctx.data::<EnvironmentData>("environment").cloned(),
-			self.layout,
 			ctx.cache.named_shader(shaders::SKY),
 			ctx.texture_format("color"),
 		) else {
 			return PassAction::Skip;
 		};
-		// A picture that is not loaded yet: nothing to draw. A view with no
-		// picture by design gets the default sky.
-		let texture = match (environment.texture, &self.fallback) {
-			(Some(texture), _) => texture,
-			(None, Some(sky)) if environment.default_sky => sky.clone(),
-			_ => return PassAction::Skip,
+		let air = ctx.data::<AtmosphereData>("atmosphere").cloned();
+		let (layout_id, picture, intensity) = if air.is_some() {
+			(self.air_layout, None, 1.0)
+		} else {
+			let Some(environment) = ctx.data::<EnvironmentData>("environment").cloned() else {
+				return PassAction::Skip;
+			};
+			// A picture that is not loaded yet: nothing to draw. A view with no
+			// picture by design gets the default sky.
+			let texture = match (environment.texture, &self.fallback) {
+				(Some(texture), _) => texture,
+				(None, Some(sky)) if environment.default_sky => sky.clone(),
+				_ => return PassAction::Skip,
+			};
+			(self.layout, Some(texture), environment.intensity)
 		};
-		let Some(layout) = ctx.cache.get_layout(layout_id).cloned() else {
+		let Some((layout_id, layout)) = layout_id.and_then(|id| Some((id, ctx.cache.get_layout(id).cloned()?))) else {
 			return PassAction::Skip;
 		};
 		let params = Params {
-			intensity: self.intensity * environment.intensity,
+			intensity: self.intensity * intensity,
 			_pad: [0.0; 3],
 		};
 		let device = ctx.device;
@@ -149,33 +178,40 @@ impl RenderPass for Sky {
 			})
 			.clone();
 		ctx.queue.write_buffer(&buffer, 0, bytemuck::bytes_of(&params));
-		let sampler = ctx.cache.sampler(&SamplerKey {
-			address_mode: wgpu::AddressMode::Repeat,
-			..SamplerKey::LINEAR_CLAMP
-		});
-		self.group = Some(ctx.bind_group(
-			&layout,
-			&[
-				wgpu::BindGroupEntry {
-					binding: 0,
-					resource: camera.buffer.as_entire_binding(),
-				},
-				wgpu::BindGroupEntry {
-					binding: 1,
-					resource: buffer.as_entire_binding(),
-				},
-				wgpu::BindGroupEntry {
-					binding: 2,
-					resource: wgpu::BindingResource::TextureView(&texture),
-				},
-				wgpu::BindGroupEntry {
-					binding: 3,
-					resource: wgpu::BindingResource::Sampler(&sampler),
-				},
-			],
-		));
+		let view = wgpu::BindingResource::TextureView;
+		let (camera, buffer) = (camera.buffer.as_entire_binding(), buffer.as_entire_binding());
+		self.group = match (&air, &picture) {
+			(Some(air), _) => {
+				let sampler = ctx.cache.sampler(&SamplerKey::LINEAR_CLAMP);
+				let mut group = entries([
+					camera,
+					buffer,
+					wgpu::BindingResource::Sampler(&sampler),
+					air.uniform.as_entire_binding(),
+					view(&air.sky),
+					view(&air.way_out),
+				]);
+				// There is no picture, which is 2.
+				for entry in &mut group[2..] {
+					entry.binding += 1;
+				}
+				Some(ctx.bind_group(&layout, &group))
+			}
+			(None, Some(picture)) => {
+				let sampler = ctx.cache.sampler(&SamplerKey {
+					address_mode: wgpu::AddressMode::Repeat,
+					..SamplerKey::LINEAR_CLAMP
+				});
+				Some(ctx.bind_group(
+					&layout,
+					&entries([camera, buffer, view(picture), wgpu::BindingResource::Sampler(&sampler)]),
+				))
+			}
+			(None, None) => None,
+		};
 		let key = PipelineKey {
 			layouts: vec![layout_id],
+			fragment_entry: Some(if air.is_some() { "fs_air" } else { "fs_main" }),
 			depth_stencil: Some(wgpu::DepthStencilState {
 				format: DEPTH_FORMAT,
 				depth_write_enabled: Some(false),

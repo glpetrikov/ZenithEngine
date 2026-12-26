@@ -98,6 +98,7 @@ pub fn add_systems(schedule: &mut Schedule) {
 			extract::extract_cameras,
 			extract::extract_focus,
 			extract::extract_meshes,
+			extract::extract_decals,
 			extract::extract_sprites,
 			extract::extract_lights,
 		)
@@ -150,6 +151,7 @@ fn init_frame_resources(world: &mut World) {
 	world.init_resource::<extract::ViewFocus>();
 	world.init_resource::<reflection::ReflectionProbes>();
 	world.init_resource::<extract::ExtractedMeshes>();
+	world.init_resource::<extract::ExtractedDecals>();
 	world.init_resource::<extract::ExtractedSprites>();
 	world.init_resource::<extract::ExtractedLights>();
 	world.init_resource::<prepare::PreparedViews>();
@@ -187,6 +189,7 @@ fn keep_resources(world: &mut zenith_world::World) {
 	world.keep_resource::<extract::ViewFocus>();
 	world.keep_resource::<reflection::ReflectionProbes>();
 	world.keep_resource::<extract::ExtractedMeshes>();
+	world.keep_resource::<extract::ExtractedDecals>();
 	world.keep_resource::<extract::ExtractedSprites>();
 	world.keep_resource::<extract::ExtractedLights>();
 	world.keep_resource::<extract::ExtraViews>();
@@ -302,6 +305,7 @@ pub fn uninstall(world: &mut zenith_world::World) -> Option<Installed> {
 	ecs.remove_resource::<extract::ViewFocus>();
 	ecs.remove_resource::<reflection::ReflectionProbes>();
 	ecs.remove_resource::<extract::ExtractedMeshes>();
+	ecs.remove_resource::<extract::ExtractedDecals>();
 	ecs.remove_resource::<extract::ExtractedSprites>();
 	ecs.remove_resource::<extract::ExtractedLights>();
 	ecs.remove_resource::<prepare::PreparedViews>();

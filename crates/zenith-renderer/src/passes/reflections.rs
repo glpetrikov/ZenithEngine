@@ -18,6 +18,7 @@ use zenith_error::{ZResult, ZenithError};
 
 use super::{
 	ao::one_sample,
+	decals::DecalsData,
 	depth_prepass::{NORMAL_FORMAT, VELOCITY_FORMAT},
 	environment_light::{
 		Bench, COPY_LEVELS, ROUGH_LEVELS, SIZE, Step, layout_entries, level_view, run_steps, sky_texture,
@@ -88,6 +89,8 @@ struct ViewReflections {
 	/// One sample a pixel of a multisampled G-buffer.
 	depth: Scratch,
 	gloss: Scratch,
+	/// The same with the decals.
+	covered: Scratch,
 	velocity: Scratch,
 	probes: Option<wgpu::Buffer>,
 	frame: u32,
@@ -206,6 +209,8 @@ impl RenderPass for Reflections {
 		PassDesc::new("zenith.reflections", "Reflections", PassCategory::Lighting)
 			.input(InputDesc::read("depth", SlotKind::Depth))
 			.input(InputDesc::read("gloss", SlotKind::Color))
+			// What lies on the surfaces makes them rougher or smoother.
+			.input(InputDesc::read("decals", SlotKind::data(data::DECALS)).optional())
 			.input(InputDesc::read("velocity", SlotKind::Color).optional())
 			.input(InputDesc::read("last_frame", SlotKind::data(data::LAST_FRAME)).optional())
 			.output(OutputDesc::create(
@@ -437,6 +442,30 @@ impl Reflections {
 
 		let depth = one_sample(ctx, steps, "depth", wgpu::TextureFormat::R32Float, &mut kept.depth);
 		let gloss = one_sample(ctx, steps, "gloss", NORMAL_FORMAT, &mut kept.gloss);
+		let decals = ctx.data::<DecalsData>("decals").cloned();
+		let gloss = match (gloss, decals) {
+			(Some(gloss), Some(decals)) => {
+				let covered = kept.covered.view(device, NORMAL_FORMAT, (width, height));
+				let step = StepDesc {
+					shader: shaders::REFLECTIONS,
+					entry: "cover",
+					format: NORMAL_FORMAT,
+					inputs: &[
+						In::Color(&gloss),
+						In::ColorArray(&decals.texture),
+						In::Uniform(&camera.buffer),
+					],
+					params: &[],
+					additive: false,
+				};
+				if steps.add(ctx, &step, Target::View(covered.clone(), false)) {
+					Some(covered)
+				} else {
+					Some(gloss)
+				}
+			}
+			(gloss, _) => gloss,
+		};
 		let last = ctx
 			.data::<LastFrameData>("last_frame")
 			.filter(|last| last.is_kept() && self.intensity > 0.0)

@@ -21,7 +21,7 @@ pub const DEFAULT_MAX_LIGHTS: usize = 1024;
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct DirectionalGpu {
-	/// The way the light travels (xyz).
+	/// The way the light travels (xyz); w is how strong it is in the fog.
 	pub direction: [f32; 4],
 	/// Color times illuminance; w is 1 for the light that casts the shadow.
 	pub color: [f32; 4],
@@ -38,7 +38,8 @@ pub struct GpuLight {
 	/// The way a spot light shines (xyz); w is the cosine of its outer angle.
 	pub direction: [f32; 4],
 	/// x is the cosine of the inner angle of a spot light, y the place of a
-	/// light with shadows among those (from 1, the nearest first), or 0.
+	/// light with shadows among those (from 1, the nearest first), or 0, z how
+	/// strong it is in the fog.
 	pub params: [f32; 4],
 }
 
@@ -77,7 +78,7 @@ impl LightsUniform {
 			let direction = light.direction.normalize_or_zero();
 			let color = Vec3::from(light.color) * light.illuminance;
 			*slot = DirectionalGpu {
-				direction: [direction.x, direction.y, direction.z, 0.0],
+				direction: [direction.x, direction.y, direction.z, light.volumetric],
 				color: [color.x, color.y, color.z, f32::from(u8::from(cast))],
 			};
 		}
@@ -93,7 +94,7 @@ impl LightsUniform {
 				GpuLight {
 					position: [position.x, position.y, position.z, light.range],
 					color: [color.x, color.y, color.z, 0.0],
-					params: [0.0, f32::from(u8::from(light.shadows)), 0.0, 0.0],
+					params: [0.0, f32::from(u8::from(light.shadows)), light.volumetric, 0.0],
 					..GpuLight::zeroed()
 				},
 			));
@@ -108,7 +109,12 @@ impl LightsUniform {
 					position: [position.x, position.y, position.z, light.range],
 					color: [color.x, color.y, color.z, 1.0],
 					direction: [direction.x, direction.y, direction.z, light.outer_angle.cos()],
-					params: [light.inner_angle.cos(), f32::from(u8::from(light.shadows)), 0.0, 0.0],
+					params: [
+						light.inner_angle.cos(),
+						f32::from(u8::from(light.shadows)),
+						light.volumetric,
+						0.0,
+					],
 				},
 			));
 		}
@@ -166,6 +172,7 @@ mod tests {
 			color: [1.0, 0.5, 0.0],
 			illuminance: 2.0,
 			shadows,
+			volumetric: 1.0,
 		}
 	}
 
@@ -177,6 +184,7 @@ mod tests {
 			intensity: 1.0,
 			range: 10.0,
 			shadows: false,
+			volumetric: 1.0,
 		}
 	}
 
@@ -240,6 +248,7 @@ mod tests {
 				inner_angle: 0.0,
 				outer_angle: std::f32::consts::FRAC_PI_3,
 				shadows: false,
+				volumetric: 1.0,
 			}],
 			..ExtractedLights::default()
 		};

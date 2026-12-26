@@ -9,12 +9,12 @@
 
 use zenith_error::{ZResult, ZenithError};
 
-use super::{inputs::EnvironmentData, sky::default_sky};
+use super::{atmosphere::AtmosphereData, inputs::EnvironmentData, sky::default_sky};
 use crate::{
 	cache::{ComputeKey, ComputePipelineId, LayoutId, SamplerKey},
 	graph::{
-		ExecContext, InitContext, OutputDesc, ParamDesc, ParamMap, PassAction, PassCategory, PassDesc, PrepareContext,
-		RenderPass, pass::data,
+		ExecContext, InitContext, InputDesc, OutputDesc, ParamDesc, ParamMap, PassAction, PassCategory, PassDesc,
+		PrepareContext, RenderPass, SlotKind, pass::data,
 	},
 	shaders,
 };
@@ -60,7 +60,7 @@ pub(super) struct Step {
 /// What a view keeps: the result, and what it was made from.
 #[derive(Default)]
 struct Made {
-	from: Option<(wgpu::TextureView, u32, [ComputePipelineId; 4])>,
+	from: Option<(wgpu::TextureView, u64, u32, [ComputePipelineId; 4])>,
 	specular: Option<wgpu::TextureView>,
 	harmonics: Option<wgpu::Buffer>,
 }
@@ -329,6 +329,8 @@ impl EnvironmentLight {
 impl RenderPass for EnvironmentLight {
 	fn describe() -> PassDesc {
 		PassDesc::new("zenith.environment_light", "Environment Light", PassCategory::Lighting)
+			// In the place of the picture of the environment.
+			.input(InputDesc::read("atmosphere", SlotKind::data(data::ATMOSPHERE)).optional())
 			.output(OutputDesc::data("environment_light", data::ENVIRONMENT_LIGHT))
 			.param(
 				ParamDesc::float("diffuse", 1.0)
@@ -370,17 +372,23 @@ impl RenderPass for EnvironmentLight {
 
 	fn prepare(&mut self, ctx: &mut PrepareContext<'_>) -> PassAction {
 		self.steps.clear();
-		let (Some(environment), Some(layout), Some(shader)) = (
-			ctx.data::<EnvironmentData>("environment").cloned(),
-			self.layout,
-			ctx.cache.named_shader(shaders::ENVIRONMENT),
-		) else {
+		let (Some(layout), Some(shader)) = (self.layout, ctx.cache.named_shader(shaders::ENVIRONMENT)) else {
 			return PassAction::Skip;
 		};
-		let source = match (environment.texture, &self.default_sky) {
-			(Some(texture), _) => texture,
-			(None, Some(sky)) if environment.default_sky => sky.clone(),
-			_ => return PassAction::Skip,
+		// The picture, its version (that of the atmosphere is drawn anew) and
+		// its strength.
+		let (source, version, intensity) = if let Some(air) = ctx.data::<AtmosphereData>("atmosphere") {
+			(air.picture.clone(), air.picture_version, 1.0)
+		} else {
+			let Some(environment) = ctx.data::<EnvironmentData>("environment").cloned() else {
+				return PassAction::Skip;
+			};
+			let source = match (environment.texture, &self.default_sky) {
+				(Some(texture), _) => texture,
+				(None, Some(sky)) if environment.default_sky => sky.clone(),
+				_ => return PassAction::Skip,
+			};
+			(source, 0, environment.intensity)
 		};
 		let pipelines = ["shrink", "halve", "irradiance", "prefilter"].map(|entry| {
 			ctx.cache.compute_pipeline(&ComputeKey {
@@ -389,7 +397,7 @@ impl RenderPass for EnvironmentLight {
 				layouts: vec![layout],
 			})
 		});
-		let from = (source, self.max_brightness.to_bits(), pipelines);
+		let from = (source, version, self.max_brightness.to_bits(), pipelines);
 		if ctx.view_state::<Made>().from.as_ref() != Some(&from) {
 			if pipelines.iter().any(|id| ctx.cache.get_compute_pipeline(*id).is_none()) {
 				return PassAction::Skip;
@@ -414,8 +422,8 @@ impl RenderPass for EnvironmentLight {
 				specular,
 				levels: ROUGH_LEVELS,
 				harmonics,
-				diffuse: self.diffuse * environment.intensity,
-				glossy: self.glossy * environment.intensity,
+				diffuse: self.diffuse * intensity,
+				glossy: self.glossy * intensity,
 				flat_ambient: self.flat_ambient,
 			},
 		);

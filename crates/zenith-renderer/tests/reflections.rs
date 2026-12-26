@@ -7,12 +7,12 @@
 mod common;
 
 use common::{SIZE, Scene, edit_graph, set_param, write_sheet};
-use glam::{DVec3, Vec3};
+use glam::{DVec3, Quat, Vec3};
 use zenith_components::Transform;
 use zenith_filesystem::ZPath;
 use zenith_renderer::{
 	assets::{AssetId, builtin, json::MaterialData},
-	components::{Model, ReflectionProbe},
+	components::{Decal, DirectionalLight, Model, ReflectionProbe},
 	graph::{NodeId, SlotRef, desc::LinkDesc},
 	reflection::ReflectionProbes,
 };
@@ -237,7 +237,7 @@ fn the_picture_of_a_probe_is_corrected_by_its_box() {
 	// A stripe on the wall across, and the probe not in the middle of the room.
 	put(&mut scene, RED, [1.0, 1.5, -2.95], [0.8, 3.0, 0.1]);
 	probe(&mut scene, DVec3::new(-1.0, 1.0, 0.5));
-	let eye = DVec3::new(0.0, 1.5, 2.5);
+	let eye = DVec3::new(0.0, 1.5, 2.9);
 	scene.look(eye, 0.0, 0.0);
 	reflect(&mut scene, false, true);
 	settle(&mut scene);
@@ -249,6 +249,95 @@ fn the_picture_of_a_probe_is_corrected_by_its_box() {
 	for beside in [0.3, 1.7] {
 		let light = mirrored(beside);
 		assert!(light.max_element() < 0.1, "beside the stripe, at {beside}: {light}");
+	}
+}
+
+#[test]
+fn the_pictures_follow_the_sun_of_an_atmosphere() {
+	let Some(mut scene) = scene() else {
+		return;
+	};
+	room(&mut scene, DARK);
+	let sun = |height: f32| Transform {
+		orientation: Quat::from_rotation_x(-height.to_radians()),
+		..Transform::default()
+	};
+	let light = DirectionalLight::default();
+	let entity = scene.world.world_mut().spawn((light, sun(40.0))).id();
+	reflect(&mut scene, true, true);
+	edit_graph(&mut scene, |desc| {
+		let air = desc.add_node("zenith.atmosphere", [0.0, 0.0]);
+		for node in [NodeId(9), NodeId(21)] {
+			desc.connect(SlotRef::new(air, "atmosphere"), SlotRef::new(node, "atmosphere"));
+		}
+	});
+	probe(&mut scene, DVec3::new(0.0, 1.5, 1.0));
+	settle(&mut scene);
+	let is_settled = |scene: &Scene| scene.world.world().resource::<ReflectionProbes>().is_settled();
+	scene.render_frames(30);
+	assert!(is_settled(&scene), "the same sun: the pictures stay");
+	*scene
+		.world
+		.world_mut()
+		.get_mut::<Transform>(entity)
+		.expect("the sun has a place") = sun(20.0);
+	scene.render_frames(3);
+	assert!(!is_settled(&scene), "another sun: they are taken again");
+	settle(&mut scene);
+	assert!(is_settled(&scene));
+}
+
+/// A black floor with a mirror for a decal is the mirror.
+#[test]
+fn a_decal_that_is_a_mirror_mirrors_the_room() {
+	let eye = DVec3::new(0.0, 1.5, 2.9);
+	let picture = |floor: u8, decal: bool| {
+		let mut scene = scene()?;
+		room(&mut scene, floor);
+		put(&mut scene, RED, [0.0, 0.5, -2.0], [1.0, 1.0, 0.2]);
+		scene.look(eye, 0.0, 0.0);
+		reflect(&mut scene, true, true);
+		edit_graph(&mut scene, |desc| {
+			desc.connect(SlotRef::new(NodeId(25), "decals"), SlotRef::new(REFLECTIONS, "decals"));
+		});
+		if decal {
+			let decal = Decal {
+				material: material(MIRROR),
+				size: [6.0, 6.0, 0.2],
+				..Decal::default()
+			};
+			let place = Transform {
+				orientation: Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2),
+				..Transform::default()
+			};
+			scene.world.world_mut().spawn((decal, place));
+		}
+		probe(&mut scene, DVec3::new(0.0, 1.5, 1.0));
+		settle(&mut scene);
+		Some(scene.image())
+	};
+	let (Some(mirror), Some(decal), Some(black)) = (picture(MIRROR, false), picture(DARK, true), picture(DARK, false))
+	else {
+		return;
+	};
+	keep("reflections-decal", &[mirror.clone(), decal.clone(), black.clone()]);
+	// In front of the red plate, and beside it, where the walls are mirrored.
+	for (place, color) in [
+		([0.0, 0.0, -1.5], Vec3::X),
+		([-2.2, 0.0, -1.1], Vec3::X),
+		([2.2, 0.0, -1.1], Vec3::Y),
+	] {
+		let at = pixel_of(eye, DVec3::from(place));
+		let (right, seen, below) = (light_at(&mirror, at), light_at(&decal, at), light_at(&black, at));
+		assert!(right.dot(color) > 0.3 * GLOW, "the floor mirrors at {place:?}: {right}");
+		assert!(
+			(seen - right).abs().max_element() < 0.06,
+			"at {place:?}: {seen}, not {right}"
+		);
+		assert!(
+			below.dot(color) < 0.5 * right.dot(color),
+			"the black floor at {place:?}: {below}"
+		);
 	}
 }
 

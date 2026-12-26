@@ -15,6 +15,7 @@ use super::{
 	ao::AoInfo,
 	bounced_light::BOUNCED_FORMAT,
 	contact_shadows::ContactShadowInfo,
+	decals::DecalsData,
 	environment_light::EnvironmentLightData,
 	inputs::{CameraData, EnvironmentData, IndirectDraws, LightsData, MeshesData},
 	light_shadows::LightShadowInfo,
@@ -107,7 +108,18 @@ pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 17] {
 		storage(11, HARMONICS_SIZE),
 		color(12),
 		color(13),
-		color(14),
+		// The picture behind a glass, or the decals: what is see-through has
+		// none.
+		wgpu::BindGroupLayoutEntry {
+			binding: 14,
+			visibility: wgpu::ShaderStages::FRAGMENT,
+			ty: wgpu::BindingType::Texture {
+				sample_type: wgpu::TextureSampleType::Float { filterable: true },
+				view_dimension: wgpu::TextureViewDimension::D2Array,
+				multisampled: false,
+			},
+			count: None,
+		},
 		wgpu::BindGroupLayoutEntry {
 			binding: 15,
 			visibility: wgpu::ShaderStages::FRAGMENT,
@@ -151,13 +163,16 @@ pub struct SceneUniform {
 	pub light_shadows: [f32; 4],
 	/// The radius of the point and spot lights; the strength and the power of
 	/// the ambient occlusion (a strength of 0: there is none); the levels of
-	/// the picture seen through a glass (0: there is none).
+	/// the picture seen through a glass (0: there is none, -1: there are decals
+	/// in its place).
 	pub lamps: [f32; 4],
 }
 
 /// The stand-ins for what a graph does not give.
 struct Defaults {
 	environment: wgpu::TextureView,
+	/// The same as an array.
+	no_layers: wgpu::TextureView,
 	/// No bounced light.
 	bounced: wgpu::TextureView,
 	shadow: wgpu::TextureView,
@@ -256,6 +271,10 @@ impl SceneBindings {
 		};
 		self.defaults = Some(Defaults {
 			environment: environment.create_view(&wgpu::TextureViewDescriptor::default()),
+			no_layers: environment.create_view(&wgpu::TextureViewDescriptor {
+				dimension: Some(wgpu::TextureViewDimension::D2Array),
+				..wgpu::TextureViewDescriptor::default()
+			}),
 			bounced: bounced.create_view(&wgpu::TextureViewDescriptor::default()),
 			shadow: shadow_view,
 			lights,
@@ -352,13 +371,15 @@ impl SceneBindings {
 			}
 			_ => (defaults.shadow.clone(), defaults.no_tiles.clone()),
 		};
-		let behind = ctx.data::<SceneColorData>("scene_color").map_or_else(
-			|| defaults.environment.clone(),
-			|picture| {
-				scene.lamps[3] = picture.levels as f32;
-				picture.texture.clone()
-			},
-		);
+		let layers = if let Some(picture) = ctx.data::<SceneColorData>("scene_color") {
+			scene.lamps[3] = picture.levels as f32;
+			picture.texture.clone()
+		} else if let Some(decals) = ctx.data::<DecalsData>("decals") {
+			scene.lamps[3] = -1.0;
+			decals.texture.clone()
+		} else {
+			defaults.no_layers.clone()
+		};
 		let device = ctx.device;
 		let scene_buffer = ctx
 			.view_state::<ViewScene>()
@@ -457,7 +478,7 @@ impl SceneBindings {
 					},
 					wgpu::BindGroupEntry {
 						binding: 14,
-						resource: wgpu::BindingResource::TextureView(&behind),
+						resource: wgpu::BindingResource::TextureView(&layers),
 					},
 					wgpu::BindGroupEntry {
 						binding: 15,

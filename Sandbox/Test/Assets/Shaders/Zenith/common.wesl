@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/common 18
+// zenith-shader: Zenith/common 20
 // The structs the passes that draw meshes agree on with the shaders: the
 // camera, the lights and the scene (group 0) and the material (group 1). Their
 // Rust twins are `CameraUniform`, `LightsUniform`, `SceneUniform` and
@@ -37,7 +37,7 @@ struct Camera {
 }
 
 struct DirectionalLight {
-	// The way the light travels.
+	// The way the light travels; w is how strong it is in the fog.
 	direction: vec4<f32>,
 	// Color times illuminance; w is 1 for the light that casts the shadow.
 	color: vec4<f32>,
@@ -52,7 +52,8 @@ struct GpuLight {
 	// The way a spot light shines; w is the cosine of its outer angle.
 	direction: vec4<f32>,
 	// x: the cosine of the inner angle of a spot light, y: the number of a light
-	// that asks for a shadow (its squares are at `(y - 1) * 6`), or 0.
+	// that asks for a shadow (its squares are at `(y - 1) * 6`), or 0, z: how strong it
+	// is in the fog.
 	params: vec4<f32>,
 }
 
@@ -118,7 +119,7 @@ struct Scene {
 	// x: the radius of the point and spot lights in meters, for the contact
 	// hardening of their shadows. The ambient occlusion: y its strength (0: there is
 	// none), z its power. w: the levels of the picture seen through a glass (0:
-	// there is none).
+	// there is none, -1: the decals are in its place).
 	lamps: vec4<f32>,
 }
 

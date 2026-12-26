@@ -74,7 +74,12 @@ impl Chain {
 			format,
 			size,
 			levels: levels.collect(),
-			whole: texture.create_view(&wgpu::TextureViewDescriptor::default()),
+			// Read as an array of one: the decals share the place in the
+			// shader.
+			whole: texture.create_view(&wgpu::TextureViewDescriptor {
+				dimension: Some(wgpu::TextureViewDimension::D2Array),
+				..wgpu::TextureViewDescriptor::default()
+			}),
 		}
 	}
 }

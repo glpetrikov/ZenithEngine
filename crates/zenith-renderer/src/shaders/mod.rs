@@ -44,6 +44,14 @@ pub const REFLECTIONS: &str = "Zenith/reflections";
 pub const PROBE_PICTURE: &str = "Zenith/probe_picture";
 /// The sky.
 pub const SKY: &str = "Zenith/sky";
+/// The air around the planet, for the shaders that look through it.
+pub const AIR: &str = "Zenith/air";
+/// The tables of the atmosphere (compute).
+pub const ATMOSPHERE: &str = "Zenith/atmosphere";
+/// The air between the eye and what is far away.
+pub const AERIAL: &str = "Zenith/aerial";
+/// The decals (`zenith.decals`).
+pub const DECALS: &str = "Zenith/decals";
 /// Sprites.
 pub const SPRITE: &str = "Zenith/sprite";
 /// Lines (the grid, the gizmos and the outline of the editor).
@@ -68,6 +76,8 @@ pub const COLOR_GRADE: &str = "Zenith/color_grade";
 pub const AO: &str = "Zenith/ao";
 /// Exponential height fog.
 pub const FOG: &str = "Zenith/fog";
+/// Fog with the light of the sun and the lamps in it (compute).
+pub const VOLUMETRIC_FOG: &str = "Zenith/volumetric_fog";
 /// Temporal anti-aliasing.
 pub const TAA: &str = "Zenith/taa";
 /// Bloom and lens effects.
@@ -106,7 +116,7 @@ pub const COMPRESS_SOURCE: &str = include_str!("compress.wesl");
 pub const MAGENTA: &str = "Zenith/magenta";
 
 /// The engine's copies, by name.
-pub const ENGINE: [(&str, &str); 41] = [
+pub const ENGINE: [(&str, &str); 46] = [
 	(COMMON, include_str!("common.wesl")),
 	(BRDF, include_str!("brdf.wesl")),
 	(SURFACE, include_str!("surface.wesl")),
@@ -124,6 +134,10 @@ pub const ENGINE: [(&str, &str); 41] = [
 	(REFLECTIONS, include_str!("reflections.wesl")),
 	(PROBE_PICTURE, include_str!("probe_picture.wesl")),
 	(SKY, include_str!("sky.wesl")),
+	(AIR, include_str!("air.wesl")),
+	(ATMOSPHERE, include_str!("atmosphere.wesl")),
+	(AERIAL, include_str!("aerial.wesl")),
+	(DECALS, include_str!("decals.wesl")),
 	(SPRITE, include_str!("sprite.wesl")),
 	(LINES, include_str!("lines.wesl")),
 	(LIGHT_CULL, include_str!("light_cull.wesl")),
@@ -140,6 +154,7 @@ pub const ENGINE: [(&str, &str); 41] = [
 	(BOKEH, include_str!("bokeh.wesl")),
 	(DEPTH_OF_FIELD, include_str!("depth_of_field.wesl")),
 	(FOG, include_str!("fog.wesl")),
+	(VOLUMETRIC_FOG, include_str!("volumetric_fog.wesl")),
 	(DEPTH_PREPASS, include_str!("depth_prepass.wesl")),
 	(DEPTH_RESOLVE, include_str!("depth_resolve.wesl")),
 	(OCCLUSION_CULL, include_str!("occlusion_cull.wesl")),

@@ -95,6 +95,16 @@
       }
     },
     {
+      "id": 35,
+      "pass": "zenith.decals",
+      "editor": {
+        "pos": [
+          40.0,
+          40.0
+        ]
+      }
+    },
+    {
       "id": 18,
       "pass": "zenith.occlusion_cull",
       "editor": {
@@ -276,12 +286,13 @@
     },
     {
       "id": 26,
-      "pass": "zenith.fog",
+      "pass": "zenith.volumetric_fog",
       "params": {
-        "density": 0.004,
-        "height_falloff": 0.15,
-        "sky_fog": 0.0,
-        "sky_color": 1.0
+        "density": 0.012,
+        "height_falloff": 0.1,
+        "anisotropy": 0.6,
+        "distance": 48.0,
+        "sky_fog": 0.0
       },
       "editor": {
         "pos": [
@@ -1043,6 +1054,86 @@
       "to": [
         3,
         "reflections"
+      ]
+    },
+    {
+      "from": [
+        8,
+        "shadow_map"
+      ],
+      "to": [
+        26,
+        "shadow_map"
+      ]
+    },
+    {
+      "from": [
+        20,
+        "light_shadows"
+      ],
+      "to": [
+        26,
+        "light_shadows"
+      ]
+    },
+    {
+      "from": [
+        15,
+        "light_grid"
+      ],
+      "to": [
+        26,
+        "light_grid"
+      ]
+    },
+    {
+      "from": [
+        21,
+        "environment_light"
+      ],
+      "to": [
+        26,
+        "environment_light"
+      ]
+    },
+    {
+      "from": [
+        32,
+        "light_field"
+      ],
+      "to": [
+        26,
+        "light_field"
+      ]
+    },
+    {
+      "from": [
+        16,
+        "depth"
+      ],
+      "to": [
+        35,
+        "depth"
+      ]
+    },
+    {
+      "from": [
+        35,
+        "decals"
+      ],
+      "to": [
+        3,
+        "decals"
+      ]
+    },
+    {
+      "from": [
+        35,
+        "decals"
+      ],
+      "to": [
+        34,
+        "decals"
       ]
     }
   ]

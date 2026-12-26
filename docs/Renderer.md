@@ -54,7 +54,26 @@ final grade) is part of the plan.
   `half_size`, `probes`. A changed room is photographed again when `Refresh` gets
   another number. The views of a probe are drawn by `probe_graph.json`. Glass does
   not use it yet.
-- **The graph of the editor** has the AO, the bloom, the TAA, the bounced light and
+- **Volumetric fog (stage 19).** `volumetric_fog` lights a fog of cells with the sun,
+  the lamps and the bounced light, with their shadows: shafts through a window, a
+  cone under a lamp. `Volumetric` of a light says how strong it is in it. Params:
+  `color`, `density`, `height_falloff`, `base_height`, `anisotropy`, `distance`,
+  `ambient`, `sky_fog`, `sky_distance`, `cell_pixels`, `slices`, `memory`. It takes
+  the place of `fog`.
+- **Atmosphere (stage 19).** `atmosphere` makes a sky from the directional light:
+  turn it down and there is a sunset. Link it to `sky`, to `environment_light` and to
+  `aerial_perspective` (the haze before what is far away; between `resolve` and what
+  follows). There it takes the place of the picture of the `Environment`; in a view
+  with no directional light nothing changes. Params: `rayleigh`, `mie`,
+  `mie_anisotropy`, `ozone`, `ground`, `sea_level`, `planet_radius`, `height`,
+  `sun_size`, `sun_brightness`, `intensity`, `dim_sun`. It is in no built-in graph.
+- **Decals (stage 19).** A `Decal` throws a material along -Z of its entity onto what
+  stands in its box: dirt, cracks, puddles. `decals` writes them down after the
+  pre-pass and `opaque` mixes them into its surfaces before the light, so they fit
+  every material; linked to `reflections` a wet spot mirrors. Fields: `Material`,
+  `Size`, `Opacity`, `Color`, `Normal`, `Gloss` (how much of each it covers),
+  `FadeAngle`, `Order`, `DrawDistance`, `Lifetime`, `FadeOut`.
+- **The graph of the editor** has the decals, the AO, the bloom, the TAA, the bounced light and
   the reflections as well; the grid and the gizmos come after the TAA and smooth
   their own edges.
 - **Large worlds (stage 13a).** A `Transform` is relative to the parent
@@ -156,7 +175,7 @@ post-processing, in steps: 14.1 exposure and tone mapping, 14.2 bloom and lens
 effects, 14.3 anti-aliasing, 14.4 SSAO and fog, 14.5 color grading, 14.6 motion
 blur and physical bokeh, 14.7 outline and picking, 15 depth of field, 16 PBR
 model, 17 PBR detail, 18 shadows and ambient light, 19 atmosphere, volumetric
-fog and decals, 20 line rendering and debug views, 21 Software/Hardware graphs,
+fog and decals (done), 20 line rendering and debug views, 21 Software/Hardware graphs,
 22 scriptable passes (after the scripting), 23 later, 24 the big
 ones. What is missing next to HDRP is in the stages after them: 25 sharp and small
 textures (done), 26 reflections (done), 27 bounced light without ray tracing (done), 28 skeletal

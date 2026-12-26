@@ -161,6 +161,11 @@ pub struct Camera {
 	pub graph: Option<GraphId>,
 }
 
+/// What a light saved before it had a strength in the fog gets.
+const fn full() -> f32 {
+	1.0
+}
+
 /// A light far away that shines along the -Z of its entity.
 #[derive(Component, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
@@ -168,6 +173,10 @@ pub struct DirectionalLight {
 	pub color: [f32; 3],
 	pub illuminance: f32,
 	pub shadows: bool,
+	/// How strong it is in the fog (`zenith.volumetric_fog`): 0 leaves the fog
+	/// dark, more than 1 makes its shafts clearer than they would be.
+	#[serde(default = "full")]
+	pub volumetric: f32,
 }
 
 impl Default for DirectionalLight {
@@ -176,6 +185,7 @@ impl Default for DirectionalLight {
 			color: [1.0; 3],
 			illuminance: 3.0,
 			shadows: false,
+			volumetric: 1.0,
 		}
 	}
 }
@@ -192,6 +202,10 @@ pub struct PointLight {
 	/// spot light).
 	#[serde(default)]
 	pub shadows: bool,
+	/// How strong it is in the fog (`zenith.volumetric_fog`): 0 leaves the fog
+	/// dark, more than 1 makes its shafts clearer than they would be.
+	#[serde(default = "full")]
+	pub volumetric: f32,
 }
 
 impl Default for PointLight {
@@ -201,6 +215,7 @@ impl Default for PointLight {
 			intensity: 10.0,
 			range: 20.0,
 			shadows: false,
+			volumetric: 1.0,
 		}
 	}
 }
@@ -221,6 +236,10 @@ pub struct SpotLight {
 	/// Things cast shadows from this light.
 	#[serde(default)]
 	pub shadows: bool,
+	/// How strong it is in the fog (`zenith.volumetric_fog`): 0 leaves the fog
+	/// dark, more than 1 makes its shafts clearer than they would be.
+	#[serde(default = "full")]
+	pub volumetric: f32,
 }
 
 impl Default for SpotLight {
@@ -232,6 +251,7 @@ impl Default for SpotLight {
 			inner_angle: 20.0_f32.to_radians(),
 			outer_angle: 30.0_f32.to_radians(),
 			shadows: false,
+			volumetric: 1.0,
 		}
 	}
 }
@@ -375,6 +395,65 @@ impl Default for ReflectionProbe {
 	}
 }
 
+/// A picture put on top of the surfaces that are already there: dirt, a crack,
+/// a bullet hole, a road mark. The graph needs the node `zenith.decals`.
+///
+/// It is thrown along -Z of the entity, the way a camera looks, from the middle
+/// of a box half its depth to each side; what stands in the box gets it. Its
+/// top is +Y. It lies under the light like the surface itself. Things that are
+/// see-through do not get it.
+#[derive(Component, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct Decal {
+	/// Its base color, normal map, roughness and metallic are used. The alpha
+	/// of the base color says where there is something: the material should
+	/// blend or be masked.
+	pub material: AssetId,
+	/// The width, the height and the depth of the box in meters.
+	pub size: [f32; 3],
+	/// How much of it there is, 0 to 1.
+	pub opacity: f32,
+	/// How much of the color of the surface it covers. 0: only its bumps and
+	/// its gloss are seen.
+	pub color: f32,
+	/// The same for the normal map, if the material has one.
+	pub normal: f32,
+	/// And for the roughness, the metallic and the occlusion.
+	pub gloss: f32,
+	/// A surface that is turned away by this many degrees does not get it: the
+	/// side of a step is not smeared over.
+	pub fade_angle: f32,
+	/// Where decals overlap, the one with the higher number is on top.
+	pub order: i32,
+	/// It is gone this many meters from the camera; 0: it is seen from
+	/// everywhere.
+	pub draw_distance: f32,
+	/// It is gone so many seconds of the time of the world after it was put
+	/// there; 0: it stays. The entity stays also then: who made it takes it
+	/// away.
+	pub lifetime: f32,
+	/// How long it takes to fade at the end of its lifetime, in seconds.
+	pub fade_out: f32,
+}
+
+impl Default for Decal {
+	fn default() -> Self {
+		Self {
+			material: crate::assets::builtin::MATERIAL,
+			size: [1.0; 3],
+			opacity: 1.0,
+			color: 1.0,
+			normal: 1.0,
+			gloss: 1.0,
+			fade_angle: 80.0,
+			order: 0,
+			draw_distance: 0.0,
+			lifetime: 0.0,
+			fade_out: 1.0,
+		}
+	}
+}
+
 /// Registers the components of the renderer, so worlds can save and load
 /// them.
 pub fn register_components(registry: &mut ComponentRegistry) {
@@ -387,7 +466,8 @@ pub fn register_components(registry: &mut ComponentRegistry) {
 	registry.register::<SpotLight>("zenith_engine.spot_light", version.clone());
 	registry.register::<Environment>("zenith_engine.environment", version.clone());
 	registry.register::<DepthOfField>("zenith_engine.depth_of_field", version.clone());
-	registry.register::<ReflectionProbe>("zenith_engine.reflection_probe", version);
+	registry.register::<ReflectionProbe>("zenith_engine.reflection_probe", version.clone());
+	registry.register::<Decal>("zenith_engine.decal", version);
 }
 
 #[cfg(test)]

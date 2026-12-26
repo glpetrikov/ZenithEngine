@@ -6,6 +6,8 @@
 //! its `Vec` (the capacity stays) and copies from its query, leaving out the
 //! entities that are not active.
 
+use std::collections::HashMap;
+
 use bevy_ecs::{
 	entity::Entity,
 	query::With,
@@ -13,15 +15,16 @@ use bevy_ecs::{
 	system::{Query, Res, ResMut},
 };
 use glam::{DVec3, Mat3, Quat, Vec2, Vec3};
-use zenith_components::{IsActive, Name};
+use zenith_components::{IsActive, Name, Time};
 
 use crate::{
 	assets::AssetId,
 	components::{
-		BlurQuality, Camera, CameraTarget, ClearMode, DepthOfField, DirectionalLight, Environment, Focus, Lens, Model,
-		PointLight, Projection, SpotLight, Sprite,
+		BlurQuality, Camera, CameraTarget, ClearMode, Decal, DepthOfField, DirectionalLight, Environment, Focus, Lens,
+		Model, PointLight, Projection, SpotLight, Sprite,
 	},
 	graph::{GraphId, ViewKey},
+	passes::decals::unmirrored,
 	places::{Placed, Places},
 	targets::RenderTargetId,
 };
@@ -133,6 +136,32 @@ pub struct ExtractedSprite {
 	pub order: i32,
 }
 
+/// A decal of the frame.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExtractedDecal {
+	pub entity: Entity,
+	pub material: AssetId,
+	pub position: DVec3,
+	/// The sides of the box, as the columns of a matrix. They are not mirrored.
+	pub linear: Mat3,
+	pub opacity: f32,
+	pub color: f32,
+	pub normal: f32,
+	pub gloss: f32,
+	pub fade_angle: f32,
+	pub draw_distance: f32,
+	pub order: i32,
+}
+
+/// The decals of the frame, the lowest first.
+#[derive(Resource, Default, Debug)]
+pub struct ExtractedDecals {
+	pub list: Vec<ExtractedDecal>,
+	/// When those that do not stay were first seen (by [`Time::elapsed`]), and
+	/// the lifetime they had.
+	born: HashMap<Entity, (f64, f32)>,
+}
+
 /// A directional light of the frame.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExtractedDirectionalLight {
@@ -142,6 +171,8 @@ pub struct ExtractedDirectionalLight {
 	pub color: [f32; 3],
 	pub illuminance: f32,
 	pub shadows: bool,
+	/// How strong it is in the fog.
+	pub volumetric: f32,
 }
 
 /// A point light of the frame.
@@ -153,6 +184,8 @@ pub struct ExtractedPointLight {
 	pub intensity: f32,
 	pub range: f32,
 	pub shadows: bool,
+	/// How strong it is in the fog.
+	pub volumetric: f32,
 }
 
 /// A spot light of the frame.
@@ -168,6 +201,8 @@ pub struct ExtractedSpotLight {
 	pub inner_angle: f32,
 	pub outer_angle: f32,
 	pub shadows: bool,
+	/// How strong it is in the fog.
+	pub volumetric: f32,
 }
 
 /// The cameras of the frame, in the order they draw: by `order`, then by the
@@ -298,6 +333,64 @@ pub fn extract_meshes(
 	}
 }
 
+/// How much is left of a decal after `age` seconds.
+fn left_of(age: f32, lifetime: f32, fade_out: f32) -> f32 {
+	if lifetime <= 0.0 {
+		return 1.0;
+	}
+	((lifetime - age) / fade_out.clamp(1e-3, lifetime)).clamp(0.0, 1.0)
+}
+
+#[allow(clippy::needless_pass_by_value)] // a system takes its parameters by value
+pub fn extract_decals(
+	decals: Query<(Entity, &Decal, Placed, Option<&IsActive>)>,
+	places: Places,
+	time: Option<Res<Time>>,
+	mut extracted: ResMut<ExtractedDecals>,
+) {
+	let ExtractedDecals { list, born } = &mut *extracted;
+	list.clear();
+	born.retain(|entity, _| decals.contains(*entity));
+	let now = time.map_or(0.0, |time| time.elapsed);
+	for (entity, decal, placed, is_active) in &decals {
+		if !active(is_active) {
+			continue;
+		}
+		let left = if decal.lifetime > 0.0 {
+			let (since, lifetime) = born.entry(entity).or_insert((now, decal.lifetime));
+			// Another lifetime begins anew, and so does another world.
+			if lifetime.to_bits() != decal.lifetime.to_bits() || now < *since {
+				(*since, *lifetime) = (now, decal.lifetime);
+			}
+			#[allow(clippy::cast_possible_truncation)] // seconds
+			let age = (now - *since) as f32;
+			left_of(age, decal.lifetime, decal.fade_out)
+		} else {
+			born.remove(&entity);
+			1.0
+		};
+		let place = places.of(placed);
+		let size = Vec3::from(decal.size).max(Vec3::ZERO);
+		if left <= 0.0 || size.min_element() <= 0.0 {
+			continue;
+		}
+		list.push(ExtractedDecal {
+			entity,
+			material: decal.material,
+			position: place.position,
+			linear: unmirrored(place.matrix() * Mat3::from_diagonal(size)),
+			opacity: decal.opacity * left,
+			color: decal.color,
+			normal: decal.normal,
+			gloss: decal.gloss,
+			fade_angle: decal.fade_angle,
+			draw_distance: decal.draw_distance,
+			order: decal.order,
+		});
+	}
+	list.sort_by_key(|decal| (decal.order, decal.entity));
+}
+
 #[allow(clippy::needless_pass_by_value)] // a system takes its parameters by value
 pub fn extract_sprites(
 	sprites: Query<(Entity, &Sprite, Placed, Option<&IsActive>)>,
@@ -342,6 +435,7 @@ pub fn extract_lights(
 				color: light.color,
 				illuminance: light.illuminance,
 				shadows: light.shadows,
+				volumetric: light.volumetric.max(0.0),
 			});
 		}
 	}
@@ -355,6 +449,7 @@ pub fn extract_lights(
 				intensity: light.intensity,
 				range: light.range,
 				shadows: light.shadows,
+				volumetric: light.volumetric.max(0.0),
 			});
 		}
 	}
@@ -371,7 +466,23 @@ pub fn extract_lights(
 				inner_angle: light.inner_angle.min(light.outer_angle),
 				outer_angle: light.outer_angle.clamp(0.001, 1.55),
 				shadows: light.shadows,
+				volumetric: light.volumetric.max(0.0),
 			});
 		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::left_of;
+
+	#[test]
+	fn a_decal_fades_at_the_end_of_its_lifetime() {
+		let near = |a: f32, b: f32| (a - b).abs() < 1e-5;
+		assert!(near(left_of(1000.0, 0.0, 1.0), 1.0), "it stays");
+		assert!(near(left_of(7.0, 10.0, 2.0), 1.0));
+		assert!(near(left_of(9.0, 10.0, 2.0), 0.5));
+		assert!(near(left_of(11.0, 10.0, 2.0), 0.0));
+		assert!(near(left_of(0.5, 1.0, 5.0), 0.5), "it fades all its life");
 	}
 }

@@ -8,15 +8,16 @@ mod common;
 use std::{collections::HashSet, sync::Arc, time::Instant};
 
 use bevy_ecs::entity::Entity;
-use common::Scene;
-use zenith_components::{IsActive, Name};
+use common::{Scene, edit_graph_of};
+use glam::{Quat, Vec3};
+use zenith_components::{IsActive, Name, Transform};
 use zenith_filesystem::{Project, ZPath};
 use zenith_renderer::{
 	GpuCache, ProjectRes, RenderSettings, Renderer,
 	assets::{AssetId, AssetRegistry, builtin, json::MaterialData},
-	components::{Camera, CameraTarget, Environment, Model},
+	components::{Camera, CameraTarget, Decal, DirectionalLight, Environment, Model},
 	extract::ExtraViews,
-	graph::{GraphDesc, GraphId, Severity},
+	graph::{GraphDesc, GraphId, Severity, SlotRef},
 	pick::{Outlined, PickRequest, PickResult},
 	targets::{DisplayScale, RenderTargets},
 	timing::GpuTimings,
@@ -81,6 +82,10 @@ fn everything_the_house_names_is_there() {
 		}
 		assert!(registry.path(model.material).is_some(), "{} has no material", name.name);
 		used.insert(model.material);
+	}
+	for (name, decal) in ecs.query::<(&Name, &Decal)>().iter(ecs) {
+		assert!(registry.path(decal.material).is_some(), "{} has no material", name.name);
+		used.insert(decal.material);
 	}
 	let materials: Vec<AssetId> = used.iter().copied().collect();
 	for path in materials.iter().filter_map(|id| registry.path(*id)) {
@@ -147,6 +152,29 @@ fn a_project_brings_its_graphs_and_a_world_keeps_what_the_host_needs() {
 	assert!(errors.is_empty(), "{errors:?}");
 }
 
+/// The sun stands `height` degrees over the horizon, on the side it is on, and
+/// the sky is made from it.
+fn lower_the_sun(scene: &mut Scene, height: f32) {
+	let ecs = scene.world.world_mut();
+	for (mut place, _) in ecs.query::<(&mut Transform, &DirectionalLight)>().iter_mut(ecs) {
+		let shines = place.orientation * Vec3::NEG_Z;
+		let (down, along) = height.to_radians().sin_cos();
+		let side = Vec3::new(shines.x, 0.0, shines.z).normalize() * along;
+		place.orientation = Quat::from_rotation_arc(Vec3::NEG_Z, side - Vec3::Y * down);
+	}
+	let text = house()
+		.read_string(&ZPath::new(GRAPH).expect("a path"))
+		.expect("read the graph");
+	let id = GraphId(GraphDesc::parse(&text).expect("a graph").uuid);
+	edit_graph_of(scene, id, |desc| {
+		let air = desc.add_node("zenith.atmosphere", [-480.0, -500.0]);
+		for node in ["zenith.sky", "zenith.environment_light"] {
+			let to = desc.nodes.iter().find(|found| found.pass == node).expect(node).id;
+			desc.connect(SlotRef::new(air, "atmosphere"), SlotRef::new(to, "atmosphere"));
+		}
+	});
+}
+
 /// Writes `target/tmp/house-<camera>.png`:
 ///
 /// ```text
@@ -156,7 +184,10 @@ fn a_project_brings_its_graphs_and_a_world_keeps_what_the_host_needs() {
 /// The pictures of a finished stage are kept in `docs/pictures/house`. With
 /// `HOUSE_GRAPH=editor` they are what the view of the editor shows, in
 /// `house-<camera>-editor.png`; with `HOUSE_CAMERA=Room` only one is drawn;
-/// with `HOUSE_COMPRESSION=off` the textures are not compressed.
+/// with `HOUSE_COMPRESSION=off` the textures are not compressed;
+/// `HOUSE_SUN=6` puts the sun 6 degrees over the horizon in a sky that is made
+/// from it (`house-<camera>-sun.png`); `HOUSE_PASSES=all` tells the time of all
+/// passes, not of the slowest.
 #[test]
 #[ignore = "writes pictures to look at"]
 fn write_house_pictures() {
@@ -175,6 +206,15 @@ fn write_house_pictures() {
 		texture_compression: !plain,
 		..RenderSettings::default()
 	});
+	let sun: Option<f32> = std::env::var("HOUSE_SUN").ok().and_then(|height| height.parse().ok());
+	if let Some(height) = sun {
+		lower_the_sun(&mut scene, height);
+	}
+	let shown = if std::env::var("HOUSE_PASSES").is_ok_and(|passes| passes == "all") {
+		usize::MAX
+	} else {
+		8
+	};
 	for (at, wanted) in (1..).zip(CAMERAS) {
 		if only.as_ref().is_some_and(|only| !wanted.ends_with(only.as_str())) {
 			continue;
@@ -216,7 +256,14 @@ fn write_house_pictures() {
 		for (pixel, color) in picture.pixels_mut().zip(scene.image()) {
 			*pixel = image::Rgb([color[0], color[1], color[2]]);
 		}
-		let name = wanted.replace("Camera ", "").to_lowercase() + if editor { "-editor" } else { "" };
+		let end = if editor {
+			"-editor"
+		} else if sun.is_some() {
+			"-sun"
+		} else {
+			""
+		};
+		let name = wanted.replace("Camera ", "").to_lowercase() + end;
 		picture
 			.save(format!("{folder}/house-{name}.png"))
 			.expect("write the picture");
@@ -228,7 +275,7 @@ fn write_house_pictures() {
 			scene.world.world().resource::<GpuCache>().memory() >> 20,
 			nodes.iter().map(|(_, ms)| ms).sum::<f64>(),
 		);
-		for (node, ms) in nodes.iter().take(8) {
+		for (node, ms) in nodes.iter().take(shown) {
 			eprintln!("  {ms:6.2} ms  {node}");
 		}
 	}

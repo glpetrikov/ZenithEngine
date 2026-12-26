@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/standard 20
+// zenith-shader: Zenith/standard 21
 // The standard material, as drawn by `zenith.opaque` and `zenith.transparent`.
 //
 // Group 0: what the pass was given (camera, lights, scene, environment,
@@ -39,8 +39,9 @@ import package::Zenith::shadows::{pixel_noise, sun_tile_light, point_side, light
 @group(0) @binding(11) var<storage, read> sky_harmonics: array<vec4<f32>, 9>;
 @group(0) @binding(12) var contact_shadows: texture_2d<f32>;
 @group(0) @binding(13) var ambient_occlusion: texture_2d<f32>;
-// The picture without what light goes through, a blurrier one at each level.
-@if(transmission) @group(0) @binding(14) var scene_color: texture_2d<f32>;
+// For `zenith.transparent` the picture without what light goes through, a blurrier one
+// at each level. For `zenith.opaque` the three layers of `decals.wesl`.
+@group(0) @binding(14) var scene_layers: texture_2d_array<f32>;
 // The light from all sides (`pack_bounced`).
 @group(0) @binding(15) var bounced_light: texture_2d<u32>;
 // What a glossy surface mirrors, and how much of it is known.
@@ -384,9 +385,33 @@ fn light_from_behind(s: Facets, world: vec3<f32>, thickness: f32, roughness: f32
 	let there = clip.xy / max(clip.w, 1e-6) * vec2<f32>(0.5, -0.5) + 0.5;
 	// What bends no light does not scatter it either.
 	let level = roughness * clamp(ior * 2.0 - 2.0, 0.0, 1.0) * (scene.lamps.w - 1.0);
-	let edge = 0.5 / vec2<f32>(textureDimensions(scene_color, u32(ceil(level))));
-	let light = textureSampleLevel(scene_color, env_sampler, clamp(there, edge, 1.0 - edge), level).rgb;
+	let edge = 0.5 / vec2<f32>(textureDimensions(scene_layers, u32(ceil(level))));
+	let light = textureSampleLevel(scene_layers, env_sampler, clamp(there, edge, 1.0 - edge), 0, level).rgb;
 	return light * exp(-material.absorption.rgb * length(way));
+}
+
+// The surface with the decals of the pixel on it.
+fn with_decals(below: Surface, frag: vec4<f32>) -> Surface {
+	let pixel = vec2<i32>(frag.xy);
+	let color = textureLoad(scene_layers, pixel, 0, 0);
+	let normal = textureLoad(scene_layers, pixel, 1, 0);
+	let rest = textureLoad(scene_layers, pixel, 2, 0);
+	var s = below;
+	// It is stored as sRGB.
+	let linear = select(pow((color.rgb + 0.055) / 1.055, vec3<f32>(2.4)), color.rgb / 12.92, color.rgb <= vec3<f32>(0.04045));
+	s.albedo = vec4<f32>(s.albedo.rgb * color.a + linear, s.albedo.a);
+	// Its numbers are 0..1 for -1..1, as many as there is of them.
+	if (normal.a < 1.0) {
+		s.normal = normalize(s.normal * normal.a + normal.xyz * 2.0 - (1.0 - normal.a));
+	}
+	s.roughness = s.roughness * rest.a + rest.r;
+	s.metallic = s.metallic * rest.a + rest.g;
+	s.occlusion = s.occlusion * rest.a + rest.b;
+	// What gives light under it gives as much less, and so do the varnish and the
+	// fibers.
+	s.emissive *= color.a;
+	s.own *= color.a;
+	return s;
 }
 
 @fragment
@@ -421,6 +446,9 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
 		// The back of a thin thing: what stands out of the front goes in here.
 		surface.normal = -surface.normal;
 		face = -face;
+	}
+	if (scene.lamps.w < -0.5) {
+		surface = with_decals(surface, in.clip);
 	}
 	let for_lights = widened(surface.roughness, surface.normal);
 	@if(coat) {

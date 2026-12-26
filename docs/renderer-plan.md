@@ -922,7 +922,11 @@ Every stage ends with something that can be checked.
 16. **PBR: the surface model.** Cook-Torrance (GGX, Smith visibility, Schlick Fresnel) with energy-conserving diffuse, so plastic is plastic (a dielectric: a dull base color and a small white highlight) and metal is metal (the highlight takes the color of the metal, no diffuse); roughness and metallic as numbers and as textures (the packed metallic-roughness texture of glTF), occlusion and emissive maps, a normal scale; image based lighting by the split-sum method (a GGX-prefiltered environment with roughness in the mips, irradiance as spherical harmonics, a BRDF lookup), specular occlusion (from the occlusion map and from the SSAO buffer of stage 14.4) and horizon fade. See section 24. Check: a row of spheres, roughness from 0 to 1 across and metallic 0 and 1 in two rows, under the sky and a sun, that looks like the reference pictures of the same test in other engines.
 17. **PBR: detail from textures.** *Done* (`src/cache/materials.rs`, `src/shaders/surface.wesl`, `src/shaders/brdf.wesl`, `src/passes/scene_color.rs`, `tests/materials.rs`; the panel is stage E2). Texture slots and import settings per kind (sRGB for color, linear for data, channel packing into one texture), UV scale and offset per material, tiling detail maps, parallax occlusion mapping from a height map, triplanar mapping, vertex colors, and the extra layers: clear coat, anisotropy, sheen, transmission (with the frame buffers of stage 13). Check: a brick wall with a height map that has depth when looked at from the side, and a floor that does not look tiled from afar.
 18. **Shadows and ambient light.** Cascaded maps, spot and point shadows in an atlas, soft edges, contact shadows, a better bias; prefiltered environment, spherical harmonics, BRDF lookup. Check: a shadow of a cube from each kind of light, no shimmering when the camera moves.
-19. **Atmosphere, volumetric fog and decals.** Atmospheric scattering (lookup tables), height fog, froxel volumetric fog with temporal reprojection, the decal pass. Check: a light shaft through a window, the cost shown in the frame time stays under a set budget.
+19. **Atmosphere, volumetric fog and decals.** *Done* (`src/passes/atmosphere.rs`, `aerial_perspective.rs`, `volumetric_fog.rs`, `decals.rs`, the shaders of the same names and `air.wesl`; the tests `atmosphere.rs`, `volumetric_fog.rs`, `decals.rs`). Atmospheric scattering (lookup tables), height fog, froxel volumetric fog with temporal reprojection, the decal pass. Check: a light shaft through a window, the cost shown in the frame time stays under a set budget.
+    - **The fog** is `zenith.volumetric_fog`: cells of 12 pixels and 64 slices, each with one look a frame and the mean of the frames before, lit by the sun, the lamps (each with its shadow and its own `Volumetric` strength) and the bounced light. Past its `distance` it goes on by the formula of the height fog. 0.93 to 1.0 ms at 1280 x 720 on a hot RTX 3050 Ti laptop.
+    - **The air** is `zenith.atmosphere`: the tables of section 22, made again only when the settings, the sun or the height of the camera change. The sun is the directional light with the shadow; the air takes its part of the light of it (`dim_sun`), so a low one is red everywhere. `zenith.sky` draws the tables and the disc, `zenith.environment_light` lights the world with them, `zenith.aerial_perspective` puts the air before what is far away. The reflection probes take their pictures again when the sun has moved. It is in no built-in graph: the pictures of the `Environment` go on as they were.
+    - **The decals** are not drawn over the finished picture, as section 22 had it first, but into three layers that `zenith.opaque` mixes into its surfaces before they are lit (the way of the DBuffer of HDRP and Unreal): the test compares a floor with a decal to a floor of the material of the decal. The component is `Decal`; the node is in the built-in, the editor and the probe graph and costs nothing with no decal in sight.
+    - **What is not there:** clouds, stars and a moon; shadows of mountains in the far air (the glow of the sun is seen before a mountain that hides it); a mask that says which things take a decal; decals on what is see-through; picking a decal in the Viewport and the frame of its box.
 20. **Line rendering and debug views.** A line renderer in the engine (not only for the editor): world-space lines with a thickness, a color and an optional depth test, batched, as an API for games and tools (`DebugDraw`: line, polyline, box, sphere, circle, arrow, frustum, grid) and as the `zenith.lines` pass; the editor passes (grid, gizmos, outline) move onto it. Debug views: a node `zenith.debug_view` that shows a buffer of the graph instead of the picture, with a mode and a palette: depth (a color ramp from near to far, linear or logarithmic, with the range as parameters), normals, roughness, velocity, entity id (a color per id), overdraw, lights per cluster (a heat map), shadow cascades (a color per cascade), mip level, wireframe. A Debug view menu in the Viewport chooses the mode; every texture slot of any graph can be viewed from the graph editor with a click on its pin. Check: the depth of the sample scene as colors that change with distance, and the lights-per-cluster heat map once stage 13 is there.
 21. **Software and Hardware graphs.** The `profile` and `platforms` of a graph, `requires` of a pass, the graph set of a project, `builtin_hardware`, ray traced shadows and reflections, the path tracer (Hardware, and the compute one as Software). Check: the same scene in both profiles, and a machine without ray tracing falls back with a log line.
 22. **Scriptable render passes** (section 20), after the scripting, made by Gleb, can call
@@ -937,7 +941,7 @@ Every stage ends with something that can be checked.
 
 ### What is still missing next to HDRP
 
-With stages 17, 19, 20 and 21 done the list of effects is close to HDRP, and
+With stages 17, 19 (both done), 20 and 21 done the list of effects is close to HDRP, and
 the picture still is not: the light does not bounce (it does since 27), metals
 reflect only the sky (not since 26), and floors blur at a shallow angle (not since
 25.1). Stages 25 to 33 are for
@@ -946,7 +950,7 @@ the order.
 
 **The order of what is left [decided: 25.1 and 33 early; the rest proposed]:**
 17 (done), 25.1 (anisotropic filtering, done), 33 (the sample scene, done), 27 and 26
-(done, before 19, as the room needed them most), 19, 20, 28, 25.2 (done, before 19), 29, 30, 31, 32, and only then 21 (it is expensive, and only machines with
+(done, before 19, as the room needed them most), 19 (done), 20, 28, 25.2 (done, before 19), 29, 30, 31, 32, and only then 21 (it is expensive, and only machines with
 ray tracing show it) and 24. Stage 22 goes with the scripting. The stages of
 the editor, E1 to E4 in [Editor.md](Editor.md), go beside them; E1 (Details)
 and E2 (the material editor) come first: without them what stage 17 made can
@@ -1067,7 +1071,8 @@ only be turned on by editing JSON.
 **The limit of 16 textures.** A stage of a shader may read 16 textures, and the
 material (8) and the scene (8) take all of them since stage 26: the bounced light and
 the reflections are each one texture for `zenith.opaque`, made by a pass before it, so
-no more had to be asked for. The next texture of a material or of the scene needs it.
+no more had to be asked for. The decals (stage 19) share the place of the picture behind
+a glass, which only `zenith.transparent` reads. The next texture of a material or of the scene needs it.
 The 16 are only what we ask for:
 the device is opened with the limits every WebGPU device has. What the adapters
 of one laptop give (measured, with a pipeline that reads 32 textures made on
@@ -1439,15 +1444,15 @@ graph):
 | Motion blur | from the velocity buffer | done, stage 14.6 |
 | Tone mapping | ACES, Reinhard, AgX, Khronos PBR Neutral, none | done, stage 14.1 |
 | Color grading | a 3D lookup table and the usual sliders (contrast, saturation, white balance) | done, stage 14.5 |
-| Decals | boxes projected onto the depth and the normal | later |
+| Decals | boxes projected onto the depth, mixed into the surface before it is lit | done, stage 19 (`Decal`, `zenith.decals`) |
 | Outline | silhouette from `entity_id`, editor selection first | done, stage 14.7 |
 
 **Other**
 
 | Effect | State |
 | --- | --- |
-| Atmospheric scattering (the sky, the haze with distance, the color of the sun), section 22 | planned, stage 19 |
-| Volumetric fog and light shafts | froxels, section 22 | planned, stage 19 |
+| Atmospheric scattering (the sky, the haze with distance, the color of the sun), section 22 | done, stage 19 (`zenith.atmosphere`, `zenith.aerial_perspective`) |
+| Volumetric fog and light shafts | froxels, section 22 | done, stage 19 (`zenith.volumetric_fog`) |
 | Order independent transparency (weighted blended) | later, if sorting is not enough |
 | Particles (compute, billboards) | later |
 | Path tracing, ray traced shadows, reflections, GI | the Hardware profile and a slow Software path tracer, section 22 | planned, stage 21 |
@@ -1550,6 +1555,11 @@ bullet hole, blood, dirt, a road mark, a painted sign.
   clustered.
 - Fields: a material or a texture set (color, normal, roughness), a size, a
   fade angle, a sort order, a lifetime (so they can disappear).
+
+*Done in stage 19, in a third way: the pass draws the boxes over the depth of
+the pre-pass, before the opaque pass, and the material mixes them into its surface. It
+is as cheap as the pass over the color and has the right light; clustered decals are
+not needed for that.*
 
 ### Volumetric light and fog, and keeping them cheap
 
@@ -1656,6 +1666,9 @@ sky when it is on (the picture stays for the reflections, or is rendered
 from the atmosphere into a cube map). It is compute and small textures, so it
 runs on the web. It is a node: `zenith.atmosphere`.
 
+*Done in stage 19. The aerial perspective has a 3D table of its own (32 cells on a
+side, to 32 km), as the cells of the fog end after some meters.*
+
 ### Light through transparent things
 
 What a transparent material can do, from cheap to costly:
@@ -1728,8 +1741,8 @@ them, each as its own node (or one node with switches).
 | **Lens flare: ghosts** | a row of colored discs on the line through the screen center | reflections between the lens elements | the bright part is mirrored through the center and repeated with a tint (screen space), or sprites placed along the line | done, stage 14.2 |
 | **Lens flare: halo** | a ring around the center | the same, the ring is the shape of the aperture | a ring sampled from the mirrored bright part | done, stage 14.2 |
 | **Bokeh** | bright discs (or polygons) in the blur of what is out of focus | the aperture shape in the depth of field | a gather or scatter blur by the circle of confusion; the shape is a texture or a polygon of N blades | with the depth of field, later |
-| **Light shafts / god rays** | beams in dust or mist | scattering along the ray | section 22 (screen space or froxel fog) | planned, stage 19 |
-| **Sun disc and corona** | a bright disc with a halo | the sun itself | in the atmosphere node (section 22) | planned, stage 19 |
+| **Light shafts / god rays** | beams in dust or mist | scattering along the ray | section 22 (screen space or froxel fog) | done, stage 19 |
+| **Sun disc and corona** | a bright disc with a halo | the sun itself | in the atmosphere node (section 22) | done, stage 19 |
 | **Flare sprites** | the same as lens flare but from a game object, hidden by what stands in front | an artist's choice | a sprite at the light's screen position, scaled by an occlusion test (a few depth samples) | later |
 
 Anything that adds light needs the scene in **HDR** (we have that), and the
@@ -1750,7 +1763,7 @@ What the lists of modern techniques name, with what we do about each.
 | Caustics | patterns of light from glass and water | section 22: a fake for water (animated texture projected by the light), the real one later in the Hardware profile |
 | Displacement | the surface really moved by a height map | needs tessellation or a dense mesh; later |
 | Parallax occlusion mapping | the look of relief on a flat surface by a ray in the height map | a material option, later; cheaper than displacement |
-| Decals | section 22 | stage 19 |
+| Decals | section 22 | done, stage 19 |
 | Global illumination (Lumen-like radiance cache) | many bounces of light with no ray tracing | the cheap steps (screen-space GI, probes with irradiance in the DDGI style) in stage 27; the rest is a big job, stage 24, not before the Hardware profile |
 | ReSTIR | picks the important lights among millions by resampling over space and time | later, only for the Hardware path tracer; the clustered grid covers the raster side |
 | Spectral rendering | light as wavelengths, not as RGB | an option of the path tracer in stage 21 (it is what makes a real prism and the colors of gems right) |
@@ -2053,7 +2066,7 @@ will have them in this order:
 3. A sun with **shadows** (stage 18, cascades and soft edges): without them
    the scene is flat.
 4. HDR sky and the tone mapping (the first we have) and **bloom** (stage 14.2).
-5. The atmosphere for the sunset (stage 19), optional.
+5. The atmosphere for the sunset (stage 19, done), optional.
 
 What it will look like with 1 and 2 only: a convincing lit floor and wall with
 a sky reflecting in the glossy parts and a sun with a hard single-map shadow

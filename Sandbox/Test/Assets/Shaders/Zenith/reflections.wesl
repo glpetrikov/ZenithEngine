@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/reflections 1
+// zenith-shader: Zenith/reflections 2
 // What a glossy surface mirrors: things on the screen, and where the screen does not
 // have them the pictures of the reflection probes.
 //
@@ -50,6 +50,10 @@ struct Probe {
 @group(0) @binding(7) var history: texture_2d<f32>;
 @group(0) @binding(7) var probe_pictures: texture_2d_array<f32>;
 @group(0) @binding(8) var<uniform> probes: array<Probe, 16>;
+// Of `cover`.
+@group(0) @binding(2) var bare_gloss: texture_2d<f32>;
+@group(0) @binding(3) var decal_layers: texture_2d_array<f32>;
+@group(0) @binding(4) var<uniform> eye: Camera;
 
 const PI: f32 = 3.14159265;
 
@@ -134,6 +138,31 @@ fn mirrored(view: vec3<f32>, normal: vec3<f32>, roughness: f32, share: vec2<f32>
 fn distance_at(uv: vec2<f32>, size: vec2<f32>) -> f32 {
 	let d = textureLoad(depth_map, vec2<i32>(uv * size), 0).r;
 	return select(1e9, camera.viewport.z / d, d > 0.0);
+}
+
+fn encode_normal(n: vec3<f32>) -> vec2<f32> {
+	let p = n.xy / (abs(n.x) + abs(n.y) + abs(n.z));
+	var e = p;
+	if (n.z < 0.0) {
+		e = (1.0 - abs(p.yx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), p >= vec2<f32>(0.0));
+	}
+	return e * 0.5 + 0.5;
+}
+
+// The gloss of the pre-pass with the decals on it: it does not know them
+// (`decals.wesl` says what is in the layers).
+@fragment
+fn cover(in: VertexOutput) -> @location(0) vec4<f32> {
+	let p = vec2<i32>(in.clip.xy);
+	let below = textureLoad(bare_gloss, p, 0);
+	let bent = textureLoad(decal_layers, p, 1, 0);
+	let rest = textureLoad(decal_layers, p, 2, 0);
+	var packed = below.xy;
+	if (bent.a < 1.0) {
+		let on_top = (eye.view * vec4<f32>(bent.xyz * 2.0 - (1.0 - bent.a), 0.0)).xyz;
+		packed = encode_normal(normalize(decode_normal(below.xy) * bent.a + on_top));
+	}
+	return vec4<f32>(packed, below.z * rest.a + rest.r, below.w);
 }
 
 @fragment

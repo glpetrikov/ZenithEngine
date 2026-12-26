@@ -3,7 +3,9 @@
 //! [`register`] puts them in a [`PassRegistry`]; `zenith-renderer` does it
 //! for its own registry at start.
 
+pub mod aerial_perspective;
 pub mod ao;
+pub mod atmosphere;
 pub mod auto_exposure;
 pub mod bloom;
 pub mod bokeh;
@@ -11,6 +13,7 @@ pub mod bounced_light;
 pub mod cmaa2;
 pub mod color_grade;
 pub mod contact_shadows;
+pub mod decals;
 pub mod depth_of_field;
 pub mod depth_prepass;
 pub mod editor;
@@ -43,6 +46,7 @@ pub mod sprites;
 pub mod taa;
 pub mod tonemap;
 pub mod transparent;
+pub mod volumetric_fog;
 
 use crate::graph::PassRegistry;
 
@@ -61,6 +65,10 @@ pub fn register(passes: &mut PassRegistry) {
 	passes.register::<bounced_light::BouncedLight>();
 	passes.register::<shared_light_field::SharedLightField>();
 	passes.register::<reflections::Reflections>();
+	passes.register::<decals::Decals>();
+	passes.register::<atmosphere::Atmosphere>();
+	passes.register::<atmosphere::SharedAtmosphere>();
+	passes.register::<aerial_perspective::AerialPerspective>();
 	passes.register::<sky::Sky>();
 	passes.register::<scene_color::SceneColor>();
 	passes.register::<transparent::Transparent>();
@@ -83,6 +91,7 @@ pub fn register(passes: &mut PassRegistry) {
 	passes.register::<motion_blur::MotionBlur>();
 	passes.register::<color_grade::ColorGrade>();
 	passes.register::<fog::Fog>();
+	passes.register::<volumetric_fog::VolumetricFog>();
 	passes.register::<fxaa::Fxaa>();
 	passes.register::<smaa::Smaa>();
 	passes.register::<cmaa2::Cmaa2>();

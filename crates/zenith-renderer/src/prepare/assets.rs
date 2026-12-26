@@ -12,7 +12,7 @@ use zenith_filesystem::Project;
 use crate::{
 	assets::AssetRegistry,
 	cache::GpuCache,
-	extract::{ExtractedMeshes, ExtractedSprites, ExtractedViews},
+	extract::{ExtractedDecals, ExtractedMeshes, ExtractedSprites, ExtractedViews},
 	settings::RenderSettings,
 };
 
@@ -32,6 +32,7 @@ pub struct ProjectRes(pub Arc<Project>);
 #[allow(clippy::needless_pass_by_value)] // a system takes its parameters by value
 pub fn prepare_assets(
 	meshes: Res<ExtractedMeshes>,
+	decals: Res<ExtractedDecals>,
 	sprites: Res<ExtractedSprites>,
 	views: Res<ExtractedViews>,
 	project: Option<Res<ProjectRes>>,
@@ -45,6 +46,9 @@ pub fn prepare_assets(
 	for mesh in &meshes.0 {
 		cache.request_mesh(mesh.mesh);
 		cache.request_material(mesh.material);
+	}
+	for decal in &decals.list {
+		cache.request_material(decal.material);
 	}
 	for sprite in &sprites.0 {
 		cache.request_texture(sprite.texture);
