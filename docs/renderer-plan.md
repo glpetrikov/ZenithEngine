@@ -956,31 +956,48 @@ root motion, user tracks, and the same result on every platform. MPL-2.0, which
   `.cargo/config.toml`), so the engine itself stays on stable features. The
   price: the feature may change with any Rust, so the toolchain and the version
   of ozz go up together.
-- **Which version.** 0.11.0, the last one checked, does not compile with
-  Rust 1.100: `Mask::to_int` was renamed to `to_simd`. A copy with that one word
-  changed does compile and runs. The unreleased 0.12.0 has the new name. So:
-  0.12 once it is on crates.io, and until then a pinned revision from git, not
-  a branch. If neither builds on our Rust, a patched copy in the repository.
-  The feature `rkyv` has to be on: without it 0.11.0 does not compile.
+- **Which version.** 0.11.0 does not compile with Rust 1.100: `Mask::to_int`
+  was renamed to `to_simd`. The unreleased 0.12.0 has the new name, so it is
+  taken from git at a pinned revision (`crates/zenith-animation/Cargo.toml`),
+  not from a branch, until it is on crates.io. It needs none of its features.
 - **Its `glam` is another version than ours.** Matrices and vectors cross the
-  border as arrays, in `zenith-animation` only; no type of ozz is in the public
-  API of the engine, so the library can be replaced.
+  border in `src/ozz.rs` of `zenith-animation` only; no type of ozz is in the
+  public API of the engine, so the library can be replaced.
 - **It has no offline part** and plans none: it only reads `.ozz` files, which
   the C++ tools (`gltf2ozz`, MIT) write. A C++ tool in the way of every import is
   not wanted, so our importer writes the archive itself: the skeleton in depth
   first order, and the clips with their keys sorted, made smaller and quantized
-  as the C++ builder does. The versions have to fit (0.11 reads the files of
-  ozz 0.16, 0.12 those of 0.17). `gltf2ozz` stays as the reference in the tests
-  and as the way out if the writer takes too long. This is the biggest risk of
-  the stage, so it comes first.
+  as the C++ builder does. The versions have to fit (0.12 reads the files of
+  ozz 0.17). A clip has no extra entry points in the archive (iframes), so a
+  jump far back in a long one reads it from the start.
 
 **Who does what.** `zenith-animation` turns clips and time into the matrices of
 the joints. The renderer gets, for each skinned instance, the matrices of this
-frame and of the last one, already times the inverse bind matrices, and knows
-nothing about clips. The skinning job of ozz runs on the processor and is not
-used.
+frame (the component `Pose`), already times the inverse bind matrices, and
+knows nothing about clips; where the vertices were the frame before it keeps
+itself. The skinning job of ozz runs on the processor and is not used.
 
-**What is not in the stage:** a graph of animation states and its editor,
+**How it is drawn** (`src/cache/skins.rs`, `skin.wesl`). Each entity with a pose
+has a vertex buffer of its own, laid out like that of the model, which a compute
+pass writes at the start of the frame. The passes bind it in place of the other
+and stay as they were, so the shadow, the depth and the picture cannot disagree.
+The same pass puts the places of the last frame into a second buffer, which only
+the depth pre-pass reads, for the velocity. The price is 64 bytes of memory a
+vertex for each entity, and one draw for each: a crowd of thousands would want
+another way. A pose that stays costs nothing. Culling goes by the boxes of the
+bones, each with what the morph targets can add. The probes of the bounced light
+do not see what moves this way.
+
+**Levels of detail** (`src/prepare/lods.rs`). Meshes named `Tree_LOD0`,
+`Tree_LOD1` are the levels of one thing, as the tools for models write them. A
+view takes the level by the share of its height the model covers
+(`lod_sizes` in the import settings: 0.35, 0.15, 0.06, 0.02), the same for its
+shadows. The levels change at once, without a fade, and the engine does not make
+levels itself.
+
+**What is not in the stage:** several materials on one model (a `Model` has one,
+so a character with skin, hair and cloth apart is several entities, or waits for
+it), a graph of animation states and its editor,
 retargeting between skeletons, cloth and other physics.
 
 ### What is still missing next to HDRP
@@ -994,7 +1011,7 @@ the order.
 
 **The order of what is left [decided: 25.1 and 33 early; the rest proposed]:**
 17 (done), 25.1 (anisotropic filtering, done), 33 (the sample scene, done), 27 and 26
-(done, before 19, as the room needed them most), 19 (done), 20 (done), 28, 25.2 (done, before 19), 29, 34.1 (the shadows of glass), 30, 31, 32, and only then 21 (it is expensive, and only machines with
+(done, before 19, as the room needed them most), 19 (done), 20 (done), 28 (done), 25.2 (done, before 19), 29, 34.1 (the shadows of glass), 30, 31, 32, and only then 21 (it is expensive, and only machines with
 ray tracing show it), 34.2 (the traced caustics, which need 21) and 24. Stage 22 goes with the scripting. The stages of
 the editor, E1 to E4 in [Editor.md](Editor.md), go beside them; E1 (Details)
 and E2 (the material editor) come first: without them what stage 17 made can
@@ -1071,9 +1088,10 @@ only be turned on by editing JSON.
     room without the window is black; in a closed room that glows the light adds up
     to what the sum of all bounces says, within 12 percent. Both nodes take 1.7 to
     2.3 ms at 1280 x 720 on an RTX 3050 Ti Laptop.
-28. **Skeletal animation with `ozz-animation-rs`.** The clips are played by
+28. **Skeletal animation with `ozz-animation-rs`.** *Done, but for the character
+    of the sample scene.* The clips are played by
     the Rust port of ozz-animation, the skinning is ours, on the GPU. In four
-    pieces, each useful alone (the details are in "Skeletal animation" below):
+    pieces, each useful alone (the details are in "Skeletal animation" above):
     - **28.1 Import.** Skins, joints and clips from glTF, written by our own
       importer as a skeleton and an animation in the archive format of ozz; the
       vertices get four joints and four weights.
@@ -1087,8 +1105,15 @@ only be turned on by editing JSON.
       Morph targets go through the same pass (ozz has none).
     - **28.4 Levels of detail** by the size on the screen, simple ones.
 
-    Check: a walking character with a right shadow and no ghosting under TAA;
-    a pose of our importer next to the same pose of `gltf2ozz`.
+    Checked (`tests/skinning.rs`, `zenith-animation/tests/drawn.rs`), on an arm
+    of two bones with a rigid part on its tip, written by hand: bones that all
+    turn give the picture of the entity turned; the shadow bends with the arm;
+    the velocity is that of the vertices, 0 as soon as they stop, and under TAA
+    moving bones leave the picture a moving entity does; two entities with one
+    model hold two poses; a clip with root motion takes the entity along. A
+    skeleton and a clip made by the C++ tools (67 tracks, 8.6 s), written again
+    by our writer, are at most 0.53 mm from the original. Not checked: a real
+    character, and `gltf2ozz` on the same glTF as our importer.
 29. **Area lights and physical units.** Rectangle, disc and tube lights by
     linearly transformed cosines. Units: lux for the sun, lumen or candela for
     lamps, nits for emissive, and the exposure in EV100. The numbers of today
@@ -2257,7 +2282,8 @@ It is the project `Sandbox/House` (stage 33): a room with a wooden floor,
 plastered walls, furniture, metal, cloth and glass, and a yard with bricks,
 cobblestones and a street lamp, under an HDR sky. The assets are CC0, from Poly
 Haven, with 2K textures; the authors are in `CREDITS.md` of the project. The
-Workshop opens it first. There is no character yet (stage 28).
+Workshop opens it first. There is no character yet: the
+engine can move one since stage 28, the asset is still to be chosen.
 
 `tests/house.rs` checks that nothing it names is missing, and takes the pictures
 from its three cameras (`Camera Room`, `Camera Table`, `Camera Yard`). They are

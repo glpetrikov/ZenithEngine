@@ -173,6 +173,17 @@ final grade) is part of the plan.
   light, made by a compute shader when a texture is loaded: a quarter of the
   memory. The setting `texture_compression` and the field `compress` of a
   texture turn it off. A normal map has only red and green then: a shader makes the third.
+- **Skeletal animation (stage 28).** A glTF comes in with its skins, morph targets
+  and clips. The crate `zenith-animation` (on `ozz-animation-rs`) plays them: an
+  `Animator` beside the `Model` names the clips, in layers that blend, add up or
+  move a part of the body; root motion, events at a moment of a clip, and `Ik` for
+  hands, feet and heads. What it makes is a `Pose`; anything else may write one.
+  The renderer puts the vertices there in a compute pass (`skin.wesl`), so shadows
+  and velocity are right. A host calls `register_components`, `install` and
+  `add_systems` of `zenith_animation` (the runtime does).
+- **Levels of detail (stage 28).** Meshes named `Tree_LOD0`, `Tree_LOD1` in one file
+  are levels of one thing; each view takes one by the size on the screen
+  (`lod_sizes` in the import settings).
 
 ## Next (by the plan's stages)
 
@@ -190,7 +201,7 @@ fog and decals (done), 20 line rendering and debug views (done), 21 Software/Har
 22 scriptable passes (after the scripting), 23 later, 24 the big
 ones. What is missing next to HDRP is in the stages after them: 25 sharp and small
 textures (done), 26 reflections (done), 27 bounced light without ray tracing (done), 28 skeletal
-animation (on `ozz-animation-rs`), 29 area lights and physical units, 30 skin, hair and leaves, 31 an
+animation (on `ozz-animation-rs`, done but for a character in the sample scene), 29 area lights and physical units, 30 skin, hair and leaves, 31 an
 upscaler, 32 volumes and loading, 33 the sample scene, 34 caustics. The number is not the
 order: anisotropic filtering (25.1, done) and the sample scene come right after
 17, and 21 and 24 last; see section 16 of the plan. The editor stages are in
