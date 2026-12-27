@@ -116,7 +116,9 @@ impl MaterialUniform {
 
 	pub fn of(data: &MaterialData) -> Self {
 		let masked = data.blend == BlendMode::Mask;
-		let [r, g, b] = data.emissive.map(|channel| channel * data.emissive_intensity);
+		let [r, g, b] = data
+			.emissive
+			.map(|channel| channel * data.emissive_intensity / crate::units::NITS);
 		// The Fresnel of a border to air.
 		let border = (data.ior.max(1.0) - 1.0) / (data.ior.max(1.0) + 1.0);
 		let mut flags = 0;
@@ -552,7 +554,7 @@ mod tests {
 		assert!((plain.emissive[3] - 0.04).abs() < 1e-6, "{plain:?}");
 		let lamp = MaterialUniform::of(&MaterialData {
 			emissive: [1.0, 0.5, 0.0],
-			emissive_intensity: 4.0,
+			emissive_intensity: 4.0 * crate::units::NITS,
 			specular: 0.0,
 			..MaterialData::default()
 		});

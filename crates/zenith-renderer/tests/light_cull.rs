@@ -13,12 +13,13 @@ use glam::{DVec3, Quat};
 use zenith_components::Transform;
 use zenith_renderer::{
 	Renderer,
-	components::{PointLight, SpotLight},
+	components::{LampUnit, PointLight, SpotLight},
 	extract::{ExtraViews, ViewTarget},
 	graph::{GraphDesc, GraphId, SlotRef},
 	passes::light_cull::LightGridStats,
 	targets::RenderTargets,
 	timing::GpuTimings,
+	units::NITS,
 };
 
 /// A number from 0 to 1, the same every run.
@@ -58,7 +59,8 @@ fn spawn_lights(scene: &mut Scene, count: usize) {
 		scene.world.world_mut().spawn((
 			PointLight {
 				color: [random(&mut state) as f32, random(&mut state) as f32, 1.0],
-				intensity: 6.0,
+				intensity: 6.0 * NITS,
+				unit: LampUnit::Candela,
 				range: 2.5,
 				..PointLight::default()
 			},
@@ -233,7 +235,8 @@ fn spot_scene(direction: Quat) -> Option<Scene> {
 	scene.render_frames(30);
 	scene.world.world_mut().spawn((
 		SpotLight {
-			intensity: 80.0,
+			intensity: 80.0 * NITS,
+			unit: LampUnit::Candela,
 			range: 20.0,
 			inner_angle: 0.2,
 			outer_angle: 0.4,

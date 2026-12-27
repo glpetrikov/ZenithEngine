@@ -6,7 +6,7 @@
 //! `Transform` (a `Sprite`, a `Model`, a light, a camera) and an entity
 //! without an `IsActive` counts as active.
 
-use std::sync::Arc;
+use std::{f32::consts::PI, sync::Arc};
 
 use bevy_ecs::component::Component;
 use glam::Mat4;
@@ -217,6 +217,7 @@ const fn full() -> f32 {
 #[serde(rename_all = "PascalCase")]
 pub struct DirectionalLight {
 	pub color: [f32; 3],
+	/// In lux: 100 000 is the sun at noon, 400 one that rises, 0.3 a full moon.
 	pub illuminance: f32,
 	pub shadows: bool,
 	/// How strong it is in the fog (`zenith.volumetric_fog`): 0 leaves the fog
@@ -229,11 +230,23 @@ impl Default for DirectionalLight {
 	fn default() -> Self {
 		Self {
 			color: [1.0; 3],
-			illuminance: 3.0,
+			illuminance: 100_000.0,
 			shadows: false,
 			volumetric: 1.0,
 		}
 	}
+}
+
+/// What the strength of a lamp is given in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub enum LampUnit {
+	/// All the light it gives, as it stands on the box: a bulb of 60 W has 800,
+	/// a candle 12, a street lamp 5000.
+	#[default]
+	Lumen,
+	/// The light one way: 1 candela is 1 lux at a distance of a meter.
+	Candela,
 }
 
 /// A light that shines everywhere from its place.
@@ -241,7 +254,10 @@ impl Default for DirectionalLight {
 #[serde(rename_all = "PascalCase")]
 pub struct PointLight {
 	pub color: [f32; 3],
+	/// How strong it is, in [`unit`](Self::unit).
 	pub intensity: f32,
+	#[serde(default)]
+	pub unit: LampUnit,
 	/// Nothing farther than this is lit.
 	pub range: f32,
 	/// Things cast shadows from this light (six maps: it costs more than a
@@ -258,10 +274,21 @@ impl Default for PointLight {
 	fn default() -> Self {
 		Self {
 			color: [1.0; 3],
-			intensity: 10.0,
+			intensity: 800.0,
+			unit: LampUnit::Lumen,
 			range: 20.0,
 			shadows: false,
 			volumetric: 1.0,
+		}
+	}
+}
+
+impl PointLight {
+	/// Its light one way, in candelas.
+	pub fn candela(&self) -> f32 {
+		match self.unit {
+			LampUnit::Lumen => self.intensity / (4.0 * PI),
+			LampUnit::Candela => self.intensity,
 		}
 	}
 }
@@ -271,7 +298,10 @@ impl Default for PointLight {
 #[serde(rename_all = "PascalCase")]
 pub struct SpotLight {
 	pub color: [f32; 3],
+	/// How strong it is, in [`unit`](Self::unit).
 	pub intensity: f32,
+	#[serde(default)]
+	pub unit: LampUnit,
 	/// Nothing farther than this is lit.
 	pub range: f32,
 	/// Half the angle of the cone inside which the light is full, in radians.
@@ -292,7 +322,8 @@ impl Default for SpotLight {
 	fn default() -> Self {
 		Self {
 			color: [1.0; 3],
-			intensity: 30.0,
+			intensity: 800.0,
+			unit: LampUnit::Lumen,
 			range: 20.0,
 			inner_angle: 20.0_f32.to_radians(),
 			outer_angle: 30.0_f32.to_radians(),
@@ -302,8 +333,117 @@ impl Default for SpotLight {
 	}
 }
 
+impl SpotLight {
+	/// The light in the middle of its cone, in candelas. A narrower cone does
+	/// not make it brighter: it is the shade of the lamp that is narrower.
+	pub fn candela(&self) -> f32 {
+		match self.unit {
+			LampUnit::Lumen => self.intensity / PI,
+			LampUnit::Candela => self.intensity,
+		}
+	}
+}
+
+/// The shape of an [`AreaLight`].
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub enum AreaShape {
+	/// A window, a softbox, a screen: `width` along X of the entity, `height`
+	/// along Y, in meters.
+	#[serde(rename_all = "PascalCase")]
+	Rectangle { width: f32, height: f32 },
+	/// A round lamp in a ceiling.
+	#[serde(rename_all = "PascalCase")]
+	Disc { radius: f32 },
+	/// A neon tube along X of the entity. It shines to all sides.
+	#[serde(rename_all = "PascalCase")]
+	Tube { length: f32, radius: f32 },
+}
+
+impl Default for AreaShape {
+	fn default() -> Self {
+		Self::Rectangle {
+			width: 1.0,
+			height: 1.0,
+		}
+	}
+}
+
+/// What the strength of an [`AreaLight`] is given in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub enum AreaUnit {
+	/// All the light it gives: a larger one is not brighter, but less bright
+	/// at each place.
+	#[default]
+	Lumen,
+	/// How bright its surface is (candelas a square meter): a screen has 300, a
+	/// window under a clear sky 5000.
+	Nit,
+}
+
+/// A light with a size: its highlights have its shape, and it goes softly
+/// around things.
+///
+/// A rectangle and a disc shine along the -Z of the entity. The
+/// light itself is not seen: put a model that glows in its place.
+#[derive(Component, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct AreaLight {
+	pub color: [f32; 3],
+	pub shape: AreaShape,
+	/// How strong it is, in [`unit`](Self::unit).
+	pub intensity: f32,
+	pub unit: AreaUnit,
+	/// Nothing farther than this from its middle is lit.
+	pub range: f32,
+	/// It shines to its back too.
+	pub two_sided: bool,
+	/// Things cast shadows from it, as from a lamp of its size in its middle
+	/// (six maps, like a point light).
+	pub shadows: bool,
+	/// How strong it is in the fog (`zenith.volumetric_fog`).
+	pub volumetric: f32,
+}
+
+impl Default for AreaLight {
+	fn default() -> Self {
+		Self {
+			color: [1.0; 3],
+			shape: AreaShape::default(),
+			intensity: 2000.0,
+			unit: AreaUnit::Lumen,
+			range: 20.0,
+			two_sided: false,
+			shadows: false,
+			volumetric: 1.0,
+		}
+	}
+}
+
+impl AreaLight {
+	/// How bright its surface is, in nits.
+	pub fn nits(&self) -> f32 {
+		match self.unit {
+			AreaUnit::Nit => self.intensity,
+			AreaUnit::Lumen => {
+				let sides = if self.two_sided { 2.0 } else { 1.0 };
+				let surface = match self.shape {
+					AreaShape::Rectangle { width, height } => width * height * sides,
+					AreaShape::Disc { radius } => PI * radius * radius * sides,
+					AreaShape::Tube { length, radius } => 2.0 * PI * radius * length,
+				};
+				self.intensity / (PI * surface.max(1e-6))
+			}
+		}
+	}
+}
+
 /// The sky of a camera: seen behind the scene and mirrored in it. Goes on the
 /// entity of the camera.
+///
+/// A picture of a sky has no unit: 1 in it is white on a sunny day
+/// ([`units::NITS`](crate::units::NITS)), times `intensity`.
 #[derive(Component, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct Environment {
@@ -500,6 +640,26 @@ impl Default for Decal {
 	}
 }
 
+const DIRECTIONAL_LIGHT: &str = "zenith_engine.directional_light";
+const POINT_LIGHT: &str = "zenith_engine.point_light";
+const SPOT_LIGHT: &str = "zenith_engine.spot_light";
+
+/// A light saved before there were units: its number was 1.0 of the picture,
+/// and with that made of nits the world looks as it did.
+fn give_units(light: &mut serde_json::Value) {
+	let Some(fields) = light.as_object_mut() else {
+		return;
+	};
+	for name in ["Illuminance", "Intensity"] {
+		if let Some(number) = fields.get(name).and_then(serde_json::Value::as_f64) {
+			fields.insert(name.into(), (number * f64::from(crate::units::NITS)).into());
+		}
+	}
+	if fields.contains_key("Intensity") {
+		fields.insert("Unit".into(), "Candela".into());
+	}
+}
+
 /// Registers the components of the renderer, so worlds can save and load
 /// them.
 pub fn register_components(registry: &mut ComponentRegistry) {
@@ -508,9 +668,15 @@ pub fn register_components(registry: &mut ComponentRegistry) {
 	registry.register::<Materials>("zenith_engine.materials", version.clone());
 	registry.register::<Sprite>("zenith_engine.sprite", version.clone());
 	registry.register::<Camera>("zenith_engine.camera", version.clone());
-	registry.register::<DirectionalLight>("zenith_engine.directional_light", version.clone());
-	registry.register::<PointLight>("zenith_engine.point_light", version.clone());
-	registry.register::<SpotLight>("zenith_engine.spot_light", version.clone());
+	// 2: they have units.
+	let units = Version::new(2, 0, 0);
+	registry.register::<DirectionalLight>(DIRECTIONAL_LIGHT, units.clone());
+	registry.register::<PointLight>(POINT_LIGHT, units.clone());
+	registry.register::<SpotLight>(SPOT_LIGHT, units);
+	for light in [DIRECTIONAL_LIGHT, POINT_LIGHT, SPOT_LIGHT] {
+		registry.upgrade_with(light, |_, value| give_units(value));
+	}
+	registry.register::<AreaLight>("zenith_engine.area_light", version.clone());
 	registry.register::<Environment>("zenith_engine.environment", version.clone());
 	registry.register::<DepthOfField>("zenith_engine.depth_of_field", version.clone());
 	registry.register::<ReflectionProbe>("zenith_engine.reflection_probe", version.clone());
@@ -560,6 +726,39 @@ mod tests {
 		)?;
 		assert!(!point.shadows && !spot.shadows);
 		Ok(())
+	}
+
+	#[test]
+	fn a_light_saved_before_there_were_units_shines_as_it_did() -> Result<(), serde_json::Error> {
+		let mut sun = serde_json::json!({ "Color": [1, 1, 1], "Illuminance": 3.0, "Shadows": true });
+		give_units(&mut sun);
+		let sun: DirectionalLight = serde_json::from_value(sun)?;
+		assert!((sun.illuminance / crate::units::NITS - 3.0).abs() < 1e-4);
+		let mut lamp = serde_json::json!({ "Color": [1, 1, 1], "Intensity": 2.0, "Range": 3 });
+		give_units(&mut lamp);
+		let lamp: PointLight = serde_json::from_value(lamp)?;
+		assert!((lamp.candela() / crate::units::NITS - 2.0).abs() < 1e-4);
+		Ok(())
+	}
+
+	#[test]
+	fn lumens_are_spread_over_where_the_light_goes() {
+		let near = |a: f32, b: f32| assert!((a - b).abs() < b.abs() * 1e-4, "{a} is not {b}");
+		near(PointLight::default().candela(), 800.0 / (4.0 * PI));
+		near(SpotLight::default().candela(), 800.0 / PI);
+		let panel = AreaLight {
+			shape: AreaShape::Rectangle {
+				width: 2.0,
+				height: 0.5,
+			},
+			..AreaLight::default()
+		};
+		near(panel.nits(), 2000.0 / PI);
+		let both = AreaLight {
+			two_sided: true,
+			..panel
+		};
+		near(both.nits(), 1000.0 / PI);
 	}
 
 	#[test]

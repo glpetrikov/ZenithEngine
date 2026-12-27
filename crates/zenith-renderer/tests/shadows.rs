@@ -16,8 +16,9 @@ use zenith_renderer::{
 		json::{BlendMode, MaterialData},
 		ops,
 	},
-	components::{DirectionalLight, PointLight, SpotLight},
+	components::{DirectionalLight, LampUnit, PointLight, SpotLight},
 	graph::NodeId,
+	units::NITS,
 };
 
 /// The node of the shadow map of the sun in the built-in graph.
@@ -312,7 +313,8 @@ fn spawn_lamp(scene: &mut Scene, position: DVec3, spot: Option<Vec3>) {
 		transform.orientation = Quat::from_rotation_arc(Vec3::NEG_Z, direction.normalize());
 		world.spawn((
 			SpotLight {
-				intensity: 60.0,
+				intensity: 60.0 * NITS,
+				unit: LampUnit::Candela,
 				inner_angle: 0.7,
 				outer_angle: 0.8,
 				..SpotLight::default()
@@ -322,7 +324,8 @@ fn spawn_lamp(scene: &mut Scene, position: DVec3, spot: Option<Vec3>) {
 	} else {
 		world.spawn((
 			PointLight {
-				intensity: 60.0,
+				intensity: 60.0 * NITS,
+				unit: LampUnit::Candela,
 				..PointLight::default()
 			},
 			transform,
@@ -344,11 +347,11 @@ fn set_lamp_shadows(scene: &mut Scene, on: bool) {
 fn set_lamp_intensity(scene: &mut Scene, intensity: f32) {
 	let world = scene.world.world_mut();
 	for mut light in world.query::<&mut PointLight>().iter_mut(world) {
-		light.intensity = intensity;
+		light.intensity = intensity * NITS;
 		light.range = 30.0;
 	}
 	for mut light in world.query::<&mut SpotLight>().iter_mut(world) {
-		light.intensity = intensity;
+		light.intensity = intensity * NITS;
 		light.range = 30.0;
 	}
 }

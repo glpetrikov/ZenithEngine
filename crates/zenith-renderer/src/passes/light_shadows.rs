@@ -1,11 +1,11 @@
 //! `zenith.light_shadows`: the shadow maps of the point and spot lights, all in
 //! one texture.
 //!
-//! A spot light has a square of the atlas, a point light six (the sides of a
-//! cube around it). The lights that ask for a shadow and reach into the view
-//! get squares, the nearest to the camera first, until the atlas is full; the
-//! others shine through things. The squares go to the passes that read the
-//! atlas in a buffer, as a note on the texture ([`LightShadowInfo`]).
+//! A spot light has a square of the atlas, a point light and an area light six
+//! (the sides of a cube around it). The lights that ask for a shadow and reach
+//! into the view get squares, the nearest to the camera first, until the atlas
+//! is full; the others shine through things. The squares go to the passes that
+//! read the atlas in a buffer, as a note on the texture ([`LightShadowInfo`]).
 
 use glam::{Mat4, Vec3, camera::rh};
 use zenith_error::ZResult;
@@ -106,7 +106,7 @@ fn looks(light: &GpuLight, near: f32) -> (Vec<Mat4>, f32) {
 		rh::proj::directx::perspective_infinite_reverse(2.0 * half.atan(), 1.0, near)
 			* rh::view::look_to_mat4(position, direction, up)
 	};
-	if light.color[3] > 0.5 {
+	if light.is_spot() {
 		let direction = Vec3::from_slice(&light.direction[..3])
 			.try_normalize()
 			.unwrap_or(Vec3::NEG_Y);
@@ -292,7 +292,13 @@ impl RenderPass for LightShadows {
 						share,
 						share,
 					],
-					params: [self.near, 2.0 * half / side as f32, self.bias, self.softness],
+					params: [
+						self.near,
+						2.0 * half / side as f32,
+						self.bias,
+						// A large light is as soft as it has to be.
+						self.softness.max(light.params[3]),
+					],
 				};
 				views.push(CasterView {
 					view_proj,

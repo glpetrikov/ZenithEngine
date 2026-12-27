@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/probes 2
+// zenith-shader: Zenith/probes 3
 // The light field of `zenith.light_probes`: what the passes read that take the
 // bounced light from it.
 //
@@ -29,7 +29,7 @@ struct Field {
 	work: vec4<u32>,
 	// How the rays of this frame are turned.
 	turn: array<vec4<f32>, 3>,
-	// x: the brightest light a ray brings back.
+	// x: the brightest light a ray brings back, y: 1 right after the light changed.
 	limits: vec4<f32>,
 }
 

@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/standard 22
+// zenith-shader: Zenith/standard 23
 // The standard material, as drawn by `zenith.opaque` and `zenith.transparent`.
 //
 // Group 0: what the pass was given (camera, lights, scene, environment,
@@ -13,7 +13,7 @@
 
 import package::Zenith::common::{
 	Camera, Lights, GpuLight, Scene, ShadowTile, GRID_X, GRID_Y, GRID_Z, world_position, clip_position,
-	BouncedLight, unpack_bounced, sides_of, is_faded, fade_shift,
+	BouncedLight, unpack_bounced, sides_of, is_faded, fade_shift, is_spot, lamp_strength, window_of, KIND_SPOT, KIND_TUBE,
 };
 import package::Zenith::brdf::{
 	PI, Facets, facets, reflected, is_lit, environment_brdf, widened, main_direction, mirror_occlusion,
@@ -23,6 +23,7 @@ import package::Zenith::brdf::{
 @if(coat) import package::Zenith::brdf::with_coat;
 @if(transmission) import package::Zenith::surface::BLENDED;
 import package::Zenith::surface::{material, DOUBLE_SIDED, Place, Surface, placed_uv, surface_at, is_cut};
+import package::Zenith::area_light::{Lobe, lobe_of, axes_of, shape_of, covered};
 import package::Zenith::shadows::{pixel_noise, sun_tile_light, point_side, light_tile_light};
 
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -46,6 +47,7 @@ import package::Zenith::shadows::{pixel_noise, sun_tile_light, point_side, light
 @group(0) @binding(15) var bounced_light: texture_2d<u32>;
 // What a glossy surface mirrors, and how much of it is known.
 @group(0) @binding(16) var reflections: texture_2d<f32>;
+// 17 is the table of `area_light.wesl`.
 
 struct Vertex {
 	@location(0) position: vec3<f32>,
@@ -133,7 +135,7 @@ fn point_light_shadow(light: GpuLight, world: vec3<f32>, normal: vec3<f32>, nois
 	}
 	let to_light = light.position.xyz - world;
 	var place = (u32(light.params.y) - 1u) * 6u;
-	if (light.color.w < 0.5) {
+	if (!is_spot(light)) {
 		place += point_side(-to_light);
 	}
 	let tile = light_shadow_tiles[place];
@@ -142,7 +144,8 @@ fn point_light_shadow(light: GpuLight, world: vec3<f32>, normal: vec3<f32>, nois
 		return 1.0;
 	}
 	return light_tile_light(
-		light_shadow_atlas, shadow_sampler, tile, scene.light_shadows, scene.lamps.x, world, normal, to_light, noise,
+		light_shadow_atlas, shadow_sampler, tile, scene.light_shadows, max(scene.lamps.x, light.params.w), world, normal,
+		to_light, noise,
 	);
 }
 
@@ -152,20 +155,87 @@ fn point_light_color(light: GpuLight, world: vec3<f32>, face: vec3<f32>, noise: 
 	let offset = light.position.xyz - world;
 	let distance = length(offset);
 	let to_light = offset / max(distance, 1e-4);
-	let range = max(light.position.w, 1e-3);
-	let window = clamp(1.0 - pow(distance / range, 4.0), 0.0, 1.0);
-	var attenuation = window * window / (distance * distance + 1.0);
-	if (light.color.w > 0.5) {
-		// A spot light: full inside the inner cone, nothing outside the outer.
-		let cos_angle = dot(-to_light, light.direction.xyz);
-		let cone = clamp((cos_angle - light.direction.w) / max(light.params.x - light.direction.w, 1e-4), 0.0, 1.0);
-		attenuation *= cone * cone;
-	}
-	if (attenuation <= 0.0 || !is_lit(s, to_light)) {
+	var strength = lamp_strength(light, to_light, distance);
+	if (strength <= 0.0 || !is_lit(s, to_light)) {
 		return vec3<f32>(0.0);
 	}
-	attenuation *= point_light_shadow(light, world, face, noise);
-	return reflected(s, to_light) * light.color.rgb * attenuation;
+	strength *= point_light_shadow(light, world, face, noise);
+	return reflected(s, to_light) * light.color.rgb * strength;
+}
+
+// The surface of a pixel, ready for the area lights.
+struct ForArea {
+	axes: mat3x3<f32>,
+	lobe: Lobe,
+	@if(coat) coat_axes: mat3x3<f32>,
+	@if(coat) coat_lobe: Lobe,
+}
+
+fn ready_for_area(s: Facets) -> ForArea {
+	var out: ForArea;
+	out.axes = axes_of(s.normal, s.view);
+	out.lobe = lobe_of(sqrt(s.a), s.n_dot_v);
+	@if(coat) {
+		out.coat_axes = axes_of(s.coat_normal, s.view);
+		out.coat_lobe = lobe_of(sqrt(s.coat_a), s.coat_n_dot_v);
+	}
+	return out;
+}
+
+// The light of an area light that the surface gives back.
+fn area_light_color(
+	light: GpuLight,
+	world: vec3<f32>,
+	face: vec3<f32>,
+	noise: f32,
+	s: Facets,
+	area: ForArea,
+) -> vec3<f32> {
+	let offset = light.position.xyz - world;
+	let window = window_of(light, length(offset));
+	let behind = dot(offset, light.direction.xyz) >= 0.0;
+	if (window <= 0.0 || (behind && light.color.w < KIND_TUBE - 0.5 && light.direction.w < 0.5)) {
+		return vec3<f32>(0.0);
+	}
+	let shape = shape_of(light, world);
+	let mirrored = area.lobe.size.x * s.f0 + area.lobe.size.y * (vec3<f32>(s.f90) - s.f0);
+	var back = s.diffuse * (vec3<f32>(1.0) - mirrored) * covered(shape, area.axes);
+	back += mirrored * s.again * covered(shape, area.lobe.straight * area.axes);
+	@if(cloth) {
+		// The fibers get it as from a lamp in its middle.
+		let distance = length(offset);
+		let to_light = offset / max(distance, 1e-4);
+		let strength = lamp_strength(light, to_light, distance) / max(window, 1e-4);
+		var fibers = s;
+		fibers.diffuse = vec3<f32>(0.0);
+		fibers.f0 = vec3<f32>(0.0);
+		fibers.f90 = 0.0;
+		back = back * s.under_cloth + reflected(fibers, to_light) * strength;
+	}
+	@if(coat) {
+		back *= s.under_coat;
+		let varnish = area.coat_lobe.size.x * 0.04 + area.coat_lobe.size.y * 0.96;
+		back += vec3<f32>(s.coat * varnish * covered(shape, area.coat_lobe.straight * area.coat_axes));
+	}
+	if (max(back.r, max(back.g, back.b)) <= 0.0) {
+		return vec3<f32>(0.0);
+	}
+	return back * light.color.rgb * (window * point_light_shadow(light, world, face, noise));
+}
+
+// The light of any lamp that the surface gives back.
+fn lamp_color(
+	light: GpuLight,
+	world: vec3<f32>,
+	face: vec3<f32>,
+	noise: f32,
+	s: Facets,
+	area: ForArea,
+) -> vec3<f32> {
+	if (light.color.w > KIND_SPOT + 0.5) {
+		return area_light_color(light, world, face, noise, s, area);
+	}
+	return point_light_color(light, world, face, noise, s);
 }
 
 // The place of the bits of the cell of a pixel in `light_grid`.
@@ -241,6 +311,10 @@ fn sky_reflection(direction: vec3<f32>, roughness: f32) -> vec3<f32> {
 // graph has no grid.
 fn lamps(frag: vec4<f32>, world: vec3<f32>, face: vec3<f32>, noise: f32, s: Facets) -> vec3<f32> {
 	var color = vec3<f32>(0.0);
+	var area: ForArea;
+	if (lights.counts.z > 0u) {
+		area = ready_for_area(s);
+	}
 	if (scene.cluster.z > 0.5) {
 		let first = cell_start(frag, world);
 		let words = (lights.counts.y + 31u) / 32u;
@@ -249,12 +323,12 @@ fn lamps(frag: vec4<f32>, world: vec3<f32>, face: vec3<f32>, noise: f32, s: Face
 			while (bits != 0u) {
 				let index = word * 32u + countTrailingZeros(bits);
 				bits &= bits - 1u;
-				color += point_light_color(point_lights[index], world, face, noise, s);
+				color += lamp_color(point_lights[index], world, face, noise, s, area);
 			}
 		}
 	} else {
 		for (var i = 0u; i < lights.counts.y; i++) {
-			color += point_light_color(point_lights[i], world, face, noise, s);
+			color += lamp_color(point_lights[i], world, face, noise, s, area);
 		}
 	}
 	return color;

@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/volumetric_fog 1
+// zenith-shader: Zenith/volumetric_fog 2
 // Fog that is lit: the sun and the lamps are seen in it, with the shadows of what
 // stands in their way.
 //
@@ -14,7 +14,7 @@
 //     slice the fog goes on by a formula, lit as it is there.
 
 import package::Zenith::common::{
-	Camera, Lights, GpuLight, ShadowTile, SunShadow, GRID_X, GRID_Y, GRID_Z,
+	Camera, Lights, GpuLight, ShadowTile, SunShadow, GRID_X, GRID_Y, GRID_Z, is_spot, lamp_strength,
 };
 import package::Zenith::shadows::{sun_tile_light, light_tile_light, point_side};
 import package::Zenith::probes::air_light;
@@ -138,19 +138,13 @@ fn lamp_light(light: GpuLight, world: vec3<f32>, ray: vec3<f32>) -> vec3<f32> {
 	let offset = light.position.xyz - world;
 	let distance = length(offset);
 	let to_light = offset / max(distance, 1e-4);
-	let window = clamp(1.0 - pow(distance / max(light.position.w, 1e-3), 4.0), 0.0, 1.0);
-	var strength = window * window / (distance * distance + 1.0);
-	if (light.color.w > 0.5) {
-		let cosine = dot(-to_light, light.direction.xyz);
-		let cone = clamp((cosine - light.direction.w) / max(light.params.x - light.direction.w, 1e-4), 0.0, 1.0);
-		strength *= cone * cone;
-	}
+	var strength = lamp_strength(light, to_light, distance);
 	if (strength <= 0.0) {
 		return vec3<f32>(0.0);
 	}
 	if (light.params.y > 0.5 && light.params.y <= fog.lamp_shadows.x) {
 		var at = (u32(light.params.y) - 1u) * 6u;
-		if (light.color.w < 0.5) {
+		if (!is_spot(light)) {
 			at += point_side(-offset);
 		}
 		let tile = light_shadow_tiles[at];

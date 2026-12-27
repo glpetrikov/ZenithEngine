@@ -19,9 +19,10 @@ use zenith_renderer::{
 		json::{BlendMode, MaterialData},
 		ops::import_texture,
 	},
-	components::{Decal, DirectionalLight, PointLight},
+	components::{Decal, DirectionalLight, LampUnit, PointLight},
 	graph::NodeId,
 	settings::RenderSettings,
+	units::NITS,
 };
 
 const SIDE: u32 = 128;
@@ -112,7 +113,7 @@ fn scene() -> Option<Scene> {
 	// ACES does not treat red and blue alike.
 	edit_graph(&mut scene, |desc| set_param(desc, NodeId(4), "operator", "none"));
 	let sun = DirectionalLight {
-		illuminance: 2.0,
+		illuminance: 2.0 * NITS,
 		shadows: true,
 		..DirectionalLight::default()
 	};
@@ -122,7 +123,8 @@ fn scene() -> Option<Scene> {
 	};
 	scene.world.world_mut().spawn((sun, place));
 	let lamp = PointLight {
-		intensity: 3.0,
+		intensity: 3.0 * NITS,
+		unit: LampUnit::Candela,
 		range: 8.0,
 		..PointLight::default()
 	};

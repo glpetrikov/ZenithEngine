@@ -14,6 +14,7 @@ use zenith_renderer::{
 	assets::{AssetId, json::MaterialData},
 	components::DirectionalLight,
 	graph::{GraphDesc, NodeId, SlotRef, desc::LinkDesc},
+	units::NITS,
 };
 
 const TONEMAP: NodeId = NodeId(4);
@@ -60,7 +61,7 @@ fn scene() -> Option<Scene> {
 				uuid: material(at),
 				base_color,
 				emissive: [1.0, 1.0, 1.0],
-				emissive_intensity,
+				emissive_intensity: emissive_intensity * NITS,
 				..plain.clone()
 			};
 			let path = ZPath::new(&format!("Assets://Materials/m{at}.zenithmaterial")).expect("a path");
@@ -123,7 +124,7 @@ fn no_sky(desc: &mut GraphDesc) {
 
 fn sun(scene: &mut Scene, direction: Vec3, illuminance: f32) {
 	let light = DirectionalLight {
-		illuminance,
+		illuminance: illuminance * NITS,
 		shadows: true,
 		..DirectionalLight::default()
 	};
@@ -365,5 +366,43 @@ fn what_moved_is_not_where_it_was() {
 	assert!(
 		gone.max_element() < lit.max_element() * 0.1,
 		"it was {lit}, and is {gone}"
+	);
+}
+
+#[test]
+fn a_light_a_thousand_times_as_bright_is_forgotten_at_once() {
+	let Some(mut scene) = scene() else {
+		return;
+	};
+	put(
+		&mut scene,
+		material(WHITE),
+		DVec3::new(0.0, -0.25, 0.0),
+		DVec3::new(12.0, 0.5, 12.0),
+	);
+	put(
+		&mut scene,
+		material(RED),
+		DVec3::new(-2.25, 1.5, 0.0),
+		DVec3::new(0.5, 3.0, 12.0),
+	);
+	sun(&mut scene, Vec3::new(-1.0, -0.6, 0.0), 1000.0);
+	scene.look(DVec3::new(1.0, 7.0, 0.0), 0.0, -std::f32::consts::FRAC_PI_2);
+	edit_graph(&mut scene, no_sky);
+	bounce(&mut scene);
+	scene.render_frames(FRAMES);
+	let world = scene.world.world_mut();
+	for mut light in world.query::<&mut DirectionalLight>().iter_mut(world) {
+		light.illuminance = NITS;
+	}
+	// The probes are all filled every frame: a few times is enough for what
+	// bounces.
+	scene.render_frames(12);
+	let soon = light_at(&scene.image(), 14, 32, 6);
+	scene.render_frames(100);
+	let later = light_at(&scene.image(), 14, 32, 6);
+	assert!(
+		(soon - later).abs().max_element() < later.max_element() * 0.1,
+		"{soon} soon after the change, {later} much later"
 	);
 }

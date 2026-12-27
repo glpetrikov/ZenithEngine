@@ -1166,13 +1166,13 @@ Entities:
 - Id: 46
   Components:
   - ComponentType: zenith_engine.directional_light
-    ComponentVersion: "1.0.0"
+    ComponentVersion: "2.0.0"
     Value:
       Color:
       - 1.0
       - 0.949999988079071
       - 0.8600000143051147
-      Illuminance: 5.0
+      Illuminance: 300.0
       Shadows: true
       Volumetric: 3.0
   - ComponentType: zenith_engine.name
@@ -1202,13 +1202,14 @@ Entities:
     Value:
       Name: Ceiling Lamp Light
   - ComponentType: zenith_engine.point_light
-    ComponentVersion: "1.0.0"
+    ComponentVersion: "2.0.0"
     Value:
       Color:
       - 1.0
       - 0.7200000286102295
       - 0.41999998688697815
-      Intensity: 4.5
+      Intensity: 3000.0
+      Unit: Lumen
       Range: 6.0
       Shadows: true
   - ComponentType: zenith_engine.transform.v1
@@ -1234,13 +1235,14 @@ Entities:
     Value:
       Name: Street Lamp Light
   - ComponentType: zenith_engine.point_light
-    ComponentVersion: "1.0.0"
+    ComponentVersion: "2.0.0"
     Value:
       Color:
       - 1.0
       - 0.7200000286102295
       - 0.41999998688697815
-      Intensity: 2.0
+      Intensity: 3000.0
+      Unit: Lumen
       Range: 9.0
       Shadows: true
   - ComponentType: zenith_engine.transform.v1
@@ -1266,13 +1268,14 @@ Entities:
     Value:
       Name: Shelf Light
   - ComponentType: zenith_engine.spot_light
-    ComponentVersion: "1.0.0"
+    ComponentVersion: "2.0.0"
     Value:
       Color:
       - 1.0
       - 0.800000011920929
       - 0.5799999833106995
-      Intensity: 7.0
+      Intensity: 1100.0
+      Unit: Lumen
       Range: 5.0
       InnerAngle: 0.3499999940395355
       OuterAngle: 0.699999988079071
@@ -1317,7 +1320,7 @@ Entities:
     ComponentVersion: "1.0.0"
     Value:
       Sky: 108f9ad5-f6ee-4000-a7dc-b4d97fa33494
-      Intensity: 1.0
+      Intensity: 0.0018
   - ComponentType: zenith_engine.is_active
     ComponentVersion: "1.0.0"
     Value:
@@ -1366,7 +1369,7 @@ Entities:
     ComponentVersion: "1.0.0"
     Value:
       Sky: 108f9ad5-f6ee-4000-a7dc-b4d97fa33494
-      Intensity: 1.0
+      Intensity: 0.0018
   - ComponentType: zenith_engine.is_active
     ComponentVersion: "1.0.0"
     Value:
@@ -1428,7 +1431,7 @@ Entities:
     ComponentVersion: "1.0.0"
     Value:
       Sky: 108f9ad5-f6ee-4000-a7dc-b4d97fa33494
-      Intensity: 1.0
+      Intensity: 0.0018
   - ComponentType: zenith_engine.is_active
     ComponentVersion: "1.0.0"
     Value:

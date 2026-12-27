@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/auto_exposure 1
+// zenith-shader: Zenith/auto_exposure 2
 // Automatic exposure: a histogram of the brightness of the picture, its mean
 // without the darkest and the brightest parts, and an exposure that moves to it
 // over time, like an eye.
@@ -7,19 +7,19 @@ struct Params {
 	// x: log2 of the darkest luminance counted, y: the width of the range in
 	// log2, z and w: the size of the picture.
 	range: vec4<f32>,
-	// x: the compensation in EV, y and z: the least and the most exposure in
-	// EV, w: the seconds since the last frame.
+	// x: the compensation in EV, y and z: the least and the most the picture is
+	// multiplied by, in EV, w: the seconds since the last frame.
 	exposure: vec4<f32>,
 	// x: the speed up and y: down (the eye adapts), z and w: the shares of the
 	// darkest and the brightest pixels left out.
 	speed: vec4<f32>,
 }
 
-const BINS: u32 = 128u;
+const BINS: u32 = 256u;
 
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var picture: texture_2d<f32>;
-@group(0) @binding(2) var<storage, read_write> histogram: array<atomic<u32>, 128>;
+@group(0) @binding(2) var<storage, read_write> histogram: array<atomic<u32>, 256>;
 // x: the exposure, y: the adapted log2 luminance, z: 1 once it was measured.
 @group(0) @binding(3) var<storage, read_write> state: vec4<f32>;
 
@@ -34,7 +34,7 @@ fn build(@builtin(global_invocation_id) id: vec3<u32>) {
 	let color = textureLoad(picture, vec2<i32>(at), 0).rgb;
 	let luminance = dot(color, vec3<f32>(0.2126, 0.7152, 0.0722));
 	var bin = 0u;
-	if (luminance > 1.0e-6) {
+	if (luminance > 2.5e-7) {
 		let t = clamp((log2(luminance) - params.range.x) / params.range.y, 0.0, 1.0);
 		bin = 1u + u32(t * f32(BINS - 2u));
 	}
@@ -43,7 +43,7 @@ fn build(@builtin(global_invocation_id) id: vec3<u32>) {
 
 @compute @workgroup_size(1)
 fn adapt() {
-	var counts: array<u32, 128>;
+	var counts: array<u32, 256>;
 	var total = 0u;
 	for (var i = 0u; i < BINS; i++) {
 		counts[i] = atomicExchange(&histogram[i], 0u);

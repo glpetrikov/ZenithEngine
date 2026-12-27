@@ -1,7 +1,7 @@
 {
   "uuid": "6e908bf8-db66-4694-908c-3993704f1967",
   "type": "material",
-  "version": 3,
+  "version": 4,
   "shader": "standard",
   "base_color": [
     1.0,
@@ -21,7 +21,7 @@
     0.0,
     0.0
   ],
-  "emissive_intensity": 1.0,
+  "emissive_intensity": 1000.0,
   "emissive_texture": null,
   "ior": 1.5,
   "specular": 1.0,

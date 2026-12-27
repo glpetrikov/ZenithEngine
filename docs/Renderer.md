@@ -41,6 +41,32 @@ final grade) is part of the plan.
   node the flat ambient light of `input_lights` is left out unless
   `flat_ambient` is on. Params: `diffuse`, `specular`, `max_brightness`,
   `flat_ambient`.
+- **Light in units (stage 29).** The sun is in lux (`Illuminance`: 100 000 at noon, 400
+  at sunrise), a lamp in lumens or candelas (`Intensity` and `Unit`: a bulb of 60 W has
+  800 lm), what glows in nits (`emissive_intensity`: a screen has 300). 1 in the picture
+  of a sky is white on a sunny day (39 322 nits), times the `Intensity` of the
+  `Environment`. The light falls off with the square of the distance. Worlds and
+  materials saved before are converted when they are read and look the same.
+  The pictures of the graph hold 1.0 for those 39 322 nits (`units.rs`), so half
+  floats are enough for the sun; in the dark they get coarse (0.1 nit has about 40
+  steps, 0.01 only 4): a scene lit by nothing but the moon shows bands.
+- **Exposure (stage 29).** In EV100, like on a camera: 15 is a sunny day, 8 a room with
+  lamps, 3 a street at night. `auto_exposure` measures it between `min_ev100` and
+  `max_ev100` (the same number in both sets it by hand). A world without any light and
+  without an `Environment` is not measured: a 2D game keeps its colors.
+  `local_exposure` gives each part of the picture its own, so the window and the corner by
+  the lamp are both seen: `highlights` and `shadows` are the contrast that is left over
+  and under middle gray (1 changes nothing), `detail`, `blend`. What comes out of it is
+  exposed, so bloom, grading and lines go after it, and `tonemap` gets no `exposure`.
+  Both nodes are in the built-in graph and in that of the editor. A graph without them
+  is exposed by the `ev100` of `tonemap`.
+- **Area lights (stage 29).** `AreaLight` is a `Rectangle`, a `Disc` or a `Tube`:
+  `Shape`, `Intensity` in lumens or nits (`Unit`), `Range`, `TwoSided`, `Shadows`,
+  `Volumetric`. It shines along -Z, a tube to all sides. Its highlights have its shape
+  (linearly transformed cosines; `examples/fit_ltc.rs` makes the table). Its shadow is
+  that of a round lamp of its size in its middle, six maps like a point light; in the
+  fog, in the bounced light and on cloth fibers it counts as a lamp in its
+  middle as well. The light itself is not seen: put a model that glows there.
 - **Bounced light (stage 27).** `light_probes` keeps three grids of probes around the
   camera and fills a few of them per frame by rays through a coarse copy of the
   scene; its `light_field` is read by `bounced_light`, which gives the light of the
@@ -88,8 +114,9 @@ final grade) is part of the plan.
 - **Passes.** `input_meshes`, `input_sprites`, `shadow`, `opaque`, `sky`,
   `scene_color` (a copy of the picture, sharp and blurred, that `transparent`
   reads for the materials with a `transmission`; it works only while one is in
-  sight), `transparent`, `sprites`, `tonemap` (`operator`: aces, reinhard, agx, neutral, none; `exposure`;
-  `vignette`; reads the optional `exposure` data of `auto_exposure`),
+  sight), `transparent`, `sprites`, `tonemap` (`operator`: aces, reinhard, agx, neutral, none; `ev100`,
+  `exposure`, `vignette`; reads the optional `exposure` data of `auto_exposure`, which
+  takes the place of `ev100`),
   `bloom` (glow of bright light plus lens ghosts, halo and anamorphic streaks;
   params `threshold`, `knee`, `intensity`, `levels`, `radius`,
   `flare_intensity`, `ghosts`, `ghost_spacing`, `halo_width`, `ghost_strength`,
@@ -110,7 +137,7 @@ final grade) is part of the plan.
   `color` out; `taa` also reads `velocity` and `depth` of `resolve`, jitters the
   camera and keeps a history; params `feedback`, `sharpness`, `samples`,
   `jitter_scale`), `auto_exposure` (histogram of the picture, eye adaptation; params
-  `compensation` in EV, `min_ev`, `max_ev`, `speed_up`, `speed_down`, `low`,
+  `compensation` in EV, `min_ev100`, `max_ev100`, `speed_up`, `speed_down`, `low`,
   `high`),
   `output`, and the editor passes `editor.grid`, `editor.gizmos`,
   `editor.outline`. HDR scene color is `Rgba16Float`.
@@ -207,7 +234,7 @@ fog and decals (done), 20 line rendering and debug views (done), 21 Software/Har
 22 scriptable passes (after the scripting), 23 later, 24 the big
 ones. What is missing next to HDRP is in the stages after them: 25 sharp and small
 textures (done), 26 reflections (done), 27 bounced light without ray tracing (done), 28 skeletal
-animation (on `ozz-animation-rs`, done but for a character in the sample scene), 29 area lights and physical units, 30 skin, hair and leaves, 31 an
+animation (on `ozz-animation-rs`, done but for a character in the sample scene), 29 area lights and physical units (done), 30 skin, hair and leaves, 31 an
 upscaler, 32 volumes and loading, 33 the sample scene, 34 caustics, 35 effects
 (particles on the GPU, wind), 36 frames into files. The number is not the
 order: anisotropic filtering (25.1, done) and the sample scene come right after

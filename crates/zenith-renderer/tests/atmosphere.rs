@@ -15,6 +15,7 @@ use zenith_renderer::{
 	assets::{AssetId, json::MaterialData},
 	components::DirectionalLight,
 	graph::{GraphDesc, NodeId, SlotRef},
+	units::NITS,
 };
 
 const TONEMAP: NodeId = NodeId(4);
@@ -80,7 +81,7 @@ fn sun_at(height: f32) -> Transform {
 
 fn sun(scene: &mut Scene, height: f32) -> Entity {
 	let light = DirectionalLight {
-		illuminance: 4.0,
+		illuminance: 4.0 * NITS,
 		shadows: true,
 		..DirectionalLight::default()
 	};

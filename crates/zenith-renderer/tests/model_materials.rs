@@ -49,7 +49,7 @@ fn three_parts() -> (String, Vec<u8>) {
 	}
 	let glowing = |name: &str, color: &str| {
 		format!(
-			r#"{{"name":"{name}","emissiveFactor":{color},"pbrMetallicRoughness":{{"baseColorFactor":[0,0,0,1]}}}}"#
+			r#"{{"name":"{name}","emissiveFactor":{color},"extensions":{{"KHR_materials_emissive_strength":{{"emissiveStrength":40}}}},"pbrMetallicRoughness":{{"baseColorFactor":[0,0,0,1]}}}}"#
 		)
 	};
 	let text = format!(

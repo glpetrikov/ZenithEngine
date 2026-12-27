@@ -18,6 +18,12 @@ pub const STANDARD: &str = "Zenith/standard";
 pub const BRDF: &str = "Zenith/brdf";
 /// The material, and what its textures say about a point.
 pub const SURFACE: &str = "Zenith/surface";
+/// Another exposure for each part of the picture.
+pub const LOCAL_EXPOSURE: &str = "Zenith/local_exposure";
+/// The light of a rectangle, a disc and a tube on a surface.
+pub const AREA_LIGHT: &str = "Zenith/area_light";
+/// The table of [`AREA_LIGHT`], made by `examples/fit_ltc.rs`.
+pub const AREA_LIGHT_TABLE: &[u8] = include_bytes!("ltc.bin");
 /// The tone mapping of an HDR picture.
 pub const TONEMAP: &str = "Zenith/tonemap";
 /// The depth of the meshes seen from a light.
@@ -122,10 +128,12 @@ pub const COMPRESS_SOURCE: &str = include_str!("compress.wesl");
 pub const MAGENTA: &str = "Zenith/magenta";
 
 /// The engine's copies, by name.
-pub const ENGINE: [(&str, &str); 49] = [
+pub const ENGINE: [(&str, &str); 51] = [
 	(COMMON, include_str!("common.wesl")),
 	(BRDF, include_str!("brdf.wesl")),
 	(SURFACE, include_str!("surface.wesl")),
+	(LOCAL_EXPOSURE, include_str!("local_exposure.wesl")),
+	(AREA_LIGHT, include_str!("area_light.wesl")),
 	(STANDARD, include_str!("standard.wesl")),
 	(TONEMAP, include_str!("tonemap.wesl")),
 	(SHADOW, include_str!("shadow.wesl")),

@@ -13,6 +13,7 @@ use crate::{
 		PrepareContext, RenderPass, SlotKind, TextureDesc, pass::data,
 	},
 	shaders,
+	units::{REFERENCE_EV100, exposure_at},
 };
 
 const OPERATORS: [&str; 5] = ["aces", "reinhard", "none", "agx", "neutral"];
@@ -75,6 +76,8 @@ struct ViewBuffer(Option<wgpu::Buffer>);
 
 pub struct Tonemap {
 	exposure: f32,
+	/// The exposure if no node measures one.
+	ev100: f32,
 	operator: u32,
 	vignette: f32,
 	/// The exposure used when no node measures one.
@@ -89,6 +92,7 @@ impl Default for Tonemap {
 	fn default() -> Self {
 		Self {
 			exposure: 1.0,
+			ev100: REFERENCE_EV100,
 			operator: 0,
 			vignette: 0.0,
 			no_exposure: None,
@@ -106,7 +110,16 @@ impl RenderPass for Tonemap {
 			.input(InputDesc::read("exposure", SlotKind::data(data::EXPOSURE)).optional())
 			.output(OutputDesc::create("color", SlotKind::Color, TextureDesc::VIEW_TARGET))
 			.param(ParamDesc::enumeration("operator", &OPERATORS, "aces"))
-			.param(ParamDesc::float("exposure", 1.0).range(0.0, 64.0))
+			.param(
+				ParamDesc::float("ev100", REFERENCE_EV100)
+					.range(-10.0, 24.0)
+					.tooltip("The exposure, like that of a camera: 15 is a sunny day, 8 a room with lamps, 3 a street at night. Not used with zenith.auto_exposure"),
+			)
+			.param(
+				ParamDesc::float("exposure", 1.0)
+					.range(0.0, 64.0)
+					.tooltip("The picture is multiplied by it after the exposure"),
+			)
 			.param(
 				ParamDesc::float("vignette", 0.0)
 					.range(0.0, 1.0)
@@ -116,6 +129,7 @@ impl RenderPass for Tonemap {
 
 	fn set_params(&mut self, params: &ParamMap) -> ZResult<()> {
 		self.exposure = params.float("exposure").unwrap_or(1.0);
+		self.ev100 = params.float("ev100").unwrap_or(REFERENCE_EV100);
 		self.vignette = params.float("vignette").unwrap_or(0.0).clamp(0.0, 1.0);
 		let operator = params.str("operator").unwrap_or("aces");
 		self.operator = OPERATORS
@@ -151,8 +165,10 @@ impl RenderPass for Tonemap {
 		let Some(hdr) = ctx.texture("hdr").cloned() else {
 			return PassAction::Skip;
 		};
+		let measured = ctx.data::<ExposureData>("exposure").is_some();
+		let by_hand = if measured { 1.0 } else { exposure_at(self.ev100) };
 		let params = Params {
-			exposure: self.exposure,
+			exposure: self.exposure * by_hand,
 			operator: self.operator,
 			vignette: self.vignette,
 			_pad: 0,

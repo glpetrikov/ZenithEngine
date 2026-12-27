@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/probe_fill 1
+// zenith-shader: Zenith/probe_fill 2
 // Fills the probes of `zenith.light_probes`, some of them each frame.
 //
 // `place` puts a probe on its place, and out of a wall if it is in one. `send`
@@ -9,7 +9,7 @@
 //
 // Group 0: the field. Group 1: what the lights are, and what is written.
 
-import package::Zenith::common::{Lights, GpuLight, ShadowTile, sides_of};
+import package::Zenith::common::{Lights, GpuLight, ShadowTile, KIND_SPOT, sides_of, is_spot, lamp_strength};
 import package::Zenith::shadows::{point_side, light_tile_light};
 import package::Zenith::probes::{
 	field, voxels, probes, probe_light, probe_sight, Probe, PROBES, PROBE_COUNT, STEP, VOXELS, LIGHT_SIDE, SIGHT_SIDE, TAU,
@@ -110,13 +110,14 @@ fn lamp_shadow(light: GpuLight, world: vec3<f32>, normal: vec3<f32>, size: f32) 
 	let to_light = light.position.xyz - world;
 	if (light.params.y <= lamps.shadows.x) {
 		var at = (u32(light.params.y) - 1u) * 6u;
-		if (light.color.w < 0.5) {
+		if (!is_spot(light)) {
 			at += point_side(-to_light);
 		}
 		let tile = light_shadow_tiles[at];
 		if (tile.rect.z > 0.0) {
 			return light_tile_light(
-				light_shadow_atlas, shadow_sampler, tile, lamps.shadows, lamps.size.x, world, normal, to_light, 0.5,
+				light_shadow_atlas, shadow_sampler, tile, lamps.shadows, max(lamps.size.x, light.params.w), world, normal,
+				to_light, 0.5,
 			);
 		}
 	}
@@ -135,14 +136,13 @@ fn lamp_light(light: GpuLight, world: vec3<f32>, normal: vec3<f32>, size: f32) -
 	let distance = length(offset);
 	let to_light = offset / max(distance, 1e-4);
 	let facing = dot(normal, to_light);
-	let window = clamp(1.0 - pow(distance / max(light.position.w, 1e-3), 4.0), 0.0, 1.0);
-	var share = window * window / (distance * distance + 1.0) * facing;
-	if (light.color.w > 0.5) {
-		let cosine = dot(-to_light, light.direction.xyz);
-		let cone = clamp((cosine - light.direction.w) / max(light.params.x - light.direction.w, 1e-4), 0.0, 1.0);
-		share *= cone * cone;
+	var share = lamp_strength(light, to_light, distance) * facing;
+	if (light.color.w < KIND_SPOT + 0.5) {
+		// The voxels are coarse: what is close to a lamp is the shade around it, and has the
+		// light of it already. Lit from so near it would light the room more than the lamp.
+		share *= smoothstep(1.5 * size, 3.0 * size, distance);
 	}
-	if (facing <= 0.0 || share <= 0.0001) {
+	if (facing <= 0.0 || share <= 0.0) {
 		return vec3<f32>(0.0);
 	}
 	return light.color.rgb * share * lamp_shadow(light, world, normal, size);
@@ -248,7 +248,15 @@ fn keep(@builtin(global_invocation_id) id: vec3<u32>) {
 	let texel = square_of(box, slot) * i32(LIGHT_SIDE) + vec2<i32>(id.xy);
 	let now = sum / max(whole, 1e-4);
 	let before = textureLoad(probe_light, texel, 0).rgb;
-	textureStore(light_result, texel, vec4<f32>(mix(before, now, 1.0 / probe.moved.w), 1.0));
+	var share = 1.0 / probe.moved.w;
+	let was = max(before.r, max(before.g, before.b));
+	let is = max(now.r, max(now.g, now.b));
+	if (field.limits.y > 0.5 && max(was, is) > 3.0 * min(was, is)) {
+		// Right after a change what it remembers may be a thousand times too bright (the
+		// sun went down, a lamp went out): there is nothing to keep of it.
+		share = 1.0;
+	}
+	textureStore(light_result, texel, vec4<f32>(mix(before, now, share), 1.0));
 }
 
 @compute @workgroup_size(8, 8)

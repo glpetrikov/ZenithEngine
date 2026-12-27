@@ -21,4 +21,4 @@ pub use pass::{
 	ParamValue, PassAction, PassCategory, PassDesc, PassRegistry, RenderPass, SizeRule, SlotKind, TextureDesc,
 };
 pub use pool::{BufferKey, TextureKey, TexturePool};
-pub use registry::{GraphEntry, GraphId, GraphRegistry};
+pub use registry::{BUILTIN_GRAPH, EDITOR_GRAPH, GraphEntry, GraphId, GraphRegistry};

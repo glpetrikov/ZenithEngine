@@ -8,7 +8,11 @@ mod common;
 use common::{Scene, edit_graph, set_param};
 use glam::{DVec3, Quat};
 use zenith_components::Transform;
-use zenith_renderer::graph::{GraphDesc, NodeId, SlotRef};
+use zenith_renderer::{
+	components::{DirectionalLight, LampUnit},
+	graph::{GraphDesc, NodeId, SlotRef},
+	units::NITS,
+};
 
 /// The id of the node that tone maps in the built-in graph.
 const TONEMAP: NodeId = NodeId(4);
@@ -88,6 +92,14 @@ fn the_exposure_follows_the_brightness_of_the_picture() {
 	let Some(mut scene) = lit_scene() else {
 		return;
 	};
+	// A world without a light is not measured. This one is as dark as none.
+	scene.world.world_mut().spawn((
+		DirectionalLight {
+			illuminance: 0.0,
+			..DirectionalLight::default()
+		},
+		Transform::default(),
+	));
 	// A dark picture: the sky gives a hundredth of its light.
 	let dark = |desc: &mut GraphDesc| {
 		set_param(desc, TONEMAP, "operator", "none");
@@ -309,7 +321,8 @@ fn write_star_pictures() {
 			scene.spawn_box(at, DVec3::splat(0.12));
 			let light = PointLight {
 				color,
-				intensity: 60.0,
+				intensity: 60.0 * NITS,
+				unit: LampUnit::Candela,
 				range: 12.0,
 				..PointLight::default()
 			};
@@ -785,7 +798,7 @@ fn ambient_occlusion_before_the_light_hides_the_sky_and_not_the_sun() {
 		// With a strong sun from above the same corners are nearly as bright.
 		scene.world.world_mut().spawn((
 			zenith_renderer::components::DirectionalLight {
-				illuminance: 3.0,
+				illuminance: 3.0 * NITS,
 				..Default::default()
 			},
 			Transform {
@@ -1256,7 +1269,8 @@ fn far_light_scene() -> Option<Scene> {
 	scene.world.world_mut().spawn((
 		PointLight {
 			color: [1.0; 3],
-			intensity: 4000.0,
+			intensity: 4000.0 * NITS,
+			unit: LampUnit::Candela,
 			range: 20.0,
 			..PointLight::default()
 		},
@@ -1325,7 +1339,7 @@ fn the_blades_of_the_bokeh_are_seen_in_a_light() {
 		// Not so bright that the disc is white, edge and all.
 		let world = scene.world.world_mut();
 		for mut light in world.query::<&mut PointLight>().iter_mut(world) {
-			light.intensity = 30.0;
+			light.intensity = 30.0 * NITS;
 		}
 		let lens = [
 			("focus_distance", 1.0.into()),

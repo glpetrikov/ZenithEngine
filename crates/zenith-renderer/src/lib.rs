@@ -34,6 +34,7 @@ pub mod stats;
 pub mod surface;
 pub mod targets;
 pub mod timing;
+pub mod units;
 
 /// The model of the tests with bones, which the ones in `tests/` have too.
 #[cfg(test)]

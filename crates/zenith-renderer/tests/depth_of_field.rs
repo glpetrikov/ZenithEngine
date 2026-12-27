@@ -12,11 +12,12 @@ use zenith_components::{Name, Transform};
 use zenith_filesystem::ZPath;
 use zenith_renderer::{
 	assets::{AssetId, json::MaterialData},
-	components::{BlurQuality, Camera, CameraTarget, DepthOfField, Focus, Lens, PointLight},
+	components::{BlurQuality, Camera, CameraTarget, DepthOfField, Focus, LampUnit, Lens, PointLight},
 	extract::ExtraViews,
 	graph::NodeId,
 	targets::RenderTargets,
 	timing::GpuTimings,
+	units::NITS,
 };
 
 /// The nodes of the built-in graph.
@@ -302,7 +303,7 @@ fn night(lamps: &[[f32; 3]], intensity: f32) -> Option<Scene> {
 				uuid: lamp(at),
 				base_color: [0.0, 0.0, 0.0, 1.0],
 				emissive,
-				emissive_intensity: intensity,
+				emissive_intensity: intensity * NITS,
 				..MaterialData::default()
 			};
 			let path = ZPath::new(&format!("Assets://Materials/lamp{at}.zenithmaterial")).expect("a path");
@@ -388,7 +389,8 @@ fn write_aperture_pictures() {
 	scene.spawn_box(DVec3::new(-0.35, -0.15, 1.8), DVec3::splat(0.4));
 	let light = PointLight {
 		color: [1.0, 0.85, 0.7],
-		intensity: 6.0,
+		intensity: 6.0 * NITS,
+		unit: LampUnit::Candela,
 		range: 6.0,
 		..PointLight::default()
 	};
@@ -435,7 +437,8 @@ fn write_depth_of_field_pictures() {
 			scene.spawn_box(at, DVec3::splat(0.1));
 			let light = PointLight {
 				color: [1.0, 0.03_f32.mul_add(f64_to_f32(side), 0.7), 0.4],
-				intensity: 60.0,
+				intensity: 60.0 * NITS,
+				unit: LampUnit::Candela,
 				range: 3.0,
 				..PointLight::default()
 			};

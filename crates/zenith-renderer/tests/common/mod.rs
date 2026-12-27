@@ -41,6 +41,28 @@ pub fn edit_graph(scene: &mut Scene, change: impl FnOnce(&mut GraphDesc)) {
 	edit_graph_of(scene, GraphId::BUILTIN, change);
 }
 
+/// Takes the nodes that measure the exposure out: the numbers of a test are
+/// those of a sunny day, whatever else is in its picture.
+pub fn fix_exposure(desc: &mut GraphDesc) {
+	let nodes = |desc: &GraphDesc, pass: &str| -> Vec<NodeId> {
+		let of_pass = desc.nodes.iter().filter(|node| node.pass == pass);
+		of_pass.map(|node| node.id).collect()
+	};
+	for node in nodes(desc, "zenith.local_exposure") {
+		let source = desc.links.iter().find(|link| link.to.0 == node && link.to.1 == "hdr");
+		let source = source.expect("a picture for it").from.clone();
+		for link in &mut desc.links {
+			if link.from.0 == node {
+				link.from = source.clone();
+			}
+		}
+		desc.remove_node(node);
+	}
+	for node in nodes(desc, "zenith.auto_exposure") {
+		desc.remove_node(node);
+	}
+}
+
 /// Changes the graph `id`.
 pub fn edit_graph_of(scene: &mut Scene, id: GraphId, change: impl FnOnce(&mut GraphDesc)) {
 	let mut renderer = scene.world.world_mut().resource_mut::<Renderer>();
@@ -207,6 +229,7 @@ impl Scene {
 		// The tests run side by side, each with maps of its own: ones of
 		// the size of a game would fill the memory of the GPU.
 		edit_graph(&mut scene, |desc| {
+			fix_exposure(desc);
 			for node in &mut desc.nodes {
 				if node.pass == "zenith.shadow" || node.pass == "zenith.light_shadows" {
 					node.params.insert("size".into(), 1024.into());

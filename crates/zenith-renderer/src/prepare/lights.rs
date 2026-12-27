@@ -6,10 +6,15 @@
 //! lights go in a storage buffer ([`GpuLight`]) of a size the graph chooses,
 //! and the clustered pass hands each pixel the ones that reach it.
 
+use std::f32::consts::PI;
+
 use bytemuck::{Pod, Zeroable};
 use glam::{DVec3, Vec3};
 
-use crate::extract::ExtractedLights;
+use crate::{
+	components::AreaShape,
+	extract::{ExtractedAreaLight, ExtractedLights},
+};
 
 /// The most directional lights a view is lit by.
 pub const MAX_DIRECTIONAL: usize = 4;
@@ -27,20 +32,64 @@ pub struct DirectionalGpu {
 	pub color: [f32; 4],
 }
 
-/// A point or a spot light on the GPU: 64 bytes, 4 vectors.
+/// The kinds of a [`GpuLight`], in the w of its color.
+pub const KIND_SPOT: f32 = 1.0;
+pub const KIND_RECTANGLE: f32 = 2.0;
+pub const KIND_DISC: f32 = 3.0;
+pub const KIND_TUBE: f32 = 4.0;
+
+/// A point, a spot or an area light on the GPU: 80 bytes, 5 vectors.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct GpuLight {
 	/// Relative to the camera; w is the range.
 	pub position: [f32; 4],
-	/// Color times intensity; w is 0 for a point light, 1 for a spot light.
+	/// Color times intensity, that of an area light times how bright its
+	/// surface is; w is 0 for a point light, 1 for a spot light and the
+	/// `KIND_`s of the area lights.
 	pub color: [f32; 4],
-	/// The way a spot light shines (xyz); w is the cosine of its outer angle.
+	/// The way a spot light or an area light shines (xyz); w is the cosine of
+	/// the outer angle of a spot light, and 1 for an area light with two sides.
 	pub direction: [f32; 4],
-	/// x is the cosine of the inner angle of a spot light, y the place of a
-	/// light with shadows among those (from 1, the nearest first), or 0, z how
-	/// strong it is in the fog.
+	/// x is the cosine of the inner angle of a spot light or the surface
+	/// an area light shows to the front, y the place of a light with shadows
+	/// among those (from 1, the nearest first), or 0, z how strong it is in the
+	/// fog, w the radius of a lamp as large as an area light.
 	pub params: [f32; 4],
+	/// Of an area light: the way along it, half as long as it is (xyz), and
+	/// half its height, or the radius of a disc or a tube.
+	pub axis: [f32; 4],
+}
+
+impl GpuLight {
+	/// Whether it shines in a cone. The others may shine to all sides.
+	pub fn is_spot(&self) -> bool {
+		(self.color[3] - KIND_SPOT).abs() < 0.5
+	}
+
+	fn of_area(light: &ExtractedAreaLight, camera: DVec3) -> Self {
+		let position = (light.position - camera).as_vec3();
+		let (along, normal) = (light.rotation * Vec3::X, light.rotation * Vec3::NEG_Z);
+		let (kind, half_length, half_height, surface) = match light.shape {
+			AreaShape::Rectangle { width, height } => (KIND_RECTANGLE, width / 2.0, height / 2.0, width * height),
+			AreaShape::Disc { radius } => (KIND_DISC, radius, radius, PI * radius * radius),
+			AreaShape::Tube { length, radius } => (KIND_TUBE, length / 2.0, radius, 2.0 * radius * length),
+		};
+		let along = along * half_length.max(1e-3);
+		let color = Vec3::from(light.color) * light.luminance;
+		Self {
+			position: position.extend(light.range).to_array(),
+			color: color.extend(kind).to_array(),
+			direction: normal.extend(f32::from(u8::from(light.two_sided))).to_array(),
+			params: [
+				surface.max(1e-6),
+				f32::from(u8::from(light.shadows)),
+				light.volumetric,
+				(surface / PI).sqrt(),
+			],
+			axis: along.extend(half_height.max(1e-3)).to_array(),
+		}
+	}
 }
 
 /// The uniform buffer of the lights of a view.
@@ -49,8 +98,8 @@ pub struct GpuLight {
 pub struct LightsUniform {
 	/// The ambient light that does not come from the environment (rgb).
 	pub ambient: [f32; 4],
-	/// The number of directional lights, then of point and spot lights (the
-	/// ones in the storage buffer).
+	/// The number of directional lights, then of point, spot and area lights
+	/// (the ones in the storage buffer), then of the area lights among them.
 	pub counts: [u32; 4],
 	pub directional: [DirectionalGpu; MAX_DIRECTIONAL],
 }
@@ -85,7 +134,8 @@ impl LightsUniform {
 		uniform.counts[0] = lights.directional.len().min(MAX_DIRECTIONAL) as u32;
 
 		// (distance squared, the light), the nearest first.
-		let mut all: Vec<(f64, GpuLight)> = Vec::with_capacity(lights.point.len() + lights.spot.len());
+		let mut all: Vec<(f64, GpuLight)> =
+			Vec::with_capacity(lights.point.len() + lights.spot.len() + lights.area.len());
 		for light in &lights.point {
 			let position = (light.position - camera).as_vec3();
 			let color = Vec3::from(light.color) * light.intensity;
@@ -115,8 +165,13 @@ impl LightsUniform {
 						light.volumetric,
 						0.0,
 					],
+					axis: [0.0; 4],
 				},
 			));
+		}
+		for light in &lights.area {
+			let distance = (light.position - camera).length_squared();
+			all.push((distance, GpuLight::of_area(light, camera)));
 		}
 		if all.len() > capacity {
 			all.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -125,6 +180,7 @@ impl LightsUniform {
 		let mut gpu: Vec<GpuLight> = all.into_iter().map(|(_, light)| light).collect();
 		number_shadowed(&mut gpu);
 		uniform.counts[1] = gpu.len() as u32;
+		uniform.counts[2] = gpu.iter().filter(|light| light.color[3] > 1.5).count() as u32;
 		(uniform, gpu)
 	}
 
@@ -261,7 +317,41 @@ mod tests {
 	}
 
 	#[test]
-	fn a_light_is_64_bytes() {
-		assert_eq!(size_of::<GpuLight>(), 64);
+	fn an_area_light_carries_its_axes_and_is_counted() {
+		let lights = ExtractedLights {
+			point: vec![lamp(1.0)],
+			area: vec![ExtractedAreaLight {
+				entity: Entity::PLACEHOLDER,
+				position: DVec3::new(0.0, 2.0, 0.0),
+				rotation: glam::Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2),
+				shape: AreaShape::Rectangle {
+					width: 2.0,
+					height: 1.0,
+				},
+				color: [1.0; 3],
+				luminance: 0.5,
+				range: 9.0,
+				two_sided: false,
+				shadows: true,
+				volumetric: 1.0,
+			}],
+			..ExtractedLights::default()
+		};
+		let (uniform, gpu) = LightsUniform::build(&lights, DVec3::ZERO, [0.0; 3], 16);
+		assert_eq!(uniform.counts, [0, 2, 1, 0]);
+		let panel = gpu[1];
+		assert_eq!(panel.color, [0.5, 0.5, 0.5, 2.0]);
+		assert!(!panel.is_spot());
+		assert!((panel.direction[1] + 1.0).abs() < 1e-6, "it looks down: {panel:?}");
+		assert!(
+			(panel.axis[0] - 1.0).abs() < 1e-6 && (panel.axis[3] - 0.5).abs() < 1e-6,
+			"{panel:?}"
+		);
+		assert_eq!(panel.params[..2], [2.0, 1.0]);
+	}
+
+	#[test]
+	fn a_light_is_80_bytes() {
+		assert_eq!(size_of::<GpuLight>(), 80);
 	}
 }

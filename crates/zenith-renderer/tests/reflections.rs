@@ -15,6 +15,7 @@ use zenith_renderer::{
 	components::{Decal, DirectionalLight, Model, ReflectionProbe},
 	graph::{NodeId, SlotRef, desc::LinkDesc},
 	reflection::ReflectionProbes,
+	units::NITS,
 };
 
 const OPAQUE: NodeId = NodeId(3);
@@ -53,7 +54,7 @@ fn scene() -> Option<Scene> {
 				uuid: material(at),
 				base_color: [base, base, base, 1.0],
 				emissive,
-				emissive_intensity: 1.0,
+				emissive_intensity: 1.0 * NITS,
 				metallic,
 				roughness,
 				..MaterialData::default()

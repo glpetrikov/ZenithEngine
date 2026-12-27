@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/common 21
+// zenith-shader: Zenith/common 22
 // The structs the passes that draw meshes agree on with the shaders: the
 // camera, the lights and the scene (group 0) and the material (group 1). Their
 // Rust twins are `CameraUniform`, `LightsUniform`, `SceneUniform` and
@@ -63,24 +63,76 @@ struct DirectionalLight {
 	color: vec4<f32>,
 }
 
-// A point or a spot light, in the storage buffer.
+// The kinds of a light in the storage buffer, in the w of its color.
+const KIND_SPOT: f32 = 1.0;
+const KIND_RECTANGLE: f32 = 2.0;
+const KIND_DISC: f32 = 3.0;
+const KIND_TUBE: f32 = 4.0;
+
+// A point, a spot or an area light, in the storage buffer.
 struct GpuLight {
 	// Relative to the camera; w is the range.
 	position: vec4<f32>,
-	// Color times intensity; w is 0 for a point light, 1 for a spot light.
+	// Color times intensity, or how bright the surface of an area light is; w is 0 for a
+	// point light, else a `KIND_`.
 	color: vec4<f32>,
-	// The way a spot light shines; w is the cosine of its outer angle.
+	// The way a spot light or an area light shines; w is the cosine of the outer angle of a
+	// spot light, and 1 for an area light with two sides.
 	direction: vec4<f32>,
-	// x: the cosine of the inner angle of a spot light, y: the number of a light
-	// that asks for a shadow (its squares are at `(y - 1) * 6`), or 0, z: how strong it
-	// is in the fog.
+	// x: the cosine of the inner angle of a spot light, or the surface of an area light,
+	// y: the number of a light that asks for a shadow (its squares are at `(y - 1) * 6`),
+	// or 0, z: how strong it is in the fog, w: the radius of a lamp as large as an
+	// area light.
 	params: vec4<f32>,
+	// Of an area light. xyz: the way along it, half as long as it is, w: half its
+	// height, or its radius.
+	axis: vec4<f32>,
+}
+
+// Whether the shadow of the light is in one square, and not in the six of a cube.
+fn is_spot(light: GpuLight) -> bool {
+	return abs(light.color.w - KIND_SPOT) < 0.5;
+}
+
+// How far the light reaches: 1 near it, 0 from its range on.
+fn window_of(light: GpuLight, distance: f32) -> f32 {
+	let near = clamp(1.0 - pow(distance / max(light.position.w, 1e-3), 4.0), 0.0, 1.0);
+	return near * near;
+}
+
+// What the color of a light is multiplied by to get the light on a surface that looks to
+// it, from `to_light`, a direction, and `distance`. An area light is a lamp in its middle
+// here, as strong as it is seen from there: right from far away, and good enough for the
+// air and for walls that are lit by walls.
+fn lamp_strength(light: GpuLight, to_light: vec3<f32>, distance: f32) -> f32 {
+	let window = window_of(light, distance);
+	if (light.color.w > KIND_SPOT + 0.5) {
+		var facing = dot(-to_light, light.direction.xyz);
+		if (light.color.w > KIND_TUBE - 0.5) {
+			let along = dot(to_light, normalize(light.axis.xyz));
+			facing = sqrt(max(1.0 - along * along, 0.0));
+		} else if (light.direction.w > 0.5) {
+			facing = abs(facing);
+		}
+		let size = light.params.w;
+		return window * max(facing, 0.0) * light.params.x / (distance * distance + size * size);
+	}
+	// A lamp has a size: nothing is nearer to it than a centimeter.
+	var strength = window / max(distance * distance, 1e-4);
+	if (light.color.w > 0.5) {
+		// Full inside the inner cone, nothing outside the outer.
+		let cosine = dot(-to_light, light.direction.xyz);
+		let cone = clamp((cosine - light.direction.w) / max(light.params.x - light.direction.w, 1e-4), 0.0, 1.0);
+		strength *= cone * cone;
+	}
+	return strength;
 }
 
 struct Lights {
 	// rgb: the ambient light that does not come from the environment.
 	ambient: vec4<f32>,
-	// x: directional lights, y: point and spot lights (the storage buffer).
+	// x: directional lights, y: point, spot and area lights (the storage buffer), z: the
+	// area lights among them.
 	counts: vec4<u32>,
 	directional: array<DirectionalLight, 4>,
 }

@@ -14,8 +14,9 @@ use zenith_components::Transform;
 use zenith_filesystem::ZPath;
 use zenith_renderer::{
 	assets::ops,
-	components::{DirectionalLight, Model, PointLight},
+	components::{DirectionalLight, LampUnit, Model, PointLight},
 	graph::NodeId,
+	units::NITS,
 };
 
 /// How far from the origin, in whole meters.
@@ -31,7 +32,8 @@ fn scene_at(origin: DVec3) -> Option<Scene> {
 	scene.spawn_glass(origin + DVec3::new(-0.6, 0.1, 0.9), DVec3::splat(0.5));
 	scene.world.world_mut().spawn((
 		PointLight {
-			intensity: 60.0,
+			intensity: 60.0 * NITS,
+			unit: LampUnit::Candela,
 			..PointLight::default()
 		},
 		Transform {

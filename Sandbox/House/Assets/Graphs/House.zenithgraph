@@ -315,9 +315,7 @@
       "id": 28,
       "pass": "zenith.auto_exposure",
       "params": {
-        "compensation": -0.35,
-        "min_ev": -1.5,
-        "max_ev": 1.5
+        "compensation": -0.35
       },
       "editor": {
         "pos": [
@@ -330,7 +328,7 @@
       "id": 29,
       "pass": "zenith.bloom",
       "params": {
-        "intensity": 0.05,
+        "intensity": 0.035,
         "threshold": 1.2
       },
       "editor": {
@@ -401,6 +399,20 @@
         "pos": [
           1850,
           420
+        ]
+      }
+    },
+    {
+      "id": 37,
+      "pass": "zenith.local_exposure",
+      "params": {
+        "highlights": 0.7,
+        "shadows": 0.95
+      },
+      "editor": {
+        "pos": [
+          1700,
+          180
         ]
       }
     }
@@ -848,16 +860,6 @@
     },
     {
       "from": [
-        23,
-        "hdr"
-      ],
-      "to": [
-        29,
-        "hdr"
-      ]
-    },
-    {
-      "from": [
         29,
         "hdr"
       ],
@@ -884,16 +886,6 @@
       "to": [
         28,
         "hdr"
-      ]
-    },
-    {
-      "from": [
-        28,
-        "exposure"
-      ],
-      "to": [
-        4,
-        "exposure"
       ]
     },
     {
@@ -1163,6 +1155,36 @@
       ],
       "to": [
         4,
+        "hdr"
+      ]
+    },
+    {
+      "from": [
+        23,
+        "hdr"
+      ],
+      "to": [
+        37,
+        "hdr"
+      ]
+    },
+    {
+      "from": [
+        28,
+        "exposure"
+      ],
+      "to": [
+        37,
+        "exposure"
+      ]
+    },
+    {
+      "from": [
+        37,
+        "color"
+      ],
+      "to": [
+        29,
         "hdr"
       ]
     }

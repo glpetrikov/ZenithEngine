@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/bounced_light 1
+// zenith-shader: Zenith/bounced_light 2
 // The light from all sides on each pixel: what the probes know (`probes.wesl`), and
 // on top of it the light that near things on the screen give each other, which is
 // finer than the probes.
@@ -16,6 +16,7 @@
 //         in texels, w 1 if there is a history.
 //   p[2]: the ambient occlusion: x 1 if there is one, y its strength, z its power; w the
 //         brightest light a ray brings back.
+//   p[3]: x the share of this frame in the mean of the near light.
 
 import package::Zenith::common::{Camera, BouncedLight, pack_bounced, sides_of};
 import package::Zenith::probes::bounced_light;
@@ -226,7 +227,7 @@ fn near_keep(in: VertexOutput) -> @location(0) vec4<f32> {
 	if (whole < 0.05) {
 		return vec4<f32>(now, far);
 	}
-	return vec4<f32>(mix(sum / whole, now, 0.06), far);
+	return vec4<f32>(mix(sum / whole, now, params.p[3].x), far);
 }
 
 @fragment

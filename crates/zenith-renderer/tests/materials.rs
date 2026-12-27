@@ -35,10 +35,11 @@ use zenith_renderer::{
 		},
 		ops::{import_model, import_texture, set_texture_settings, texture_settings},
 	},
-	components::{DirectionalLight, Model, PointLight, Projection},
+	components::{DirectionalLight, LampUnit, Model, PointLight, Projection},
 	extract::{ExtraViews, ExtractedView},
 	graph::{GraphDesc, NodeId, SlotRef},
 	timing::GpuTimings,
+	units::NITS,
 };
 
 type Image = Vec<[u8; 4]>;
@@ -194,7 +195,7 @@ impl Spheres {
 	/// The sun, shining along `direction`.
 	fn sun(&mut self, direction: Vec3, illuminance: f32) {
 		let light = DirectionalLight {
-			illuminance,
+			illuminance: illuminance * NITS,
 			..DirectionalLight::default()
 		};
 		let transform = Transform {
@@ -953,6 +954,7 @@ fn glow(emissive_texture: Option<AssetId>) -> MaterialData {
 	MaterialData {
 		base_color: [0.0, 0.0, 0.0, 1.0],
 		emissive: [1.0; 3],
+		emissive_intensity: NITS,
 		emissive_texture,
 		..matte()
 	}
@@ -1017,6 +1019,7 @@ fn a_hole_is_where_the_turned_texture_has_it() {
 				base_color: [0.0, 0.0, 0.0, 1.0],
 				base_color_texture: half,
 				emissive: [1.0, 0.0, 0.0],
+				emissive_intensity: NITS,
 				blend: BlendMode::Mask,
 				uv: UvTransform {
 					rotation,
@@ -1463,10 +1466,11 @@ fn a_surface_that_gives_off_light_is_seen_in_the_dark() {
 				base_color: [0.0, 0.0, 0.0, 1.0],
 				specular: 0.0,
 				emissive: [0.25, 0.5, 0.0],
+				emissive_intensity: NITS,
 				..MaterialData::default()
 			};
 			let brighter = MaterialData {
-				emissive_intensity: 2.0,
+				emissive_intensity: 2.0 * NITS,
 				emissive_texture: half,
 				..lamp.clone()
 			};
@@ -2201,7 +2205,8 @@ fn measure(title: &str, materials: &[MaterialData], lamps: i32) {
 	}
 	for i in 0..lamps {
 		let light = PointLight {
-			intensity: 4.0,
+			intensity: 4.0 * NITS,
+			unit: LampUnit::Candela,
 			range: 4.0,
 			..PointLight::default()
 		};

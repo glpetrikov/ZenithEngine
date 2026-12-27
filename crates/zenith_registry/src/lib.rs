@@ -12,6 +12,8 @@ use zenith_types::{
 
 type SaveComponentFn = Box<dyn Fn(Entity, &world::World) -> Option<Value>>;
 type LoadComponentFn = Box<dyn Fn(Entity, &mut world::World, Value) -> ZResult<()>>;
+/// Brings what an older version saved up to date. It gets that version.
+type UpgradeComponentFn = Box<dyn Fn(&zenith_types::Version, &mut Value)>;
 
 pub struct ComponentRegistry {
 	components: BTreeMap<String, ComponentRegistration>,
@@ -22,6 +24,7 @@ struct ComponentRegistration {
 	component_version: zenith_types::Version,
 	save: SaveComponentFn,
 	load: LoadComponentFn,
+	upgrade: Option<UpgradeComponentFn>,
 	display_name: Option<String>,
 }
 
@@ -129,6 +132,7 @@ impl ComponentRegistry {
 				component_version,
 				save,
 				load,
+				upgrade: None,
 				display_name,
 			},
 		);
@@ -150,9 +154,23 @@ impl ComponentRegistry {
 				component_version,
 				save,
 				load,
+				upgrade: None,
 				display_name: None,
 			},
 		);
+	}
+
+	/// `upgrade` is called with what an older version of the component
+	/// saved, before it is loaded.
+	#[instrument(skip(self, upgrade))]
+	pub fn upgrade_with(
+		&mut self,
+		component_type: &str,
+		upgrade: impl Fn(&zenith_types::Version, &mut Value) + 'static,
+	) {
+		if let Some(registration) = self.components.get_mut(component_type) {
+			registration.upgrade = Some(Box::new(upgrade));
+		}
 	}
 
 	#[instrument(skip(self, world))]
@@ -183,12 +201,22 @@ impl ComponentRegistry {
 	/// registered or if there is an error loading the component into the
 	/// world.
 	#[instrument(skip(self, world, component), fields(component_type = %component.component_type))]
-	pub fn load_component(&self, entity: Entity, world: &mut world::World, component: SavedComponent) -> ZResult<()> {
+	pub fn load_component(
+		&self,
+		entity: Entity,
+		world: &mut world::World,
+		mut component: SavedComponent,
+	) -> ZResult<()> {
 		let registration = self
 			.components
 			.get(&component.component_type)
 			.ok_or(ZenithError::UnknownComponentType(component.component_type))?;
 
+		if component.component_version < registration.component_version
+			&& let Some(upgrade) = &registration.upgrade
+		{
+			upgrade(&component.component_version, &mut component.value);
+		}
 		(registration.load)(entity, world, component.value)
 	}
 

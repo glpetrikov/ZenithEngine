@@ -21,13 +21,14 @@ use crate::{
 	assets::{AssetId, builtin},
 	cache::GpuSubMesh,
 	components::{
-		BlurQuality, Camera, CameraTarget, ClearMode, Decal, DepthOfField, DirectionalLight, Environment, Focus, Lens,
-		Materials, Model, PointLight, Pose, Projection, SpotLight, Sprite,
+		AreaLight, AreaShape, BlurQuality, Camera, CameraTarget, ClearMode, Decal, DepthOfField, DirectionalLight,
+		Environment, Focus, Lens, Materials, Model, PointLight, Pose, Projection, SpotLight, Sprite,
 	},
 	graph::{GraphId, ViewKey},
 	passes::decals::unmirrored,
 	places::{Placed, Places},
 	targets::RenderTargetId,
+	units,
 };
 
 /// Where a view comes from.
@@ -188,6 +189,7 @@ pub struct ExtractedDirectionalLight {
 	/// The way the light travels.
 	pub direction: Vec3,
 	pub color: [f32; 3],
+	/// 1 is [`units::NITS`] lux.
 	pub illuminance: f32,
 	pub shadows: bool,
 	/// How strong it is in the fog.
@@ -200,6 +202,7 @@ pub struct ExtractedPointLight {
 	pub entity: Entity,
 	pub position: DVec3,
 	pub color: [f32; 3],
+	/// 1 is [`units::NITS`] candelas.
 	pub intensity: f32,
 	pub range: f32,
 	pub shadows: bool,
@@ -215,10 +218,29 @@ pub struct ExtractedSpotLight {
 	/// The way the light shines.
 	pub direction: Vec3,
 	pub color: [f32; 3],
+	/// 1 is [`units::NITS`] candelas.
 	pub intensity: f32,
 	pub range: f32,
 	pub inner_angle: f32,
 	pub outer_angle: f32,
+	pub shadows: bool,
+	/// How strong it is in the fog.
+	pub volumetric: f32,
+}
+
+/// An area light of the frame.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExtractedAreaLight {
+	pub entity: Entity,
+	pub position: DVec3,
+	/// Its axes: X is along a rectangle and a tube, it shines along -Z.
+	pub rotation: Quat,
+	pub shape: AreaShape,
+	pub color: [f32; 3],
+	/// How bright its surface is: 1 is [`units::NITS`].
+	pub luminance: f32,
+	pub range: f32,
+	pub two_sided: bool,
 	pub shadows: bool,
 	/// How strong it is in the fog.
 	pub volumetric: f32,
@@ -241,6 +263,13 @@ pub struct ExtractedLights {
 	pub directional: Vec<ExtractedDirectionalLight>,
 	pub point: Vec<ExtractedPointLight>,
 	pub spot: Vec<ExtractedSpotLight>,
+	pub area: Vec<ExtractedAreaLight>,
+}
+
+impl ExtractedLights {
+	pub const fn is_empty(&self) -> bool {
+		self.directional.is_empty() && self.point.is_empty() && self.spot.is_empty() && self.area.is_empty()
+	}
 }
 
 /// Views the host adds without an entity (the camera of the editor). They are
@@ -449,12 +478,14 @@ pub fn extract_lights(
 	directional: Query<(Entity, &DirectionalLight, Placed, Option<&IsActive>)>,
 	point: Query<(Entity, &PointLight, Placed, Option<&IsActive>)>,
 	spot: Query<(Entity, &SpotLight, Placed, Option<&IsActive>)>,
+	area: Query<(Entity, &AreaLight, Placed, Option<&IsActive>)>,
 	places: Places,
 	mut lights: ResMut<ExtractedLights>,
 ) {
 	lights.directional.clear();
 	lights.point.clear();
 	lights.spot.clear();
+	lights.area.clear();
 	for (entity, light, placed, is_active) in &directional {
 		if active(is_active) {
 			let place = places.of(placed);
@@ -462,7 +493,7 @@ pub fn extract_lights(
 				entity,
 				direction: place.turn() * Vec3::NEG_Z,
 				color: light.color,
-				illuminance: light.illuminance,
+				illuminance: light.illuminance / units::NITS,
 				shadows: light.shadows,
 				volumetric: light.volumetric.max(0.0),
 			});
@@ -475,7 +506,7 @@ pub fn extract_lights(
 				entity,
 				position: place.position,
 				color: light.color,
-				intensity: light.intensity,
+				intensity: light.candela() / units::NITS,
 				range: light.range,
 				shadows: light.shadows,
 				volumetric: light.volumetric.max(0.0),
@@ -490,10 +521,27 @@ pub fn extract_lights(
 				position: place.position,
 				direction: place.turn() * Vec3::NEG_Z,
 				color: light.color,
-				intensity: light.intensity,
+				intensity: light.candela() / units::NITS,
 				range: light.range,
 				inner_angle: light.inner_angle.min(light.outer_angle),
 				outer_angle: light.outer_angle.clamp(0.001, 1.55),
+				shadows: light.shadows,
+				volumetric: light.volumetric.max(0.0),
+			});
+		}
+	}
+	for (entity, light, placed, is_active) in &area {
+		if active(is_active) {
+			let place = places.of(placed);
+			lights.area.push(ExtractedAreaLight {
+				entity,
+				position: place.position,
+				rotation: place.turn(),
+				shape: light.shape,
+				color: light.color,
+				luminance: light.nits() / units::NITS,
+				range: light.range,
+				two_sided: light.two_sided,
 				shadows: light.shadows,
 				volumetric: light.volumetric.max(0.0),
 			});

@@ -320,6 +320,9 @@ impl BouncedLight {
 					ao.as_ref().map_or(1.0, |(info, _)| info.power),
 					self.max_brightness,
 				],
+				// Right after a change of the light what is remembered is
+				// wrong.
+				[if field.changed { 0.4 } else { 0.06 }, 0.0, 0.0, 0.0],
 			]
 		};
 		let black = self.black.clone()?;

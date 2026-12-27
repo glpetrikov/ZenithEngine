@@ -11,8 +11,9 @@ use zenith_components::Transform;
 use zenith_filesystem::ZPath;
 use zenith_renderer::{
 	assets::{AssetId, json::MaterialData},
-	components::{DirectionalLight, SpotLight},
+	components::{DirectionalLight, LampUnit, SpotLight},
 	graph::{GraphDesc, NodeId, SlotRef},
+	units::NITS,
 };
 
 const OPAQUE_MESHES: NodeId = NodeId(14);
@@ -88,7 +89,7 @@ fn put(scene: &mut Scene, position: [f64; 3], size: [f64; 3]) {
 
 fn sun_down(scene: &mut Scene, volumetric: f32) {
 	let light = DirectionalLight {
-		illuminance: 3.0,
+		illuminance: 3.0 * NITS,
 		shadows: true,
 		volumetric,
 		..DirectionalLight::default()
@@ -226,7 +227,8 @@ fn the_cone_of_a_lamp_is_seen_in_the_fog_and_ends_at_what_stands_in_it() {
 		return;
 	};
 	let lamp = SpotLight {
-		intensity: 60.0,
+		intensity: 60.0 * NITS,
+		unit: LampUnit::Candela,
 		range: 12.0,
 		inner_angle: 0.25,
 		outer_angle: 0.35,

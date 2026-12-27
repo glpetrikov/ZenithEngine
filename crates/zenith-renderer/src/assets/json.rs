@@ -362,6 +362,8 @@ pub struct MaterialData {
 	/// Linear RGB: the light the surface gives off, multiplied with the
 	/// texture.
 	pub emissive: [f32; 3],
+	/// How bright it is where the color is 1, in nits: a screen has 300, a lamp
+	/// shade 5000, a frosted bulb 50 000.
 	pub emissive_intensity: f32,
 	pub emissive_texture: Option<AssetId>,
 	/// The index of refraction: how much a surface that is no metal mirrors.
@@ -394,8 +396,9 @@ impl Default for MaterialData {
 
 impl MaterialData {
 	/// 2: the maps of the surface (ORM, emissive) and what goes with them. 3:
-	/// how the textures lie on the mesh, and the parts that are optional.
-	pub const VERSION: u32 = 3;
+	/// how the textures lie on the mesh, and the parts that are optional. 4:
+	/// what glows is given in nits.
+	pub const VERSION: u32 = 4;
 
 	/// A plain white material.
 	pub fn new(uuid: AssetId) -> Self {
@@ -413,7 +416,7 @@ impl MaterialData {
 			orm_texture: None,
 			occlusion_strength: 1.0,
 			emissive: [0.0; 3],
-			emissive_intensity: 1.0,
+			emissive_intensity: 1000.0,
 			emissive_texture: None,
 			ior: 1.5,
 			specular: 1.0,
@@ -438,7 +441,14 @@ impl MaterialData {
 	/// another type or a newer version.
 	pub fn parse(text: &str) -> ZResult<Self> {
 		read_id(text, AssetKind::Material)?;
-		let material: Self = serde_json::from_str(text).map_err(|e| json_error(&e))?;
+		let mut material: Self = serde_json::from_str(text).map_err(|e| json_error(&e))?;
+		if material.version < 4 {
+			// It was given in 1.0 of the picture, and was 1 where it was left
+			// out.
+			let written = read_number(text, "emissive_intensity").unwrap_or(1.0);
+			material.emissive_intensity = written * crate::units::NITS;
+			material.version = Self::VERSION;
+		}
 		if material.version > Self::VERSION {
 			return Err(ZenithError::InvalidAsset(format!(
 				"the material is of version {}, this engine reads up to {}",
@@ -456,9 +466,30 @@ impl MaterialData {
 	}
 }
 
+/// The number `name` at the top of a JSON text.
+fn read_number(text: &str, name: &str) -> Option<f32> {
+	let value: serde_json::Value = serde_json::from_str(text).ok()?;
+	#[allow(clippy::cast_possible_truncation)] // the fields are `f32`
+	value.get(name)?.as_f64().map(|number| number as f32)
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn a_material_of_before_there_were_nits_glows_as_it_did() -> ZResult<()> {
+		let text = |rest: &str| format!("{{ \"uuid\": \"{}\", \"type\": \"material\"{rest} }}", id(5));
+		let glow = |rest: &str| MaterialData::parse(&text(rest)).map(|material| material.emissive_intensity);
+		let near = |found: f32, wanted: f32| assert!((found - wanted).abs() < 1e-3 * wanted, "{found}, not {wanted}");
+		near(
+			glow(", \"version\": 3, \"emissive_intensity\": 2.0")?,
+			2.0 * crate::units::NITS,
+		);
+		near(glow(", \"version\": 2")?, crate::units::NITS);
+		near(glow(", \"version\": 4, \"emissive_intensity\": 2.0")?, 2.0);
+		Ok(())
+	}
 
 	fn id(byte: u8) -> AssetId {
 		AssetId::from_bytes([byte; 16])

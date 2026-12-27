@@ -98,6 +98,8 @@ impl RenderPass for SharedLightField {
 			LightFieldData {
 				layout: field.layout,
 				group,
+				// The picture of a probe has no frame before.
+				changed: false,
 			},
 		);
 		PassAction::Run

@@ -31,6 +31,10 @@ pub struct Imported {
 	pub path: ZPath,
 }
 
+/// The nits of a glTF material that glows with a strength of 1. The format says
+/// it is one nit, but the programs that write it mean "as bright as a screen".
+const GLOW_OF_ONE: f32 = 1000.0;
+
 fn file_name(source: &Path) -> ZResult<&str> {
 	source
 		.file_name()
@@ -511,7 +515,7 @@ fn import_gltf(
 				orm_texture,
 				occlusion_strength,
 				emissive: material.emissive_factor(),
-				emissive_intensity: material.emissive_strength().unwrap_or(1.0),
+				emissive_intensity: material.emissive_strength().unwrap_or(1.0) * GLOW_OF_ONE,
 				emissive_texture,
 				ior: material.ior().unwrap_or(1.5),
 				specular: material.specular().map_or(1.0, |specular| specular.specular_factor()),
@@ -1725,7 +1729,7 @@ mod tests {
 		)?;
 		assert_eq!(data.emissive, [1.0, 0.5, 0.0]);
 		assert!(data.emissive_texture.is_some());
-		assert_eq!([data.emissive_intensity, data.ior, data.specular], [5.0, 1.33, 0.25]);
+		assert_eq!([data.emissive_intensity, data.ior, data.specular], [5000.0, 1.33, 0.25]);
 		Ok(())
 	}
 

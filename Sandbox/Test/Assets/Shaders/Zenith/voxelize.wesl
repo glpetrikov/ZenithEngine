@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/voxelize 1
+// zenith-shader: Zenith/voxelize 2
 // The things around the camera as voxels, for the rays of `zenith.light_probes`.
 //
 // The meshes are drawn three times, along each axis; a triangle counts in the one
@@ -109,7 +109,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 	atomicMax(&grid[index], 0x80000000u | (chance << 24u) | word);
 	let glow = max(material.emissive.rgb * glow_picture, vec3<f32>(0.0));
 	let most = max(glow.r, max(glow.g, glow.b));
-	if (most > 0.001) {
+	if (most > 1e-5) {
 		let steps = u32(clamp(ceil(log2(most) * 8.0) + 128.0, 1.0, 255.0));
 		let scale = exp2((f32(steps) - 128.0) / 8.0);
 		let share = pack4x8unorm(vec4<f32>(glow / scale, 0.0)) & 0xffffffu;

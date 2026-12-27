@@ -30,6 +30,7 @@ pub mod light_heatmap;
 pub mod light_probes;
 pub mod light_shadows;
 pub mod lines;
+pub mod local_exposure;
 pub mod motion_blur;
 pub mod occlusion;
 pub mod opaque;
@@ -87,6 +88,7 @@ pub fn register(passes: &mut PassRegistry) {
 	passes.register::<pick::Pick>();
 	passes.register::<outline::SelectionOutline>();
 	passes.register::<auto_exposure::AutoExposure>();
+	passes.register::<local_exposure::LocalExposure>();
 	passes.register::<ao::Ao>();
 	passes.register::<bloom::Bloom>();
 	passes.register::<bokeh::Bokeh>();

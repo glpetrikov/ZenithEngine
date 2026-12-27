@@ -66,6 +66,8 @@ const MAX_RAYS: u32 = 512;
 pub struct LightFieldData {
 	pub layout: LayoutId,
 	pub group: wgpu::BindGroup,
+	/// The light or the things have just changed: what is remembered is wrong.
+	pub changed: bool,
 }
 
 /// `Box` of `probes.wesl`.
@@ -798,6 +800,7 @@ impl LightProbes {
 		} else {
 			self.memory
 		};
+		uniform.limits[1] = f32::from(u8::from(state.hurry > 0));
 		state.hurry = state.hurry.saturating_sub(layers);
 		state.frame = state.frame.wrapping_add(1);
 		let turn = turn_of(state.frame);
@@ -913,6 +916,7 @@ impl LightProbes {
 			LightFieldData {
 				layout: layouts.field,
 				group: field_group.clone(),
+				changed: uniform.limits[1] > 0.5,
 			},
 		);
 		Some(Work {

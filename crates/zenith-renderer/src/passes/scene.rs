@@ -10,6 +10,7 @@ use std::ops::Range;
 
 use bevy_ecs::entity::Entity;
 use bytemuck::{Pod, Zeroable};
+use wgpu::util::DeviceExt;
 use zenith_error::{ZResult, ZenithError};
 
 use super::{
@@ -35,7 +36,7 @@ use crate::{
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 /// The layout of group 0 of the passes that draw meshes.
-pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 17] {
+pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 18] {
 	let uniform = |binding, size: usize| wgpu::BindGroupLayoutEntry {
 		binding,
 		visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -134,6 +135,8 @@ pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 17] {
 		// With the eight of a material these are the 16 textures every device
 		// has.
 		color(16),
+		// The table of the area lights: a buffer, as there is no texture left.
+		storage(17, shaders::AREA_LIGHT_TABLE.len() as u64),
 	]
 }
 
@@ -183,6 +186,8 @@ struct Defaults {
 	no_grid: wgpu::Buffer,
 	no_tiles: wgpu::Buffer,
 	no_harmonics: wgpu::Buffer,
+	/// The table of the area lights: it is the same for all.
+	lobes: wgpu::Buffer,
 }
 
 /// What a view keeps between frames: its own scene buffer.
@@ -283,6 +288,11 @@ impl SceneBindings {
 			no_grid: storage("Zenith No Light Grid"),
 			no_tiles: storage("Zenith No Light Shadows"),
 			no_harmonics: storage("Zenith No Sky Light"),
+			lobes: ctx.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+				label: Some("Zenith Area Lights"),
+				contents: shaders::AREA_LIGHT_TABLE,
+				usage: wgpu::BufferUsages::STORAGE,
+			}),
 		});
 	}
 
@@ -418,82 +428,39 @@ impl SceneBindings {
 			ctx.bind_group(
 				&layout,
 				&[
-					wgpu::BindGroupEntry {
-						binding: 0,
-						resource: camera.buffer.as_entire_binding(),
-					},
-					wgpu::BindGroupEntry {
-						binding: 1,
-						resource: lights.as_entire_binding(),
-					},
-					wgpu::BindGroupEntry {
-						binding: 2,
-						resource: scene_buffer.as_entire_binding(),
-					},
-					wgpu::BindGroupEntry {
-						binding: 3,
-						resource: wgpu::BindingResource::TextureView(env_view),
-					},
-					wgpu::BindGroupEntry {
-						binding: 4,
-						resource: wgpu::BindingResource::Sampler(&env_sampler),
-					},
-					wgpu::BindGroupEntry {
-						binding: 5,
-						resource: wgpu::BindingResource::TextureView(&shadow_view),
-					},
-					wgpu::BindGroupEntry {
-						binding: 6,
-						resource: wgpu::BindingResource::Sampler(&shadow_sampler),
-					},
-					wgpu::BindGroupEntry {
-						binding: 7,
-						resource: point_lights.as_entire_binding(),
-					},
-					wgpu::BindGroupEntry {
-						binding: 8,
-						resource: grid.as_entire_binding(),
-					},
-					wgpu::BindGroupEntry {
-						binding: 9,
-						resource: wgpu::BindingResource::TextureView(&atlas_view),
-					},
-					wgpu::BindGroupEntry {
-						binding: 10,
-						resource: tiles.as_entire_binding(),
-					},
-					wgpu::BindGroupEntry {
-						binding: 11,
-						resource: sky_light
+					entry(0, camera.buffer.as_entire_binding()),
+					entry(1, lights.as_entire_binding()),
+					entry(2, scene_buffer.as_entire_binding()),
+					entry(3, wgpu::BindingResource::TextureView(env_view)),
+					entry(4, wgpu::BindingResource::Sampler(&env_sampler)),
+					entry(5, wgpu::BindingResource::TextureView(&shadow_view)),
+					entry(6, wgpu::BindingResource::Sampler(&shadow_sampler)),
+					entry(7, point_lights.as_entire_binding()),
+					entry(8, grid.as_entire_binding()),
+					entry(9, wgpu::BindingResource::TextureView(&atlas_view)),
+					entry(10, tiles.as_entire_binding()),
+					entry(
+						11,
+						sky_light
 							.as_ref()
 							.map_or(&defaults.no_harmonics, |light| &light.harmonics)
 							.as_entire_binding(),
-					},
-					wgpu::BindGroupEntry {
-						binding: 12,
-						resource: wgpu::BindingResource::TextureView(&contact),
-					},
-					wgpu::BindGroupEntry {
-						binding: 13,
-						resource: wgpu::BindingResource::TextureView(&open),
-					},
-					wgpu::BindGroupEntry {
-						binding: 14,
-						resource: wgpu::BindingResource::TextureView(&layers),
-					},
-					wgpu::BindGroupEntry {
-						binding: 15,
-						resource: wgpu::BindingResource::TextureView(&bounced),
-					},
-					wgpu::BindGroupEntry {
-						binding: 16,
-						resource: wgpu::BindingResource::TextureView(&mirrored),
-					},
+					),
+					entry(12, wgpu::BindingResource::TextureView(&contact)),
+					entry(13, wgpu::BindingResource::TextureView(&open)),
+					entry(14, wgpu::BindingResource::TextureView(&layers)),
+					entry(15, wgpu::BindingResource::TextureView(&bounced)),
+					entry(16, wgpu::BindingResource::TextureView(&mirrored)),
+					entry(17, defaults.lobes.as_entire_binding()),
 				],
 			),
 		);
 		true
 	}
+}
+
+const fn entry(binding: u32, resource: wgpu::BindingResource<'_>) -> wgpu::BindGroupEntry<'_> {
+	wgpu::BindGroupEntry { binding, resource }
 }
 
 /// What `prepare` decided to draw, for `exec`.

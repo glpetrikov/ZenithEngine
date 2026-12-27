@@ -1019,11 +1019,12 @@ reflect only the sky (not since 26), and floors blur at a shallow angle (not sin
 that. They have new numbers so that the old ones stay valid; the number is not
 the order.
 
-**The order of what is left [decided: 25.1 and 33 early; the rest proposed]:**
+**The order of what is left [decided up to 34.1; the rest proposed]:**
 17 (done), 25.1 (anisotropic filtering, done), 33 (the sample scene, done), 27 and 26
-(done, before 19, as the room needed them most), 19 (done), 20 (done), 28 (done), 25.2 (done, before 19), 29, 34.1 (the shadows of glass), 30, 31, 32, and only then 21 (it is expensive, and only machines with
-ray tracing show it), 34.2 (the traced caustics, which need 21) and 24. The effects (35) and the frames into
-files (36) **[proposed]** come after 32: 36 is what a film needs, and it takes the effects along. Stage 22 goes with the scripting. The stages of
+(done, before 19, as the room needed them most), 19 (done), 20 (done), 28 (done), 25.2 (done, before 19), 29 (done), then 31, 36
+(what a film needs), 32, 35 (the effects) and 34.1 (the shadows of glass) **[decided]**,
+30, and only then 21 (it is expensive, and only machines with ray tracing show it), 34.2
+(the traced caustics, which need 21) and 24. Stage 22 goes with the scripting. The stages of
 the editor, E1 to E4 in [Editor.md](Editor.md), go beside them; E1 (Details)
 and E2 (the material editor) come first: without them what stage 17 made can
 only be turned on by editing JSON.
@@ -1152,13 +1153,29 @@ only be turned on by editing JSON.
     skeleton and a clip made by the C++ tools (67 tracks, 8.6 s), written again
     by our writer, are at most 0.53 mm from the original. Not checked: a real
     character, and `gltf2ozz` on the same glTF as our importer.
-29. **Area lights and physical units.** Rectangle, disc and tube lights by
-    linearly transformed cosines. Units: lux for the sun, lumen or candela for
-    lamps, nits for emissive, and the exposure in EV100. The numbers of today
-    (3 for the sun, 10 for a lamp) have no unit, so saved worlds and the
-    defaults have to be converted in the same change. Check: a window-sized
-    panel gives a long soft highlight, and a sun of 100 000 lux with the
-    exposure of a sunny day looks like the picture before.
+29. **Area lights and physical units.** *Done* (`src/units.rs`,
+    `src/shaders/area_light.wesl`, `src/passes/local_exposure.rs`, `tests/area_lights.rs`,
+    `tests/exposure.rs`). Lux for the sun, lumens or candelas for the lamps, nits for what
+    glows, EV100 for the exposure; `AreaLight` is a rectangle, a disc or a tube, by linearly
+    transformed cosines. The light falls off with the square of the distance (it was
+    `1 / (d² + 1)`). Saved worlds and materials are converted when they are read.
+    *Added*: `zenith.local_exposure`, a bilateral grid, so that a sunny window and a corner
+    by a lamp are both seen in one picture. The built-in graph and that of the editor
+    measure the exposure now, only in a world that has light.
+    *Found on the way*: the probes of the bounced light kept what they remembered through a
+    change of the light by a thousand times, and the room stayed too bright for seconds.
+    After a change they forget what is more than three times off, and the light of
+    near things follows the frame faster.
+    Checked: what a wall gets from a rectangle, a disc and a tube is within 2 percent of the
+    sum over their surface, also with half of the light behind the wall; a long panel has a
+    long highlight and a disc a round one; an area light casts shadows; a sun of 100 000 lux
+    at EV100 15 is neither black nor white; a wall of 8000 nits beside one of 20 nits are
+    both seen, and one exposure for both loses one. In the house the sun (300 lux, just
+    before it sets), a lamp of 3000 lm and the yard behind the window are in one picture.
+    The time of a frame of the house did not change by more than a millisecond.
+    *Limits*: the shadow of an area light is that of a round lamp in its middle; the fog,
+    the bounced light and cloth count it as a lamp in its middle too. Half floats are coarse
+    under 0.1 nits, so a scene lit by the moon alone shows bands.
 30. **Skin, hair and leaves.** Subsurface scattering as a screen-space blur of
     the diffuse light (section 22), light through thin leaves, a hair model
     with two highlights, alpha to coverage for masked materials. Paid for only

@@ -3,7 +3,8 @@
 //!
 //! It reads the HDR picture and publishes the data `exposure`, which
 //! `zenith.tonemap` multiplies its own exposure by. Without the node the
-//! exposure is the one of the tonemap alone.
+//! exposure is the `ev100` of the tonemap. A world without any light and
+//! without an environment is not measured.
 
 use web_time::Instant;
 use wgpu::util::DeviceExt;
@@ -11,17 +12,33 @@ use zenith_error::{ZResult, ZenithError};
 
 use crate::{
 	cache::{ComputeKey, ComputePipelineId, LayoutId},
+	extract::{ExtractedLights, ExtractedViews},
 	graph::{
 		ExecContext, InitContext, InputDesc, OutputDesc, ParamDesc, ParamMap, PassAction, PassCategory, PassDesc,
 		PrepareContext, RenderPass, SlotKind, pass::data,
 	},
 	shaders,
+	units::REFERENCE_EV100,
 };
 
-const BINS: u64 = 128;
-/// The darkest and the brightest luminance told apart, in EV.
-const MIN_LOG: f32 = -12.0;
-const LOG_RANGE: f32 = 22.0;
+const BINS: u64 = 256;
+/// The darkest and the brightest luminance told apart, in EV: from a hundredth
+/// of a nit to more than a picture holds.
+const MIN_LOG: f32 = -22.0;
+const LOG_RANGE: f32 = 38.0;
+
+/// An [`ExposureData`] that changes nothing.
+pub(super) fn buffer_of_one(device: &wgpu::Device) -> wgpu::Buffer {
+	device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+		label: Some("Zenith Exposure"),
+		contents: bytemuck::cast_slice(&[1.0_f32, 0.0, 0.0, 0.0]),
+		usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+	})
+}
+
+/// The range of the exposure if the graph does not say.
+const MIN_EV100: f32 = 0.0;
+const MAX_EV100: f32 = 18.0;
 
 /// The data `exposure`: a buffer whose first number is the multiplier.
 #[derive(Clone, Debug)]
@@ -35,8 +52,8 @@ struct ViewExposure {
 
 pub struct AutoExposure {
 	compensation: f32,
-	min_ev: f32,
-	max_ev: f32,
+	min_ev100: f32,
+	max_ev100: f32,
 	speed_up: f32,
 	speed_down: f32,
 	low: f32,
@@ -50,8 +67,8 @@ impl Default for AutoExposure {
 	fn default() -> Self {
 		Self {
 			compensation: 0.0,
-			min_ev: -8.0,
-			max_ev: 8.0,
+			min_ev100: MIN_EV100,
+			max_ev100: MAX_EV100,
 			speed_up: 3.0,
 			speed_down: 1.0,
 			low: 0.4,
@@ -74,14 +91,14 @@ impl RenderPass for AutoExposure {
 					.tooltip("Brighter or darker than the automatic exposure, in EV"),
 			)
 			.param(
-				ParamDesc::float("min_ev", -8.0)
-					.range(-16.0, 16.0)
-					.tooltip("The least exposure, in EV"),
+				ParamDesc::float("min_ev100", MIN_EV100)
+					.range(-10.0, 24.0)
+					.tooltip("It goes no farther down in the dark, in EV100: 0 is a night with a few lamps"),
 			)
 			.param(
-				ParamDesc::float("max_ev", 8.0)
-					.range(-16.0, 16.0)
-					.tooltip("The most exposure, in EV"),
+				ParamDesc::float("max_ev100", MAX_EV100)
+					.range(-10.0, 24.0)
+					.tooltip("And no farther up in the light: 15 is a sunny day"),
 			)
 			.param(
 				ParamDesc::float("speed_up", 3.0)
@@ -108,8 +125,8 @@ impl RenderPass for AutoExposure {
 	fn set_params(&mut self, params: &ParamMap) -> ZResult<()> {
 		let float = |name: &str, default: f32| params.float(name).unwrap_or(default);
 		self.compensation = float("compensation", 0.0);
-		self.min_ev = float("min_ev", -8.0);
-		self.max_ev = float("max_ev", 8.0).max(self.min_ev);
+		self.min_ev100 = float("min_ev100", MIN_EV100);
+		self.max_ev100 = float("max_ev100", MAX_EV100).max(self.min_ev100);
 		self.speed_up = float("speed_up", 3.0).max(0.0);
 		self.speed_down = float("speed_down", 1.0).max(0.0);
 		self.low = float("low", 0.4).clamp(0.0, 0.9);
@@ -161,6 +178,22 @@ impl RenderPass for AutoExposure {
 	#[allow(clippy::cast_precision_loss)] // sizes of a picture are small
 	fn prepare(&mut self, ctx: &mut PrepareContext<'_>) -> PassAction {
 		self.group = None;
+		// Without a light there is nothing to measure: the colors of a 2D game
+		// and the one an empty world is cleared with stay as they are.
+		let key = ctx.view.key;
+		let world = ctx.world;
+		let views = world.get_resource::<ExtractedViews>();
+		let lit = views.is_some_and(|views| {
+			views
+				.0
+				.iter()
+				.any(|view| view.key() == key && view.environment.is_some())
+		}) || world
+			.get_resource::<ExtractedLights>()
+			.is_some_and(|lights| !lights.is_empty());
+		if !lit {
+			return PassAction::Skip;
+		}
 		let (Some(layout), Some(hdr), Some((width, height))) = (
 			self.layout.and_then(|layout| ctx.cache.get_layout(layout).cloned()),
 			ctx.texture("hdr").cloned(),
@@ -187,11 +220,7 @@ impl RenderPass for AutoExposure {
 					})
 				};
 				// An exposure of 1 until the first measure.
-				let exposure = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-					label: Some("Zenith Exposure"),
-					contents: bytemuck::cast_slice(&[1.0_f32, 0.0, 0.0, 0.0]),
-					usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-				});
+				let exposure = buffer_of_one(device);
 				(
 					buffer(
 						"Zenith Exposure Parameters",
@@ -205,7 +234,12 @@ impl RenderPass for AutoExposure {
 			.clone();
 		let numbers: [[f32; 4]; 3] = [
 			[MIN_LOG, LOG_RANGE, width as f32, height as f32],
-			[self.compensation, self.min_ev, self.max_ev, dt],
+			[
+				self.compensation,
+				REFERENCE_EV100 - self.max_ev100,
+				REFERENCE_EV100 - self.min_ev100,
+				dt,
+			],
 			[self.speed_up, self.speed_down, self.low, self.high],
 		];
 		ctx.queue.write_buffer(&params, 0, bytemuck::cast_slice(&numbers));

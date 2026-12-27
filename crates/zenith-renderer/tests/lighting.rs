@@ -14,8 +14,9 @@ use glam::{DVec3, Quat};
 use zenith_components::Transform;
 use zenith_renderer::{
 	assets::AssetId,
-	components::{DirectionalLight, Model, PointLight},
+	components::{DirectionalLight, LampUnit, Model, PointLight},
 	extract::ExtraViews,
+	units::NITS,
 };
 
 fn brightness(pixel: [u8; 4]) -> u32 {
@@ -76,7 +77,8 @@ fn a_point_light_near_the_face_lights_it() {
 	scene.world.world_mut().spawn((
 		PointLight {
 			range: 20.0,
-			intensity: 40.0,
+			intensity: 40.0 * NITS,
+			unit: LampUnit::Candela,
 			..PointLight::default()
 		},
 		Transform {
