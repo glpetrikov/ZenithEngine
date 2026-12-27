@@ -42,6 +42,7 @@ const WORLD_FILE: &str = "Worlds://world.zenith";
 fn load_world(project: &zenith_filesystem::Project) -> ZResult<World> {
 	let mut world = World::new("world");
 	zenith_renderer::register_components(world.registry_mut());
+	zenith_animation::register_components(world.registry_mut());
 	let path = zenith_filesystem::ZPath::new(WORLD_FILE)?;
 	if project.exists(&path)? {
 		world.restore_bytes(&project.read_bytes(&path)?)?;
@@ -162,12 +163,15 @@ impl State {
 		zenith_renderer::install(&mut world, renderer, settings);
 		let project = Arc::new(project);
 		zenith_renderer::install_project(&mut world, Arc::clone(&project))?;
+		zenith_animation::install(&mut world);
+		let mut render = zenith_renderer::schedule();
+		zenith_animation::add_systems(&mut render);
 
 		Ok(Self {
 			window,
 			project,
 			world,
-			render: zenith_renderer::schedule(),
+			render,
 			gamepads,
 			last_frame: Instant::now(),
 			saved_overrides,

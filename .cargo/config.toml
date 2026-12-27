@@ -1,2 +1,8 @@
 [target.x86_64-pc-windows-gnu]
 rustflags = ["-C", "link-args=-static -static-libgcc -static-libstdc++"]
+
+# `ozz-animation-rs` needs `portable_simd`, which is unstable. This lets the
+# stable compiler take it in these crates alone; the engine itself stays on
+# stable features. See "Skeletal animation" in `docs/renderer-plan.md`.
+[env]
+RUSTC_BOOTSTRAP = "ozz_animation_rs,glam,glam_ext"

@@ -1,0 +1,446 @@
+//! From a clip of a model to what is played.
+
+use std::collections::HashMap;
+
+use glam::{Mat4, Quat, Vec3};
+use zenith_error::ZResult;
+use zenith_renderer::assets::import::rig::{Clip, Key, Rig, Trs, sample};
+
+use crate::ozz::{Animation, Keys, Pose, Sampler};
+
+/// How often a motion that is taken out of a clip is read, in seconds.
+const STEP: f32 = 1.0 / 30.0;
+
+/// What a clip is made into.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Variant {
+	/// As it is.
+	Plain,
+	/// Without its walk over the ground, which goes to the entity
+	/// ([`Baked::travel`]).
+	InPlace,
+	/// How it differs from its first pose.
+	Additive,
+}
+
+/// A step over the ground: a turn about the vertical and a way.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Motion {
+	pub place: Vec3,
+	pub yaw: f32,
+}
+
+impl Motion {
+	/// This step, then `next`.
+	#[must_use]
+	pub fn then(self, next: Self) -> Self {
+		Self {
+			place: self.place + Quat::from_rotation_y(self.yaw) * next.place,
+			yaw: self.yaw + next.yaw,
+		}
+	}
+
+	/// The step from here to `there`, both from the same start.
+	fn to(self, there: Self) -> Self {
+		Self {
+			place: Quat::from_rotation_y(-self.yaw) * (there.place - self.place),
+			yaw: there.yaw - self.yaw,
+		}
+	}
+
+	fn between(a: Self, b: Self, t: f32) -> Self {
+		Self {
+			place: a.place.lerp(b.place, t),
+			yaw: (b.yaw - a.yaw).mul_add(t, a.yaw),
+		}
+	}
+}
+
+/// A clip, ready for a skeleton.
+pub struct Baked {
+	animation: Animation,
+	pub duration: f32,
+	/// The ways of the joints that carry the others. The library keeps places
+	/// in 16 bits: a walk of 50 m would go in steps of 3 cm.
+	carriers: Vec<(usize, Vec<Key<Vec3>>)>,
+	/// By the number of the target.
+	pub morphs: HashMap<usize, Vec<Key<f32>>>,
+	motion: Vec<Key<Motion>>,
+}
+
+impl Baked {
+	/// `clip` of `source` for the joints of `rig`. They are matched by name if
+	/// the two are not the same model; joints only one of them has stay at
+	/// rest.
+	pub fn new(rig: &Rig, source: &Rig, clip: &Clip, variant: Variant) -> ZResult<Self> {
+		let same = std::ptr::eq(rig, source);
+		let joints: HashMap<&str, usize> = names(rig.joints.iter().map(|joint| joint.name.as_str()));
+		let targets: HashMap<&str, usize> = names(rig.morphs.iter().map(|morph| morph.name.as_str()));
+		let additive = variant == Variant::Additive;
+
+		let mut tracks: Vec<Keys> = rig
+			.joints
+			.iter()
+			.map(|joint| at_rest(if additive { Trs::IDENTITY } else { joint.rest }))
+			.collect();
+		for track in &clip.tracks {
+			let joint = if same {
+				Some(track.joint)
+			} else {
+				source
+					.joints
+					.get(track.joint)
+					.and_then(|joint| joints.get(joint.name.as_str()).copied())
+			};
+			let Some(keys) = joint.and_then(|joint| tracks.get_mut(joint)) else {
+				continue;
+			};
+			if !track.translation.is_empty() {
+				keys.translation.clone_from(&track.translation);
+			}
+			if !track.rotation.is_empty() {
+				keys.rotation.clone_from(&track.rotation);
+			}
+			if !track.scale.is_empty() {
+				keys.scale.clone_from(&track.scale);
+			}
+			if additive {
+				from_the_first(keys);
+			}
+		}
+
+		let mut motion = Vec::new();
+		let carriers = if additive {
+			Vec::new()
+		} else {
+			let carrying = carriers_of(rig, &tracks);
+			if variant == Variant::InPlace
+				&& let Some(joint) = carrying.first()
+			{
+				motion = take_out_motion(rig, &mut tracks, *joint, clip.duration);
+			}
+			carrying
+				.into_iter()
+				.map(|joint| (joint, tracks[joint].translation.clone()))
+				.collect()
+		};
+
+		let morphs = clip
+			.morphs
+			.iter()
+			.filter_map(|track| {
+				let target = if same {
+					Some(track.target)
+				} else {
+					source
+						.morphs
+						.get(track.target)
+						.and_then(|morph| targets.get(morph.name.as_str()).copied())
+				};
+				Some((target?, track.weights.clone()))
+			})
+			.collect();
+
+		Ok(Self {
+			animation: Animation::new(clip.duration, &tracks)?,
+			duration: clip.duration,
+			carriers,
+			morphs,
+			motion,
+		})
+	}
+
+	/// The pose `time` seconds into the clip.
+	pub fn sample(&self, sampler: &mut Sampler, time: f32, out: &mut Pose) -> ZResult<()> {
+		let ratio = if self.duration > 0.0 { time / self.duration } else { 0.0 };
+		self.animation.sample(sampler, ratio, out)?;
+		for (joint, way) in &self.carriers {
+			if let Some(place) = sample(way, time, Vec3::lerp) {
+				out.set_translation(*joint, place);
+			}
+		}
+		Ok(())
+	}
+
+	/// The step over the ground from `from` to `to`, `loops` times over the end
+	/// of the clip in between (under 0: over its start, backwards).
+	pub fn travel(&self, from: f32, to: f32, loops: i32) -> Motion {
+		let at = |time| sample(&self.motion, time, Motion::between).unwrap_or_default();
+		if loops == 0 {
+			return at(from).to(at(to));
+		}
+		let (first, last) = if loops > 0 {
+			(at(0.0), at(self.duration))
+		} else {
+			(at(self.duration), at(0.0))
+		};
+		let mut step = at(from).to(last);
+		for _ in 1..loops.unsigned_abs().min(64) {
+			step = step.then(first.to(last));
+		}
+		step.then(first.to(at(to)))
+	}
+}
+
+fn names<'n>(names: impl Iterator<Item = &'n str>) -> HashMap<&'n str, usize> {
+	names.enumerate().map(|(at, name)| (name, at)).collect()
+}
+
+fn at_rest(rest: Trs) -> Keys {
+	Keys {
+		translation: vec![(0.0, rest.translation)],
+		rotation: vec![(0.0, rest.rotation)],
+		scale: vec![(0.0, rest.scale)],
+	}
+}
+
+/// Makes `keys` what is different from their first ones, in the way ozz adds
+/// it: the turn is applied before that of the joint.
+fn from_the_first(keys: &mut Keys) {
+	if let Some((_, first)) = keys.translation.first().copied() {
+		keys.translation.iter_mut().for_each(|(_, value)| *value -= first);
+	}
+	if let Some((_, first)) = keys.rotation.first().copied() {
+		let back = first.inverse();
+		keys.rotation
+			.iter_mut()
+			.for_each(|(_, value)| *value = (back * *value).normalize());
+	}
+	if let Some((_, first)) = keys.scale.first().copied() {
+		// What is flat at the start cannot be made larger by a factor.
+		let safe = Vec3::select(first.cmpeq(Vec3::ZERO), Vec3::ONE, first);
+		keys.scale.iter_mut().for_each(|(_, value)| *value /= safe);
+	}
+}
+
+/// The joints that move from their place with nothing above them that does:
+/// the root of a character, or its hips.
+fn carriers_of(rig: &Rig, tracks: &[Keys]) -> Vec<usize> {
+	let mut carried = vec![false; rig.joints.len()];
+	let mut carriers = Vec::new();
+	for (at, (joint, keys)) in rig.joints.iter().zip(tracks).enumerate() {
+		let above = joint.parent.is_some_and(|parent| carried[parent]);
+		let first = keys.translation.first().map(|(_, place)| *place);
+		let moves = keys.translation.iter().any(|(_, place)| Some(*place) != first);
+		if moves && !above {
+			carriers.push(at);
+		}
+		carried[at] = above || moves;
+	}
+	carriers
+}
+
+/// Takes the way of `joint` over the ground, and its turn about the vertical,
+/// out of `tracks`. Up and down stays: a jump belongs to the clip.
+fn take_out_motion(rig: &Rig, tracks: &mut [Keys], joint: usize, duration: f32) -> Vec<Key<Motion>> {
+	let above = rig.joints[joint]
+		.parent
+		.and_then(|parent| rig.rest().get(parent).copied())
+		.unwrap_or(rig.root);
+	let back = above.inverse();
+	let keys = &tracks[joint];
+	if !back.is_finite() {
+		return Vec::new();
+	}
+
+	#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a clip of half an hour at the most
+	let steps = (duration / STEP) as u16;
+	let mut times: Vec<f32> = keys
+		.translation
+		.iter()
+		.map(|(time, _)| *time)
+		.chain(keys.rotation.iter().map(|(time, _)| *time))
+		.chain((0..=steps).map(|step| (f32::from(step) * STEP).min(duration)))
+		.chain([0.0, duration])
+		.collect();
+	times.sort_by(f32::total_cmp);
+	times.dedup();
+
+	let place_at = |time: f32| {
+		let local = Trs {
+			translation: sample(&keys.translation, time, Vec3::lerp).unwrap_or_default(),
+			rotation: sample(&keys.rotation, time, |a, b, t| a.slerp(b, t)).unwrap_or_default(),
+			scale: sample(&keys.scale, time, Vec3::lerp).unwrap_or(Vec3::ONE),
+		};
+		above * local.matrix()
+	};
+	let flat = |place: Vec3| Vec3::new(place.x, 0.0, place.z);
+	let start = place_at(0.0);
+	let (_, faced, stood) = start.to_scale_rotation_translation();
+
+	let mut motion: Vec<Key<Motion>> = Vec::with_capacity(times.len());
+	let mut translation = Vec::with_capacity(times.len());
+	let mut rotation = Vec::with_capacity(times.len());
+	for time in times {
+		let now = place_at(time);
+		let (_, faces, stands) = now.to_scale_rotation_translation();
+		let turned = faces * faced.inverse();
+		let mut yaw = 2.0 * turned.y.atan2(turned.w);
+		// A turn goes on past half a circle.
+		if let Some((_, before)) = motion.last() {
+			let circle = std::f32::consts::TAU;
+			yaw = ((yaw - before.yaw) / circle).round().mul_add(-circle, yaw);
+		}
+		let turn = Quat::from_rotation_y(yaw);
+		let step = Motion {
+			place: flat(stands) - turn * flat(stood),
+			yaw,
+		};
+		let left = Mat4::from_rotation_translation(turn, step.place).inverse() * now;
+		let (_, turn, place) = (back * left).to_scale_rotation_translation();
+		motion.push((time, step));
+		translation.push((time, place));
+		rotation.push((time, turn));
+	}
+	tracks[joint].translation = translation;
+	tracks[joint].rotation = rotation;
+	motion
+}
+
+#[cfg(test)]
+pub mod tests {
+	use zenith_error::ZenithError;
+	use zenith_renderer::assets::import::mesh::{self, ModelImport};
+
+	use super::*;
+	use crate::{
+		ozz::{Layer, Skeleton},
+		rigged,
+	};
+
+	pub fn arm() -> ZResult<Rig> {
+		mesh::rig(&rigged::arm(), &ModelImport::for_format("glb"))?.ok_or_else(|| ZenithError::Other("a rig".into()))
+	}
+
+	fn clip<'r>(rig: &'r Rig, name: &str) -> ZResult<&'r Clip> {
+		rig.clips
+			.iter()
+			.find(|clip| clip.name == name)
+			.ok_or_else(|| ZenithError::Other(format!("no {name}")))
+	}
+
+	/// The joints in the space of the model.
+	fn joints(rig: &Rig, baked: &Baked, time: f32) -> ZResult<Vec<Mat4>> {
+		let skeleton = Skeleton::new(&rig.joints)?;
+		let mut sampler = Sampler::new(rig.joints.len());
+		let (mut pose, mut out) = (Pose::default(), Vec::new());
+		baked.sample(&mut sampler, time, &mut pose)?;
+		skeleton.to_model(&pose, &rig.root, &mut out)?;
+		Ok(out)
+	}
+
+	#[test]
+	fn a_walk_goes_to_the_entity_and_the_rest_stays() -> ZResult<()> {
+		let rig = arm()?;
+		let walk = clip(&rig, "Walk")?;
+		let plain = Baked::new(&rig, &rig, walk, Variant::Plain)?;
+		let place = |joints: &[Mat4]| joints[2].w_axis.truncate();
+		assert!((place(&joints(&rig, &plain, 0.75)?) - Vec3::new(1.5, 1.0, 0.0)).length() < 1e-3);
+
+		let still = Baked::new(&rig, &rig, walk, Variant::InPlace)?;
+		assert!((place(&joints(&rig, &still, 0.75)?) - Vec3::Y).length() < 1e-3);
+		// The nod of the upper half is still there.
+		let tip = joints(&rig, &still, 1.0)?[2].y_axis.truncate().normalize();
+		assert!((tip.z - 60.0_f32.to_radians().sin()).abs() < 1e-3, "{tip}");
+
+		let close = |step: Motion, x: f32| {
+			assert!(
+				(step.place - Vec3::X * x).length() < 1e-4 && step.yaw.abs() < 1e-5,
+				"{step:?}, not {x}"
+			);
+		};
+		close(still.travel(0.25, 0.75, 0), 1.0);
+		close(still.travel(0.75, 0.25, 1), 1.0);
+		close(still.travel(0.75, 0.25, 3), 5.0);
+		close(still.travel(0.25, 0.75, -1), -1.0);
+		Ok(())
+	}
+
+	#[test]
+	fn a_walk_in_a_circle_turns_the_entity() -> ZResult<()> {
+		let mut rig = arm()?;
+		// A quarter of a circle to the left, forward is +z.
+		let steps = 32_u16;
+		let turns: Vec<f32> = (0..=steps)
+			.map(|step| f32::from(step) / f32::from(steps) * std::f32::consts::FRAC_PI_2)
+			.collect();
+		let time = |step: usize| step as f32 / f32::from(steps);
+		rig.clips[1].tracks[0].translation = turns
+			.iter()
+			.enumerate()
+			.map(|(at, turn)| (time(at), Vec3::new(1.0 - turn.cos(), 0.0, turn.sin())))
+			.collect();
+		rig.clips[1].tracks[0].rotation = turns
+			.iter()
+			.enumerate()
+			.map(|(at, turn)| (time(at), Quat::from_rotation_y(*turn)))
+			.collect();
+		let baked = Baked::new(&rig, &rig, clip(&rig, "Walk")?, Variant::InPlace)?;
+		let step = baked.travel(0.0, 1.0, 0);
+		assert!((step.place - Vec3::new(1.0, 0.0, 1.0)).length() < 1e-3, "{step:?}");
+		assert!((step.yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-3, "{step:?}");
+		// Four times around is where it started.
+		let round = baked.travel(0.0, 0.0, 4);
+		assert!(round.place.length() < 1e-2, "{round:?}");
+		assert!((round.yaw - std::f32::consts::TAU).abs() < 1e-2, "{round:?}");
+		Ok(())
+	}
+
+	#[test]
+	fn a_clip_can_be_added_to_another_pose() -> ZResult<()> {
+		let rig = arm()?;
+		let skeleton = Skeleton::new(&rig.joints)?;
+		let baked = Baked::new(&rig, &rig, clip(&rig, "Bend")?, Variant::Additive)?;
+		let mut sampler = Sampler::new(rig.joints.len());
+		let (mut added, mut mixed, mut out) = (Pose::default(), Pose::default(), Vec::new());
+		baked.sample(&mut sampler, 1.0, &mut added)?;
+		let mut base = skeleton.rest();
+		base.turn(2, Quat::from_rotation_z(-std::f32::consts::FRAC_PI_4));
+		let layer = |pose| Layer {
+			pose,
+			weight: 1.0,
+			joints: None,
+		};
+		skeleton.blend(&[layer(&base)], &[layer(&added)], &mut mixed)?;
+		skeleton.to_model(&mixed, &rig.root, &mut out)?;
+		let tip = out[2].y_axis.truncate().normalize();
+		let expected = Quat::from_rotation_z(std::f32::consts::FRAC_PI_4) * Vec3::Y;
+		assert!((tip - expected).length() < 1e-3, "{tip}");
+		// The joints it says nothing about are where they were.
+		assert!((out[1].w_axis.truncate()).length() < 1e-5);
+		Ok(())
+	}
+
+	#[test]
+	fn a_clip_of_another_model_finds_its_joints_by_name() -> ZResult<()> {
+		let source = arm()?;
+		let mut rig = arm()?;
+		// A joint more at the front moves all the numbers.
+		rig.joints.iter_mut().for_each(|joint| {
+			joint.parent = Some(joint.parent.map_or(0, |parent| parent + 1));
+		});
+		rig.joints.insert(
+			0,
+			zenith_renderer::assets::import::rig::Joint {
+				name: "World".into(),
+				parent: None,
+				rest: Trs::IDENTITY,
+			},
+		);
+		let baked = Baked::new(&rig, &source, clip(&source, "Bend")?, Variant::Plain)?;
+		let tip = joints(&rig, &baked, 1.0)?[3].y_axis.truncate().normalize();
+		assert!((tip + Vec3::X).length() < 1e-3, "{tip}");
+		Ok(())
+	}
+
+	#[test]
+	fn a_long_walk_goes_in_small_steps() -> ZResult<()> {
+		let mut rig = arm()?;
+		rig.clips[1].tracks[0].translation = vec![(0.0, Vec3::X * 60.0), (1.0, Vec3::X * 61.0)];
+		let baked = Baked::new(&rig, &rig, clip(&rig, "Walk")?, Variant::Plain)?;
+		let at = |time| Ok::<f32, ZenithError>(joints(&rig, &baked, time)?[0].w_axis.x);
+		let step = at(0.505)? - at(0.5)?;
+		assert!((step - 0.005).abs() < 1e-4, "{step}");
+		Ok(())
+	}
+}

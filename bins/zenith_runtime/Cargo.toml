@@ -59,6 +59,7 @@ bevy_ecs = { workspace = true }
 zenith_error = { version = "0.1.0", path = "../../crates/zenith_error" }
 zenith_log = { version = "0.1.0", path = "../../crates/zenith_log" }
 
+zenith-animation = { version = "0.1.0", path = "../../crates/zenith-animation" }
 zenith-renderer = { version = "0.1.0", path = "../../crates/zenith-renderer" }
 
 zenith_world = { version = "0.1.0", path = "../../crates/zenith_world" }

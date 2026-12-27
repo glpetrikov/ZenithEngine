@@ -933,6 +933,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "bimap"
+version = "0.6.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "230c5f1ca6a325a32553f8640d31ac9b49f2411e901e427570154868b46da4f7"
+
+[[package]]
 name = "bit-set"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1126,6 +1132,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "95832e849adfb21180ccb6826a99da14e5d266ae5c2e668e1602cf234f153797"
 dependencies = [
  "bytemuck_derive",
+ "rustversion",
 ]
 
 [[package]]
@@ -3416,6 +3423,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "37bfe73dc8ec21f54d181e5a60554327ec3f1c600c455a75ccbfc65d2106a6c4"
 dependencies = [
  "approx",
+ "bytemuck",
  "libm",
  "serde_core",
 ]
@@ -3428,6 +3436,17 @@ checksum = "627003914c6057c9c8f0832ee4f870b5a4f599d0cfa83f4072675114860cd0ff"
 dependencies = [
  "bytemuck",
  "serde_core",
+]
+
+[[package]]
+name = "glam-ext"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8e7ef778afacc6c8709c976546a23eb1568c7abcf7121e1ca0d8d763ae141d43"
+dependencies = [
+ "approx",
+ "glam 0.33.12",
+ "libm",
 ]
 
 [[package]]
@@ -6818,6 +6837,18 @@ name = "owo-colors"
 version = "4.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "87951d615e539b79093477ecd12fd25e8870d41a7f842dfb76bbda747f971117"
+
+[[package]]
+name = "ozz-animation-rs"
+version = "0.12.0"
+source = "git+https://github.com/SlimeYummy/ozz-animation-rs?rev=cbb96dc3fac8ff5cc034325d18cd4fcf12aae133#cbb96dc3fac8ff5cc034325d18cd4fcf12aae133"
+dependencies = [
+ "bimap",
+ "glam 0.33.12",
+ "glam-ext",
+ "static_assertions",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "pango"
@@ -12741,6 +12772,26 @@ dependencies = [
 [[package]]
 name = "zenith-animation"
 version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.33.12",
+ "glam 0.34.3",
+ "half",
+ "image",
+ "ozz-animation-rs",
+ "pollster 1.0.3",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "zenith-renderer",
+ "zenith_components",
+ "zenith_error",
+ "zenith_filesystem",
+ "zenith_log",
+ "zenith_registry",
+ "zenith_types",
+ "zenith_world",
+]
 
 [[package]]
 name = "zenith-app"
@@ -13115,6 +13166,7 @@ dependencies = [
  "web-sys",
  "web-time",
  "winit",
+ "zenith-animation",
  "zenith-renderer",
  "zenith_build",
  "zenith_components",
