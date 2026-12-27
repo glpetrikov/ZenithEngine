@@ -1022,7 +1022,8 @@ the order.
 **The order of what is left [decided: 25.1 and 33 early; the rest proposed]:**
 17 (done), 25.1 (anisotropic filtering, done), 33 (the sample scene, done), 27 and 26
 (done, before 19, as the room needed them most), 19 (done), 20 (done), 28 (done), 25.2 (done, before 19), 29, 34.1 (the shadows of glass), 30, 31, 32, and only then 21 (it is expensive, and only machines with
-ray tracing show it), 34.2 (the traced caustics, which need 21) and 24. Stage 22 goes with the scripting. The stages of
+ray tracing show it), 34.2 (the traced caustics, which need 21) and 24. The effects (35) and the frames into
+files (36) **[proposed]** come after 32: 36 is what a film needs, and it takes the effects along. Stage 22 goes with the scripting. The stages of
 the editor, E1 to E4 in [Editor.md](Editor.md), go beside them; E1 (Details)
 and E2 (the material editor) come first: without them what stage 17 made can
 only be turned on by editing JSON.
@@ -1199,6 +1200,70 @@ only be turned on by editing JSON.
     bright spot in it; the spot moves when the lamp or the ball moves, and is gone
     when the lamp is off. For 34.2 also: the brightness across the shadow against
     the numbers in section 22.
+
+35. **Effects.** *Not started.* Particles that live on the GPU: snow, hail, dust, smoke,
+    sparks, explosions, debris. An effect is a data file (`.zenitheffect`, JSON with a
+    `uuid`, like the other assets) with hot reload; one that nobody uses costs nothing.
+    In six pieces, each useful alone:
+    - **35.1 The particles.** Buffers on the GPU, compute passes that make, move and end
+      them, one indirect draw for each effect; bounds, so that what is out of sight is
+      not drawn. The node `zenith.input_particles` of the graph. What an effect says:
+      how many and where they begin, how long they live, speed, turning, size and color
+      over their life, pictures of a sheet, sprites, stretched sprites or meshes. The
+      numbers are random from a seed, so the same effect can be played again. Check: a
+      hundred thousand of them within a budget written down for the RTX 3050 Ti; the same
+      seed gives the same picture.
+    - **35.2 Wind.** One for the world: a direction, a strength, gusts and zones that
+      differ. All particles feel it, each effect as much as its file says; leaves and
+      cloth can ask for it later. Check: a change of the wind turns the snow, the smoke
+      and the dust the same way in the same frame.
+    - **35.3 Soft edges.** Where a particle goes into the geometry it fades by the
+      distance to the `depth` texture. Check: no line where smoke meets a floor.
+    - **35.4 Light and shadow on smoke.** The sun and the lamps of the light grid, the
+      shadow maps, the light that comes through from behind, the ambient light; smoke
+      casts a soft shadow too. The fog (`zenith.volumetric_fog`) lies over it right.
+      Check: smoke behind a wall is dark, smoke in front of a lamp glows at its edge, and
+      its shadow is on the floor.
+    - **35.5 Collisions** with the depth buffer: bounce, slide, stay or end, and what an
+      effect begins there (a splash, a spark). Only what the camera sees is there to hit:
+      the limits are written down, and hail that is out of sight falls through. Check:
+      hail bounces off a table and does not fall through the floor in view.
+    - **35.6 The set**: snow, hail, dust, smoke, sparks, an explosion with debris, as
+      files to begin with. The debris are meshes with shadows; those that a game has to
+      touch belong to the physics. Check: a picture of each, and a change of its file
+      seen without a restart.
+
+    The time of an effect is asked for, not counted by itself: it can be put at any
+    second (from the seed, by going there in fixed steps). Stage 36 needs it, and so does
+    the timeline that comes later in the editor, on which an effect is a track.
+36. **Frames into files.** *Not started.* A film out of the engine, the same each time.
+    In five pieces:
+    - **36.1 A clock of its own.** A fixed step (24 frames a second, or any other) that
+      does not know how long a frame took to draw. Everything that moves goes by it:
+      `Time`, the animation, the effects, the wind, the exposure, the jitter of TAA.
+      Check: a frame that is made slow on purpose changes nothing in the pictures.
+    - **36.2 The files.** PNG for what is seen, EXR (half floats, linear, before the tone
+      mapping if asked for) for what is graded later; any size, in tiles where it is more
+      than a texture of the GPU can be, with the effects of the screen the same across the
+      seams. Numbers in the names, and a run can go on from a frame. Check: the EXR has
+      values over 1 where a lamp is; a picture made of tiles is that of one piece.
+    - **36.3 Many samples a frame.** The picture is the mean of several with the camera a
+      bit aside in each (the edges) and the time at several moments while the shutter is
+      open (the motion blur), in linear light. TAA and `zenith.motion_blur` can be off
+      then. Check: a wheel that turns has a smooth blur; 64 samples are close to 1024.
+    - **36.4 Warming up.** Before the first frame and after each cut a number of frames is
+      drawn that is not written, until TAA, the exposure, the probes of the bounced light
+      and the loading have settled; the time stands, or runs up to the cut, so that smoke
+      is there already. Check: the first frame after a cut is that of a camera that was
+      always there.
+    - **36.5 From the command line**, without a window: the world, the camera, from which
+      frame to which, size, step, samples, format, folder. It ends with an error code when
+      something is missing. Check: two runs give the same files byte by byte on one
+      machine; on another GPU they may differ in the last bits.
+
+    What is recorded is a list of shots (a camera, from when to when, a cut between them),
+    in a data file. The timeline of the editor will write the same list and turn the same
+    clock, so neither the recorder nor the effects have to change for it.
 
 **The limit of 16 textures.** A stage of a shader may read 16 textures, and the
 material (8) and the scene (8) take all of them since stage 26: the bounced light and
