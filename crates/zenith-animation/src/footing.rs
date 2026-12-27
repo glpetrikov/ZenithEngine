@@ -60,6 +60,9 @@ impl Ground {
 pub struct Footing {
 	/// 0 to 1. A game turns it off while the body is in the air.
 	pub weight: f32,
+	/// The user track that is multiplied with `weight`.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub weight_track: Option<String>,
 	/// How far over and under the floor of the entity a foot finds the ground,
 	/// in meters.
 	pub up: f32,
@@ -78,6 +81,7 @@ impl Default for Footing {
 	fn default() -> Self {
 		Self {
 			weight: 1.0,
+			weight_track: None,
 			up: 0.45,
 			down: 0.45,
 			time: 0.15,
@@ -204,8 +208,9 @@ struct Step {
 	knee: Vec3,
 }
 
-/// Puts the feet of `bent` on the ground. `time` is that of the frame.
-#[allow(clippy::cast_possible_truncation)] // meters around a body
+/// Puts the feet of `bent` on the ground. `time` is that of the frame,
+/// `by_track` what the clips say about the weight.
+#[allow(clippy::cast_possible_truncation, clippy::too_many_arguments)] // meters around a body
 pub fn stand(
 	bent: &mut Bent<'_>,
 	footing: &Footing,
@@ -214,8 +219,9 @@ pub fn stand(
 	ground: &Ground,
 	(entity, place): (Entity, &Place),
 	time: f32,
+	by_track: f32,
 ) -> ZResult<()> {
-	let wanted = footing.weight.clamp(0.0, 1.0);
+	let wanted = (footing.weight * by_track).clamp(0.0, 1.0);
 	let spring = state.weight.get_or_insert_with(|| Spring::at(wanted));
 	spring.follow(wanted, 0.2, time);
 	let weight = spring.value.clamp(0.0, 1.0);

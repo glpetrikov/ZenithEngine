@@ -19,8 +19,10 @@
 //! The clips go on with the `Time` of the world: when the game stands still
 //! they do too, and the first pose is there without it.
 
+mod attach;
 mod clip;
 mod components;
+mod curves;
 mod footing;
 pub mod graph;
 mod ik;
@@ -34,13 +36,16 @@ mod playing;
 mod rigs;
 mod spring;
 mod states;
+mod thin;
 
+pub use attach::AttachTo;
 use bevy_ecs::{
 	schedule::{IntoScheduleConfigs, Schedule, SystemSet, common_conditions::resource_exists},
 	world::World,
 };
 use bevy_tasks::{ComputeTaskPool, TaskPool};
 pub use components::{Aim, Animator, ChainJoint, ClipEvent, Goal, GoalKind, Ik, Layer, Target};
+pub use curves::{TrackValue, UserTrack};
 pub use footing::{Footing, Ground, GroundHit, GroundRay};
 pub use graph::AnimatorGraph;
 pub use locomotion::{Drive, Locomotion, LocomotionState, parameter};
@@ -48,6 +53,7 @@ pub use mask::MaskJoint;
 pub use motion::{ClipRef, Line, LinePoint, Motion, Plane, PlanePoint};
 pub use player::{AnimationClock, AnimationEvent, AnimationEvents, AnimatorState, Skeleton};
 pub use rigs::RigCache;
+pub use thin::Tolerance;
 use zenith_registry::ComponentRegistry;
 use zenith_renderer::RenderSet;
 use zenith_types::Version;
@@ -62,7 +68,8 @@ pub fn register_components(registry: &mut ComponentRegistry) {
 	registry.register::<Animator>("zenith_engine.animator", version.clone());
 	registry.register::<Ik>("zenith_engine.ik", version.clone());
 	registry.register::<Locomotion>("zenith_engine.locomotion", version.clone());
-	registry.register::<Footing>("zenith_engine.footing", version);
+	registry.register::<Footing>("zenith_engine.footing", version.clone());
+	registry.register::<AttachTo>("zenith_engine.attach_to", version);
 }
 
 /// The resources of the systems.
@@ -99,6 +106,7 @@ pub fn add_systems(schedule: &mut Schedule) {
 			player::go_on,
 			player::tell,
 			player::pose,
+			attach::attach,
 		)
 			.chain()
 			.in_set(AnimationSet),

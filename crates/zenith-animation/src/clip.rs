@@ -6,7 +6,10 @@ use glam::{Mat2, Mat4, Quat, Vec2, Vec3};
 use zenith_error::ZResult;
 use zenith_renderer::assets::import::rig::{Clip, Key, Rig, Trs, sample};
 
-use crate::ozz::{Animation, Keys, Pose, Sampler, Skeleton};
+use crate::{
+	ozz::{Animation, Keys, Pose, Sampler, Skeleton},
+	thin::{self, Tolerance},
+};
 
 /// How often a motion that is taken out of a clip is read, in seconds.
 const STEP: f32 = 1.0 / 30.0;
@@ -77,6 +80,8 @@ pub struct Baked {
 	/// By the number of the target.
 	pub morphs: HashMap<usize, Vec<Key<f32>>>,
 	motion: Vec<Key<Motion>>,
+	/// How many keys its joints had, and how many are left.
+	pub keys: [usize; 2],
 	/// When the feet come down, by the two joints that are the feet.
 	steps: OnceLock<([usize; 2], Vec<f32>)>,
 }
@@ -88,7 +93,14 @@ impl Baked {
 	///
 	/// An additive one is how it differs from the first pose of `from`, a clip
 	/// of `source` too, or from its own.
-	pub fn new(rig: &Rig, source: &Rig, clip: &Clip, variant: Variant, from: Option<&Clip>) -> ZResult<Self> {
+	pub fn new(
+		rig: &Rig,
+		source: &Rig,
+		clip: &Clip,
+		variant: Variant,
+		from: Option<&Clip>,
+		tolerance: &Tolerance,
+	) -> ZResult<Self> {
 		let same = std::ptr::eq(rig, source);
 		let joints: HashMap<&str, usize> = names(rig.joints.iter().map(|joint| joint.name.as_str()));
 		let targets: HashMap<&str, usize> = names(rig.morphs.iter().map(|morph| morph.name.as_str()));
@@ -136,7 +148,7 @@ impl Baked {
 		}
 
 		let mut motion = Vec::new();
-		let carriers = if additive {
+		let carrying = if additive {
 			Vec::new()
 		} else {
 			let mut carrying = carriers_of(rig, &tracks);
@@ -150,10 +162,20 @@ impl Baked {
 				}
 			}
 			carrying
-				.into_iter()
-				.map(|joint| (joint, tracks[joint].translation.clone()))
-				.collect()
 		};
+		let before = thin::count(&tracks);
+		thin::thin(rig, &mut tracks, additive, tolerance);
+		let keys = [before, thin::count(&tracks)];
+		let carriers = carrying
+			.into_iter()
+			.map(|joint| (joint, tracks[joint].translation.clone()))
+			.collect();
+		if tolerance.error > 0.0 {
+			// A turn is seen in the feet, a meter away.
+			motion = thin::thinned(&motion, tolerance.error * 0.5, Motion::between, |a, b| {
+				(a.place - b.place).length() + (a.yaw - b.yaw).abs()
+			});
+		}
 
 		let morphs = clip
 			.morphs
@@ -167,7 +189,14 @@ impl Baked {
 						.get(track.target)
 						.and_then(|morph| targets.get(morph.name.as_str()).copied())
 				};
-				Some((target?, track.weights.clone()))
+				// A thousandth of a face is not seen.
+				let weights = thin::thinned(
+					&track.weights,
+					if tolerance.error > 0.0 { 1e-3 } else { 0.0 },
+					|a, b, t| (b - a).mul_add(t, a),
+					|a, b| (a - b).abs(),
+				);
+				Some((target?, weights))
 			})
 			.collect();
 
@@ -177,6 +206,7 @@ impl Baked {
 			carriers,
 			morphs,
 			motion,
+			keys,
 			steps: OnceLock::new(),
 		})
 	}
@@ -502,11 +532,11 @@ pub mod tests {
 	fn a_walk_goes_to_the_entity_and_the_rest_stays() -> ZResult<()> {
 		let rig = arm()?;
 		let walk = clip(&rig, "Walk")?;
-		let plain = Baked::new(&rig, &rig, walk, Variant::Plain, None)?;
+		let plain = Baked::new(&rig, &rig, walk, Variant::Plain, None, &Tolerance::default())?;
 		let place = |joints: &[Mat4]| joints[2].w_axis.truncate();
 		assert!((place(&joints(&rig, &plain, 0.75)?) - Vec3::new(1.5, 1.0, 0.0)).length() < 1e-3);
 
-		let still = Baked::new(&rig, &rig, walk, Variant::InPlace, None)?;
+		let still = Baked::new(&rig, &rig, walk, Variant::InPlace, None, &Tolerance::default())?;
 		assert!((place(&joints(&rig, &still, 0.75)?) - Vec3::Y).length() < 1e-3);
 		// The nod of the upper half is still there.
 		let tip = joints(&rig, &still, 1.0)?[2].y_axis.truncate().normalize();
@@ -544,7 +574,14 @@ pub mod tests {
 			.enumerate()
 			.map(|(at, turn)| (time(at), Quat::from_rotation_y(*turn)))
 			.collect();
-		let baked = Baked::new(&rig, &rig, clip(&rig, "Walk")?, Variant::InPlace, None)?;
+		let baked = Baked::new(
+			&rig,
+			&rig,
+			clip(&rig, "Walk")?,
+			Variant::InPlace,
+			None,
+			&Tolerance::default(),
+		)?;
 		let step = baked.travel(0.0, 1.0, 0);
 		assert!((step.place - Vec3::new(1.0, 0.0, 1.0)).length() < 1e-3, "{step:?}");
 		assert!((step.yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-3, "{step:?}");
@@ -559,7 +596,14 @@ pub mod tests {
 	fn a_clip_can_be_added_to_another_pose() -> ZResult<()> {
 		let rig = arm()?;
 		let skeleton = Skeleton::new(&rig.joints)?;
-		let baked = Baked::new(&rig, &rig, clip(&rig, "Bend")?, Variant::Additive, None)?;
+		let baked = Baked::new(
+			&rig,
+			&rig,
+			clip(&rig, "Bend")?,
+			Variant::Additive,
+			None,
+			&Tolerance::default(),
+		)?;
 		let mut sampler = Sampler::new(rig.joints.len());
 		let (mut added, mut mixed, mut out) = (Pose::default(), Pose::default(), Vec::new());
 		baked.sample(&mut sampler, 1.0, &mut added)?;
@@ -596,7 +640,14 @@ pub mod tests {
 				rest: Trs::IDENTITY,
 			},
 		);
-		let baked = Baked::new(&rig, &source, clip(&source, "Bend")?, Variant::Plain, None)?;
+		let baked = Baked::new(
+			&rig,
+			&source,
+			clip(&source, "Bend")?,
+			Variant::Plain,
+			None,
+			&Tolerance::default(),
+		)?;
 		let tip = joints(&rig, &baked, 1.0)?[3].y_axis.truncate().normalize();
 		assert!((tip + Vec3::X).length() < 1e-3, "{tip}");
 		Ok(())
@@ -606,7 +657,14 @@ pub mod tests {
 	fn a_long_walk_goes_in_small_steps() -> ZResult<()> {
 		let mut rig = arm()?;
 		rig.clips[1].tracks[0].translation = vec![(0.0, Vec3::X * 60.0), (1.0, Vec3::X * 61.0)];
-		let baked = Baked::new(&rig, &rig, clip(&rig, "Walk")?, Variant::Plain, None)?;
+		let baked = Baked::new(
+			&rig,
+			&rig,
+			clip(&rig, "Walk")?,
+			Variant::Plain,
+			None,
+			&Tolerance::default(),
+		)?;
 		let at = |time| Ok::<f32, ZenithError>(joints(&rig, &baked, time)?[0].w_axis.x);
 		let step = at(0.505)? - at(0.5)?;
 		assert!((step - 0.005).abs() < 1e-4, "{step}");

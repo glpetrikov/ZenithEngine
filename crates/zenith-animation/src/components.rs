@@ -5,11 +5,12 @@
 use std::collections::BTreeMap;
 
 use bevy_ecs::component::Component;
-use glam::DVec3;
+use glam::{DVec3, Vec3};
 use serde::{Deserialize, Serialize};
 use zenith_renderer::assets::AssetId;
 
 use crate::{
+	curves::UserTrack,
 	mask::MaskJoint,
 	motion::{ClipRef, Motion},
 };
@@ -37,6 +38,9 @@ pub struct Animator {
 	pub layers: Vec<Layer>,
 	/// What is told when a clip gets to a moment ([`crate::AnimationEvents`]).
 	pub events: Vec<ClipEvent>,
+	/// Values of their own the clips have, besides their joints.
+	#[serde(skip_serializing_if = "Vec::is_empty")]
+	pub tracks: Vec<UserTrack>,
 	/// The numbers the motions follow, by name; one that is not here is 0.
 	pub parameters: BTreeMap<String, f32>,
 	/// The joints of the left ankle and of the right one. `None`: they are
@@ -54,6 +58,7 @@ impl Default for Animator {
 			graph: None,
 			layers: Vec::new(),
 			events: Vec::new(),
+			tracks: Vec::new(),
 			parameters: BTreeMap::new(),
 			feet: None,
 		}
@@ -237,6 +242,10 @@ pub struct Goal {
 	/// 0: as in the clip, 1: all the way.
 	#[serde(default = "one")]
 	pub weight: f32,
+	/// The user track that is multiplied with `weight`: the clip says when the
+	/// hand holds on.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub weight_track: Option<String>,
 	/// How long it takes to go over to another weight, in seconds, and to let
 	/// go of a target that is not there any more.
 	#[serde(default)]
@@ -266,6 +275,7 @@ impl Goal {
 			}),
 			target,
 			weight: 1.0,
+			weight_track: None,
 			fade: 0.3,
 		}
 	}
@@ -347,6 +357,14 @@ pub enum Target {
 	/// The entity with this `Name` (the first one, if there are more). While
 	/// there is none, the pose is that of the clips.
 	Named(String),
+	/// A place at another joint of the same body, along its axes, in meters:
+	/// the left hand on the gun that the right one holds.
+	#[serde(rename_all = "PascalCase")]
+	Joint {
+		joint: String,
+		#[serde(default)]
+		offset: Vec3,
+	},
 }
 
 #[cfg(test)]
@@ -390,6 +408,7 @@ mod tests {
 					},
 					target: Target::Named("Door".into()),
 					weight: 0.5,
+					weight_track: None,
 					fade: 0.0,
 				},
 				Goal {
@@ -400,6 +419,7 @@ mod tests {
 					},
 					target: Target::Place(DVec3::new(1.0, 2.0, 3.0)),
 					weight: 1.0,
+					weight_track: None,
 					fade: 0.0,
 				},
 				Goal::aim("Head", [("Spine", 1.0), ("Head", 2.0)], Target::Named("Ball".into())),

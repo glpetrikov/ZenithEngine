@@ -89,7 +89,7 @@ fn the_steps_of_the_clips_are_found() -> ZResult<()> {
 	let steps = |name: &str, variant| {
 		let clip = rig.clips.iter().find(|clip| clip.name == name);
 		let clip = clip.ok_or_else(|| ZenithError::Other(name.into()))?;
-		let baked = crate::clip::Baked::new(&rig, &rig, clip, variant, None)?;
+		let baked = crate::clip::Baked::new(&rig, &rig, clip, variant, None, &Tolerance::default())?;
 		Ok::<_, ZenithError>(baked.steps(&skeleton, &rig.root, feet))
 	};
 	for variant in [crate::clip::Variant::InPlace, crate::clip::Variant::Plain] {

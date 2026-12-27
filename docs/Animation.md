@@ -171,3 +171,71 @@ declared, a field with a wrong name.
 
 An editor will change this same file. States and transitions keep what it puts into
 `editor` (the place of a box), and what the engine does not know is written back.
+
+## Values and moments of a clip
+
+`Tracks` of the `Animator`, or `tracks` of a `.zenithanimator` file:
+
+```json
+"tracks": [
+  { "clip": "Walk", "name": "Dust", "keys": [[0.0, 0], [0.5, 1], [1.0, 0]], "above": 0.5 },
+  { "clip": "Reload", "name": "Grip", "keys": [[0.0, 1], [0.4, 0], [1.1, 0], [1.3, 1]] },
+  { "clip": "Cast", "name": "Glow", "keys": [[0.0, [1, 0.5, 0.2]], [0.8, [4, 2, 1]]], "step": true }
+]
+```
+
+A value is a number or up to four, a `rotation` is a quaternion, with `step` it stays
+until the next key. `AnimatorState::track("Dust")` gives it, mixed as the poses are. With
+`above` the moment it gets over the number is an event, and the moment it gets back is
+one with `on: false`. `WeightTrack` of a goal and of `Footing` takes the weight from a
+track: the clip says when the hand holds on.
+
+A moment alone is an event: `events` of the file (`clip`, `time`, `name`). The systems of
+the game read both from the resource `AnimationEvents`.
+
+## Things in the hands
+
+- `AttachTo` on a child of the animated entity holds it at a `Joint`, `Position` and
+  `Rotation` away from it along the axes of the joint. Its scale stays its own.
+- The other hand holds it too with a goal whose target is
+  `Target::Joint { joint, offset }`: a place at a joint of the same body.
+
+## Smaller clips
+
+The clips lose the keys that are not missed when they are loaded. What counts is how far
+the skin is from where it was, in the space of the model: 1 mm, 10 cm from a joint. The
+hips have less room than a finger, because the feet hang on them. Two thirds of the keys
+of the clips of the tests go. `RigCache::set_tolerance` changes it, also for single
+joints (`Tolerance::joints`): a hand that holds something needs more, and with it all
+that is above it. `RigCache::keys` tells how many were there and are left.
+
+## What of ozz is there
+
+| Of ozz-animation (C++) | Here | Test |
+|---|---|---|
+| sampling of clips | the library, `ozz.rs` | `a_clip_moves_the_bones_with_the_time` |
+| blending | the library, by layer and motion | `a_new_clip_fades_in` |
+| partial blending (weights of joints) | the library; the masks are ours | `a_layer_covers_only_its_mask`, `a_soft_border_grows_along_the_spine` |
+| additive blending | the library | `an_additive_layer_goes_on_top` |
+| additive clips from others (builder) | ours, `clip.rs` | `a_clip_can_be_added_to_another_pose` |
+| local to model, from one joint on | the library | all that read a joint |
+| two-bone IK | the library | `a_joint_reaches_for_an_entity_and_looks_at_it`, `a_foot_on_a_stone_bends_the_knee` |
+| aim IK | the library for one joint; the chain with its limits is ours | `the_body_turns_to_a_target_while_the_legs_walk_on` |
+| foot planting (a sample of ozz) | ours, `footing.rs` | `a_body_climbs_stairs`, `a_foot_lies_on_a_slope` |
+| animation optimizer (tolerance by hierarchy) | ours, `thin.rs`: the result is measured | `a_clip_gets_smaller_and_stays_as_exact_as_asked` |
+| motion extractor | ours, `clip.rs`: a cycle goes on evenly | `a_walk_goes_to_the_entity_and_the_rest_stays` |
+| motion blending | ours: a plain mean. The job of ozz keeps the length of the way, and the feet slide between two directions | `between_a_walk_and_a_run_the_feet_do_not_slide` |
+| user tracks: 1 to 4 numbers, quaternions, steps | the library; the builder is ours | `a_clip_has_values_of_its_own` |
+| triggering on tracks | the library | the same |
+| track optimizer | not needed: they are written by hand | |
+| attaching to joints (a sample of ozz) | ours, `attach.rs` | `a_thing_hangs_on_a_joint` |
+| skinning job | not used: the GPU does it, in the renderer | `skinning` of the renderer |
+| many skeletons on many threads | ours, over the threads of `bevy_ecs` | `many_bodies_on_all_threads_are_as_one_alone` |
+| builders of skeletons and clips | ours: the archive is written in memory | `ozz.rs` |
+| `gltf2ozz`, `fbx2ozz` | not needed: glTF is imported by the renderer; FBX goes through Blender | |
+| clips read in parts from a disk, 16-bit places | not there: a clip is whole in memory. The places of what carries the body stay exact | `a_long_walk_goes_in_small_steps` |
+
+The Rust library (0.12) has what runs, and nothing of what prepares: no optimizer, no
+builders, no motion extractor, no importers. What is needed of that is written here, as
+the table says; nothing is left that a game would miss. Its frames for jumping in long
+clips (`iframes`) are not written: a jump to the middle reads the keys before it.

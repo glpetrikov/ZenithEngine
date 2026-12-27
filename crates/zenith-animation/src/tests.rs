@@ -3,6 +3,7 @@
 mod body;
 mod moving;
 mod states;
+mod things;
 
 use bevy_ecs::{entity::Entity, schedule::ScheduleLabel};
 use glam::{DVec3, Mat4, Quat, Vec3};
@@ -293,6 +294,7 @@ fn a_joint_reaches_for_an_entity_and_looks_at_it() -> ZResult<()> {
 			},
 			target: Target::Named("Ball".into()),
 			weight: 1.0,
+			weight_track: None,
 			fade: 0.0,
 		}],
 	});

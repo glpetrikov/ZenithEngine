@@ -9,12 +9,18 @@
 //! Its `glam` is not the one of the engine: what crosses the border is taken
 //! apart into arrays.
 
-use glam::{Mat4, Quat, Vec3};
+use std::sync::Arc;
+
+use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 use half::f16;
 use ozz_animation_rs as ozz;
-use ozz_glam::{Mat4 as OzzMat4, Quat as OzzQuat, Vec3 as OzzVec3, Vec3A as OzzVec3A, Vec4 as OzzVec4};
+use ozz_glam::{
+	Mat4 as OzzMat4, Quat as OzzQuat, Vec2 as OzzVec2, Vec3 as OzzVec3, Vec3A as OzzVec3A, Vec4 as OzzVec4,
+};
 use zenith_error::{ZResult, ZenithError};
 use zenith_renderer::assets::import::rig::{Joint, Key, Trs};
+
+use crate::curves::UserTrack;
 
 /// The furthest two keys that follow each other can be told apart as straight
 /// lines: the library goes from a rotation to the next on a chord, not on the
@@ -307,6 +313,87 @@ impl Animation {
 		job.set_ratio(ratio);
 		job.set_output(&mut out.0);
 		job.run().map_err(|error| failed("a clip", error))
+	}
+}
+
+/// Values along a clip: a user track of ozz.
+pub enum Curve {
+	One(Arc<ozz::Track<f32>>),
+	Two(Arc<ozz::Track<OzzVec2>>),
+	Three(Arc<ozz::Track<OzzVec3>>),
+	Four(Arc<ozz::Track<OzzVec4>>),
+	Turn(Arc<ozz::Track<OzzQuat>>),
+}
+
+fn read_track<V: ozz::track::TrackValue>(track: &UserTrack, duration: f32) -> ZResult<Arc<ozz::Track<V>>> {
+	let mut keys: Vec<(f32, &[f32])> = Vec::with_capacity(track.keys.len());
+	for (time, value) in &track.keys {
+		let ratio = (time / duration.max(1e-3)).clamp(0.0, 1.0);
+		// What is past the end of the clip is not there.
+		if keys.last().is_none_or(|(before, _)| *before < ratio) {
+			keys.push((ratio, value.numbers()));
+		}
+	}
+	let mut archive = Archive::new(V::tag(), 1);
+	archive.count(keys.len())?;
+	archive.u32(0); // no name
+	archive.floats(keys.iter().map(|(ratio, _)| *ratio));
+	archive.floats(keys.iter().flat_map(|(_, value)| value.iter().copied()));
+	let steps = if track.step { u8::MAX } else { 0 };
+	archive.0.extend(std::iter::repeat_n(steps, keys.len().div_ceil(8)));
+	ozz::Archive::from_vec(archive.0)
+		.and_then(|mut archive| ozz::Track::from_archive(&mut archive))
+		.map(Arc::new)
+		.map_err(|error| failed("a track", error))
+}
+
+fn sample_track<V: ozz::track::TrackValue>(track: &Arc<ozz::Track<V>>, ratio: f32) -> V {
+	let mut job = ozz::TrackSamplingJob::<V, Arc<ozz::Track<V>>>::default();
+	job.set_track(Arc::clone(track));
+	job.set_ratio(ratio);
+	// It fails only without a track.
+	let _ = job.run();
+	job.result()
+}
+
+impl Curve {
+	pub fn new(track: &UserTrack, duration: f32) -> ZResult<Self> {
+		if let Some(problem) = track.problem() {
+			return Err(ZenithError::InvalidAsset(problem));
+		}
+		Ok(match (track.keys[0].1.numbers().len(), track.rotation) {
+			(1, _) => Self::One(read_track(track, duration)?),
+			(2, _) => Self::Two(read_track(track, duration)?),
+			(3, _) => Self::Three(read_track(track, duration)?),
+			(_, true) => Self::Turn(read_track(track, duration)?),
+			(_, false) => Self::Four(read_track(track, duration)?),
+		})
+	}
+
+	/// The value at `ratio` of the clip; numbers it does not have are 0.
+	pub fn sample(&self, ratio: f32) -> Vec4 {
+		match self {
+			Self::One(track) => Vec4::new(sample_track(track, ratio), 0.0, 0.0, 0.0),
+			Self::Two(track) => Vec4::from((Vec2::from_array(sample_track(track, ratio).to_array()), 0.0, 0.0)),
+			Self::Three(track) => Vec3::from_array(sample_track(track, ratio).to_array()).extend(0.0),
+			Self::Four(track) => Vec4::from_array(sample_track(track, ratio).to_array()),
+			Self::Turn(track) => Vec4::from_array(sample_track(track, ratio).to_array()),
+		}
+	}
+
+	/// The times it gets over `threshold` (`true`) or back under it on the way
+	/// from `from` to `to`, in lengths of the clip: past 1 is over its end.
+	pub fn edges(&self, from: f32, to: f32, threshold: f32) -> Vec<bool> {
+		let Self::One(track) = self else {
+			return Vec::new();
+		};
+		let mut job = ozz::TrackTriggeringJob::<Arc<ozz::Track<f32>>>::default();
+		job.set_track(Arc::clone(track));
+		job.set_from(from);
+		job.set_to(to);
+		job.set_threshold(threshold);
+		job.run()
+			.map_or_else(|_| Vec::new(), |edges| edges.map(|edge| edge.rising).collect())
 	}
 }
 

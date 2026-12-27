@@ -1,12 +1,13 @@
 //! The layers of an animator while it plays: what is in them, and how their
 //! poses become one.
 
-use glam::Quat;
+use glam::{Quat, Vec4};
 use zenith_error::ZResult;
 use zenith_renderer::assets::import::rig::sample;
 
 use crate::{
 	clip::{Motion as Moved, Variant},
+	curves::PartCurve,
 	mask::{self, MaskJoint},
 	motion::ClipRef,
 	ozz::{self, Pose},
@@ -133,7 +134,7 @@ impl LayerState {
 		&mut self,
 		step: f32,
 		parameter: impl Fn(&str) -> f32,
-		mut passed: impl FnMut(&ClipRef, Passed, bool),
+		mut passed: impl FnMut(&ClipRef, &Part, Passed, bool),
 	) -> Moved {
 		if let Some(weight) = &mut self.weight {
 			weight.follow(self.cover.weight, self.cover.weight_fade, step.abs());
@@ -169,8 +170,8 @@ impl LayerState {
 				&& let Some((clip, went)) = went.leading
 			{
 				let motion = std::sync::Arc::clone(&playing.motion);
-				if let Some(clip) = motion.clips().get(clip) {
-					passed(clip, went, playing.is_finished());
+				if let (Some(of), Some(part)) = (motion.clips().get(clip), playing.parts.get(clip)) {
+					passed(of, part, went, playing.is_finished());
 				}
 			}
 		}
@@ -223,6 +224,33 @@ impl LayerState {
 			(left.max(0.0).mul_add(rest, value) - below).mul_add(self.weight(), below)
 		}
 	}
+}
+
+/// The value of the user track `name` in `layers`. A clip that does not have it
+/// has zeros.
+pub fn track(layers: &[LayerState], name: &str) -> Vec4 {
+	let mut value = Vec4::ZERO;
+	let mut last: Option<&PartCurve> = None;
+	for layer in layers {
+		let parts = layer.parts();
+		let covered: f32 = parts.iter().map(|(_, share)| share).sum();
+		let mut found = false;
+		let mut sum = Vec4::ZERO;
+		for (part, share) in &parts {
+			if let Some(curve) = part.curves.iter().find(|curve| curve.name == name) {
+				sum = curve.add(sum, curve.at(part.ratio()), *share);
+				last = Some(curve);
+				found = true;
+			}
+		}
+		// A layer that covers the arms does not say how the feet are.
+		if found || layer.joints.is_empty() && !layer.cover.additive {
+			let weight = layer.weight();
+			let under = value * covered.min(1.0).mul_add(-weight, 1.0);
+			value = last.map_or(under, |curve| curve.add(under, sum, weight));
+		}
+	}
+	last.map_or(value, |curve| curve.whole(value))
 }
 
 /// The poses of `layers` as one, from the first up.

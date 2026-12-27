@@ -15,7 +15,7 @@ use bevy_ecs::{
 	resource::Resource,
 	system::{Commands, Query, Res, ResMut},
 };
-use glam::{DVec3, Mat4, Quat, Vec3};
+use glam::{DVec3, Mat4, Quat, Vec3, Vec4};
 use zenith_components::{IsActive, Name, Time, Transform};
 use zenith_renderer::{
 	ProjectRes,
@@ -27,9 +27,10 @@ use zenith_renderer::{
 use crate::{
 	clip::{Motion as Moved, Variant},
 	components::{Animator, Goal, Ik, Target},
+	curves::{PartCurve, UserTrack},
 	footing::{self, Footing, FootingState, Ground},
 	graph::{AnimatorGraph, State, StateLayer},
-	ik::{self, Bent, GoalState},
+	ik::{self, Bent, GoalState, turn_of},
 	layers::{self, Cover, LayerState},
 	locomotion::{Locomotion, LocomotionState},
 	motion::Motion,
@@ -47,6 +48,9 @@ pub struct AnimationEvent {
 	pub entity: Entity,
 	pub clip: String,
 	pub name: String,
+	/// `false`: the value of a [`UserTrack`](crate::UserTrack) got back under
+	/// what it was above.
+	pub on: bool,
 }
 
 /// What happened in the clips since the last frame. The systems of the game
@@ -86,8 +90,11 @@ pub struct AnimatorState {
 	went: Moved,
 	mixed: Pose,
 	morphs: Vec<f32>,
-	/// The clip and the name of what happened in this frame.
-	happened: Vec<(String, String)>,
+	/// The values of the user tracks, by their names.
+	tracks: Vec<(String, Vec4)>,
+	/// The clip and the name of what happened in this frame, and whether it
+	/// began.
+	happened: Vec<(String, String, bool)>,
 	/// The pose was mixed anew and the renderer does not have it yet.
 	fresh: bool,
 	/// Something was set from outside: the pose is not that of the last frame,
@@ -118,6 +125,17 @@ impl AnimatorState {
 	/// How much `layer` covers now, 0 to 1: it follows [`Layer::weight`].
 	pub fn weight(&self, layer: usize) -> f32 {
 		self.layers.get(layer).map_or(0.0, LayerState::weight)
+	}
+
+	/// The value of the user track `name` now; numbers it does not have are 0.
+	/// `None`: no clip has such a track.
+	pub fn track(&self, name: &str) -> Option<Vec4> {
+		self.tracks.iter().find(|(of, _)| of == name).map(|(_, value)| *value)
+	}
+
+	/// How much a weight has by `track`.
+	fn by_track(&self, track: Option<&String>) -> f32 {
+		track.map_or(1.0, |track| self.track(track).map_or(0.0, |value| value.x))
 	}
 
 	/// The name of the state the layer `layer` of the graph is in, and for how
@@ -236,6 +254,8 @@ struct Loader<'a> {
 	feet: Option<[usize; 2]>,
 	/// The clips move the entity.
 	root_motion: bool,
+	/// The user tracks of the animator and of its graph.
+	tracks: [&'a [UserTrack]; 2],
 }
 
 /// How a motion is played.
@@ -289,8 +309,6 @@ pub fn choose(
 			continue;
 		};
 		same &= !animator.is_changed();
-		// That a trigger is used up is nothing to tell.
-		let animator = animator.bypass_change_detection();
 		let feet = animator
 			.feet
 			.as_ref()
@@ -303,18 +321,38 @@ pub fn choose(
 			rig,
 			feet: state.feet,
 			root_motion: animator.root_motion,
+			tracks: [
+				&animator.tracks,
+				graph.as_ref().map_or(&[], |graph| graph.tracks.as_slice()),
+			],
 		};
 		let known = state.graph.as_ref().map(|run| Arc::as_ptr(&run.graph));
 		if known != graph.as_ref().map(Arc::as_ptr) {
-			change_graph(animator, state, graph, &mut loader);
+			change_graph(&animator, state, graph.clone(), &mut loader);
 			same = false;
 		}
 		if !same {
-			choose_clips(animator, state, &mut loader);
+			choose_clips(&animator, state, &mut loader);
+			for playing in state.layers.iter_mut().flat_map(|layer| &mut layer.playing) {
+				loader.give_curves(playing);
+			}
+			state.tracks = loader
+				.tracks
+				.iter()
+				.flat_map(|tracks| tracks.iter())
+				.map(|track| (track.name.clone(), Vec4::ZERO))
+				.collect();
+			state.tracks.sort_by(|(a, _), (b, _)| a.cmp(b));
+			state.tracks.dedup_by(|(a, _), (b, _)| a == b);
 			state.moved = true;
 		}
 		if state.graph.is_some() && animator.playing && clock.step > 0.0 {
-			go_through_states(animator, state, clock.step, &mut loader);
+			let used = go_through_states(&animator, state, clock.step, &mut loader);
+			// That a trigger is used up is nothing to tell.
+			let animator = animator.bypass_change_detection();
+			for trigger in used {
+				animator.set(&trigger, 0.0);
+			}
 		}
 	}
 }
@@ -509,20 +547,26 @@ fn start_state(
 }
 
 /// `step` seconds go by for the states of the graph: those that lead on do.
-fn go_through_states(animator: &mut Animator, state: &mut AnimatorState, step: f32, loader: &mut Loader<'_>) {
+/// Returns the triggers that are used up.
+fn go_through_states(
+	animator: &Animator,
+	state: &mut AnimatorState,
+	step: f32,
+	loader: &mut Loader<'_>,
+) -> Vec<String> {
 	let Some(run) = &mut state.graph else {
-		return;
+		return Vec::new();
 	};
 	let graph = Arc::clone(&run.graph);
 	let step = (step * animator.speed).abs();
 	// A trigger is there for all layers of a frame.
-	let mut used: Vec<&str> = Vec::new();
+	let mut used: Vec<String> = Vec::new();
 	for (at, (desc, layer)) in graph.layers.iter().zip(&mut state.layers).enumerate() {
 		let get = |name: &str| value(Some(&graph), &animator.parameters, name);
 		let now = &mut run.layers[at];
 		if let Some(taken) = now.go_on(desc, layer.newest(), step, get) {
 			let to = now.state;
-			used.extend(triggers(&graph, taken));
+			used.extend(triggers(&graph, taken).map(str::to_string));
 			start_state(animator, &graph, desc, layer, to, (taken.fade, taken.in_step), loader);
 		}
 		layer.cover.weight = weight_of(desc, &graph, animator);
@@ -530,9 +574,7 @@ fn go_through_states(animator: &mut Animator, state: &mut AnimatorState, step: f
 			newest.speed = speed_of(state, &graph, animator);
 		}
 	}
-	for name in used {
-		animator.set(name, 0.0);
-	}
+	used
 }
 
 impl Loader<'_> {
@@ -549,6 +591,25 @@ impl Loader<'_> {
 		let variant = self.variant(additive);
 		if playing.variant != variant {
 			rebind(playing, variant, &self.rig, self.model, self.cache, self.assets);
+		}
+	}
+
+	/// The clips of `playing` get their user tracks.
+	fn give_curves(&self, playing: &mut Playing) {
+		let motion = Arc::clone(&playing.motion);
+		for (clip, part) in motion.clips().into_iter().zip(&mut playing.parts) {
+			part.curves = part.baked.as_ref().map_or_else(Vec::new, |baked| {
+				self.tracks
+					.iter()
+					.flat_map(|tracks| tracks.iter())
+					.filter(|track| track.clip == clip.clip)
+					.filter_map(|track| {
+						PartCurve::new(track, baked.duration)
+							.map_err(|error| zenith_log::warn!("{error}"))
+							.ok()
+					})
+					.collect()
+			});
 		}
 	}
 
@@ -576,6 +637,7 @@ impl Loader<'_> {
 		playing.speed = play.speed;
 		playing.match_speed = play.match_speed.cloned();
 		playing.match_turn = play.match_turn.cloned();
+		self.give_curves(&mut playing);
 		if let Some(before) = layer.newest().filter(|before| play.in_step && !before.is_empty()) {
 			playing.in_step_with(before);
 		} else if play.backwards {
@@ -643,13 +705,22 @@ fn advance(animator: &Animator, state: &mut AnimatorState, step: f32) -> Moved {
 		let of_layer = layer.go_on(
 			step,
 			|name| value(graph, &animator.parameters, name),
-			|clip, passed, at_end| {
+			|clip, part, passed, at_end| {
 				let own = animator.events.iter().map(|of| (&of.clip, of.time, &of.name));
 				let shared = graph.into_iter().flat_map(|graph| &graph.events);
 				let told = own
 					.chain(shared.map(|of| (&of.clip, of.time, &of.name)))
 					.filter(|(of, time, _)| **of == clip.clip && is_passed(*time, passed, at_end));
-				happened.extend(told.map(|(clip, _, name)| (clip.clone(), name.clone())));
+				happened.extend(told.map(|(clip, _, name)| (clip.clone(), name.clone(), true)));
+				if let Some(baked) = &part.baked {
+					let duration = baked.duration.max(1e-3);
+					#[allow(clippy::cast_precision_loss)] // a few
+					let to = passed.now / duration + passed.loops as f32;
+					for curve in &part.curves {
+						let edges = curve.edges(passed.before / duration, to).into_iter();
+						happened.extend(edges.map(|on| (clip.clip.clone(), curve.name.clone(), on)));
+					}
+				}
 			},
 		);
 		// A layer for a part of the body does not carry it away.
@@ -704,6 +775,9 @@ fn mix(state: &mut AnimatorState, rig: &LoadedRig) -> zenith_error::ZResult<()> 
 			.fold(morph.rest, |below, layer| layer.morph(target, below, morph.rest));
 		state.morphs.push(value);
 	}
+	for (name, value) in &mut state.tracks {
+		*value = layers::track(&state.layers, name);
+	}
 	Ok(())
 }
 
@@ -715,7 +789,7 @@ pub fn tell(mut events: ResMut<AnimationEvents>, mut animated: Query<(Entity, &m
 				state
 					.happened
 					.drain(..)
-					.map(|(clip, name)| AnimationEvent { entity, clip, name }),
+					.map(|(clip, name, on)| AnimationEvent { entity, clip, name, on }),
 			);
 		}
 	}
@@ -844,6 +918,7 @@ fn bend(
 	// The hips move, and everything with them: before the hands reach for
 	// something.
 	if let Some((footing, ground, feet)) = footing {
+		let by_track = state.by_track(footing.weight_track.as_ref());
 		footing::stand(
 			&mut bent,
 			footing,
@@ -852,19 +927,25 @@ fn bend(
 			ground,
 			(entity, &place),
 			step,
+			by_track,
 		)?;
 	}
 	let back = place.linear.inverse();
 	state.goals.resize(goals.len(), GoalState::default());
-	for (goal, state) in goals.iter().zip(&mut state.goals) {
+	for (at, goal) in goals.iter().enumerate() {
+		let in_model = |target: DVec3| (back * (target - place.position)).as_vec3();
 		let target = match &goal.target {
-			Target::Place(target) => Some(*target),
-			Target::Named(name) => targets.get(name).copied(),
+			Target::Place(target) => Some(in_model(*target)),
+			Target::Named(name) => targets.get(name).copied().map(in_model),
+			Target::Joint { joint, offset } => rig.joint(joint).map(|joint| {
+				let joint = bent.joint(joint);
+				joint.w_axis.truncate() + turn_of(&joint) * *offset
+			}),
 		};
-		let target = target
-			.map(|target| (back * (target - place.position)).as_vec3())
-			.filter(|target| target.is_finite());
-		if let Some((target, weight)) = state.follow(target, goal.weight, goal.fade, step) {
+		let target = target.filter(|target| target.is_finite());
+		let weight = goal.weight * state.by_track(goal.weight_track.as_ref());
+		let state = &mut state.goals[at];
+		if let Some((target, weight)) = state.follow(target, weight, goal.fade, step) {
 			ik::meet(&mut bent, state, &goal.joint, &goal.kind, target, weight, step)?;
 		}
 	}

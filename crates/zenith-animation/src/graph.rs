@@ -13,6 +13,7 @@ use zenith_error::{ZResult, ZenithError};
 use zenith_renderer::assets::{AssetId, AssetKind, json};
 
 use crate::{
+	curves::UserTrack,
 	mask::MaskJoint,
 	motion::{ClipRef, Motion},
 };
@@ -47,6 +48,9 @@ pub struct AnimatorGraph {
 	/// What is told when a clip gets to a moment, in every state that plays it.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub events: Vec<Event>,
+	/// Values of their own the clips have.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub tracks: Vec<UserTrack>,
 	/// From the first up; each covers what is under it.
 	#[serde(default)]
 	pub layers: Vec<StateLayer>,
@@ -270,6 +274,7 @@ impl AnimatorGraph {
 			feet: None,
 			masks: BTreeMap::new(),
 			events: Vec::new(),
+			tracks: Vec::new(),
 			layers: Vec::new(),
 			extra: Map::new(),
 		}
@@ -331,6 +336,7 @@ impl AnimatorGraph {
 				found.push(format!("the parameter {name:?} is not a number"));
 			}
 		}
+		found.extend(self.tracks.iter().filter_map(UserTrack::problem));
 		let mut names = HashSet::new();
 		for layer in &self.layers {
 			if !names.insert(&layer.name) {

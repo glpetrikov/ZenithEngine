@@ -7,6 +7,7 @@ use zenith_error::ZResult;
 
 use crate::{
 	clip::{Baked, Motion as Moved, Variant},
+	curves::PartCurve,
 	motion::Motion,
 	ozz::{Pose, Sampler},
 	spring::Spring,
@@ -28,6 +29,8 @@ pub struct Part {
 	pub weight: f32,
 	/// In seconds from the start of the clip.
 	pub time: f32,
+	/// The values the clip has besides its joints.
+	pub curves: Vec<PartCurve>,
 }
 
 impl Part {
@@ -49,7 +52,13 @@ impl Part {
 			pose: Pose::default(),
 			weight: 1.0,
 			time: 0.0,
+			curves: Vec::new(),
 		}
+	}
+
+	/// How far its clip is, 0 to 1.
+	pub fn ratio(&self) -> f32 {
+		(f64::from(self.time) / self.duration()) as f32
 	}
 
 	/// How long it takes at its own speed.

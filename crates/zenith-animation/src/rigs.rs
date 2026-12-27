@@ -13,6 +13,7 @@ use crate::{
 	graph::AnimatorGraph,
 	motion::ClipRef,
 	ozz::Skeleton,
+	thin::Tolerance,
 };
 
 /// The rig of a model, and its joints for the library.
@@ -132,6 +133,7 @@ pub struct RigCache {
 	rigs: HashMap<AssetId, Option<Arc<LoadedRig>>>,
 	clips: HashMap<ClipKey, Option<Arc<Baked>>>,
 	graphs: HashMap<AssetId, GraphFile>,
+	tolerance: Tolerance,
 	/// How many frames ago the files were looked at.
 	looked: u32,
 	/// Goes up when something in it is not valid any more.
@@ -220,6 +222,21 @@ impl RigCache {
 		self.generation += 1;
 	}
 
+	/// How far the clips may be from what was made: the more, the fewer keys
+	/// they have. All are made again.
+	pub fn set_tolerance(&mut self, tolerance: Tolerance) {
+		self.tolerance = tolerance;
+		self.clips.clear();
+		self.generation += 1;
+	}
+
+	/// How many keys the clips that are played had, and how many are left.
+	pub fn keys(&self) -> [usize; 2] {
+		self.clips.values().flatten().fold([0, 0], |[before, now], clip| {
+			[before + clip.keys[0], now + clip.keys[1]]
+		})
+	}
+
 	/// Everything is read again.
 	pub fn clear(&mut self) {
 		self.rigs.clear();
@@ -294,7 +311,7 @@ impl RigCache {
 		} else {
 			self.rig(assets, source)
 		};
-		let baked = source_rig.and_then(|source_rig| bake(&rig, &source_rig, &key));
+		let baked = source_rig.and_then(|source_rig| bake(&rig, &source_rig, &key, &self.tolerance));
 		self.clips.insert(key, baked.clone());
 		baked
 	}
@@ -312,7 +329,7 @@ fn read_graph(assets: Assets<'_>, id: AssetId) -> Option<Arc<AnimatorGraph>> {
 	Some(Arc::new(graph))
 }
 
-fn bake(rig: &LoadedRig, source: &LoadedRig, key: &ClipKey) -> Option<Arc<Baked>> {
+fn bake(rig: &LoadedRig, source: &LoadedRig, key: &ClipKey, tolerance: &Tolerance) -> Option<Arc<Baked>> {
 	let find = |name: &str| {
 		let found = source.rig.clips.iter().find(|clip| clip.name == name);
 		if found.is_none() {
@@ -323,7 +340,7 @@ fn bake(rig: &LoadedRig, source: &LoadedRig, key: &ClipKey) -> Option<Arc<Baked>
 	};
 	let clip = find(&key.clip)?;
 	let from = key.from.as_deref().and_then(find);
-	Baked::new(&rig.rig, &source.rig, clip, key.variant, from)
+	Baked::new(&rig.rig, &source.rig, clip, key.variant, from, tolerance)
 		.map(Arc::new)
 		.map_err(|error| {
 			zenith_log::warn!(
