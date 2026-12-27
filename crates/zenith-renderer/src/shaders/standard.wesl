@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/standard 21
+// zenith-shader: Zenith/standard 22
 // The standard material, as drawn by `zenith.opaque` and `zenith.transparent`.
 //
 // Group 0: what the pass was given (camera, lights, scene, environment,
@@ -13,7 +13,7 @@
 
 import package::Zenith::common::{
 	Camera, Lights, GpuLight, Scene, ShadowTile, GRID_X, GRID_Y, GRID_Z, world_position, clip_position,
-	BouncedLight, unpack_bounced, sides_of,
+	BouncedLight, unpack_bounced, sides_of, is_faded, fade_shift,
 };
 import package::Zenith::brdf::{
 	PI, Facets, facets, reflected, is_lit, environment_brdf, widened, main_direction, mirror_occlusion,
@@ -80,6 +80,8 @@ struct VertexOutput {
 	@if(object_planes) @location(9) @interpolate(flat) axis_z: vec3<f32>,
 	// How large the thing is made: its thickness grows with it.
 	@if(transmission) @location(10) @interpolate(flat) scale: f32,
+	// It goes over to another level of detail: `is_faded`.
+	@if(fade) @location(11) @interpolate(flat) fade: f32,
 }
 
 @vertex
@@ -92,6 +94,9 @@ fn vs_main(vertex: Vertex, instance: Instance) -> VertexOutput {
 	out.uv = placed_uv(vertex.uv);
 	out.normal = normalize(normal_matrix * vertex.normal);
 	out.world = world.xyz;
+	@if(fade) {
+		out.fade = instance.normal_1.w;
+	}
 	@if(vertex_color || layer) {
 		out.color = vertex.color;
 	}
@@ -456,6 +461,11 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
 	}
 	if (is_cut(in.uv)) {
 		discard;
+	}
+	@if(fade) {
+		if (is_faded(in.clip.xy, in.fade, fade_shift(camera))) {
+			discard;
+		}
 	}
 	var ready = facets(
 		surface.normal,

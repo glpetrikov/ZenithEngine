@@ -15,6 +15,7 @@ use bevy_ecs::{
 };
 use bytemuck::{Pod, Zeroable};
 use glam::{DVec3, Mat3, Mat4, Vec3, Vec4};
+use zenith_components::Time;
 
 use crate::{
 	assets::{AssetId, json::BlendMode},
@@ -23,7 +24,7 @@ use crate::{
 	graph::ViewKey,
 	prepare::{
 		culling::{Frustum, transformed_box},
-		lods::Eye,
+		lods::{Eye, Fade, Levels, LodMemory},
 		views::{PreparedView, PreparedViews},
 	},
 	renderer::Renderer,
@@ -41,7 +42,8 @@ pub struct InstanceData {
 	/// Normals to world space: the three columns of a 3x3 matrix, each padded
 	/// to a `vec4`. The padding of the first column carries the number of the
 	/// entity plus 1 (0: none) as a float, for the picking buffer: exact up to
-	/// 16 million entities.
+	/// 16 million entities. That of the second one says which pixels a model
+	/// has while it goes over to another level of detail (0: all).
 	pub normal: [[f32; 4]; 3],
 	/// The model matrix of the last frame, relative to where the camera was
 	/// then (the same as `model` for a model that is new).
@@ -74,6 +76,14 @@ impl InstanceData {
 	/// in `f64`, the rest is small enough for `f32`.
 	pub fn model_matrix(place: Standing, camera: DVec3) -> Mat4 {
 		Mat4::from_mat3_translation(place.linear, (place.position - camera).as_vec3())
+	}
+
+	/// The same with the part of its pixels that are drawn
+	/// ([`Levels::fade_of`]).
+	#[must_use]
+	pub const fn faded(mut self, fade: f32) -> Self {
+		self.normal[1][3] = fade;
+		self
 	}
 
 	/// `prev`: where the model was the frame before, if it was there.
@@ -146,22 +156,36 @@ struct Piece<'a> {
 	/// The entity, if its vertices are its own (it has a pose).
 	posed: Option<Entity>,
 	stands: Standing,
+	/// It goes over to another level of detail.
+	fade: Fade,
+	share: f32,
 }
 
-/// The pieces of the model `mesh` that `eye` sees at its level of detail.
+/// The pieces of the model `mesh` at the levels of detail `view` sees it at.
 #[allow(clippy::cast_possible_truncation)] // a model has far fewer than 2^32 parts
-fn pieces<'a>(mesh: &'a ExtractedMesh, cache: &'a GpuCache, eye: Eye) -> impl Iterator<Item = Piece<'a>> {
+fn pieces<'a>(
+	mesh: &'a ExtractedMesh,
+	cache: &'a GpuCache,
+	(view, eye): (ViewKey, Eye),
+	lods: &mut LodMemory,
+) -> impl Iterator<Item = Piece<'a>> + use<'a> {
 	let model = cache.mesh(mesh.mesh);
 	let parts = model.map_or(&[][..], |gpu| &gpu.parts);
-	let level = model.map_or(0, |gpu| eye.level(gpu, Standing::of(mesh)));
+	let levels = model.map_or_else(Levels::default, |gpu| {
+		lods.levels(view, eye, (mesh.entity, mesh.mesh), gpu, Standing::of(mesh))
+	});
 	let posed: Option<&PosedMesh> = cache.posed(mesh.entity);
 	(0..parts.len().max(1)).flat_map(move |at| {
 		let gpu = parts.get(at);
+		let drawn = gpu.map_or(Some((Fade::Whole, 0.0)), |part| {
+			levels.fade_of(|level| part.levels.contains(&level))
+		});
 		let runs = match (model, gpu) {
-			(_, Some(part)) if !part.levels.contains(&level) => Vec::new(),
+			_ if drawn.is_none() => Vec::new(),
 			(Some(model), Some(part)) => model.by_material(part, |submesh| mesh.material_of(submesh)),
 			_ => vec![(mesh.material, 0..0)],
 		};
+		let (fade, share) = drawn.unwrap_or_default();
 		let bounds = posed.and_then(|posed| posed.parts.get(at).copied());
 		let stands = Standing::of(mesh).part(gpu.map_or(DVec3::ZERO, |part| part.origin));
 		runs.into_iter().map(move |(material, submeshes)| Piece {
@@ -173,6 +197,8 @@ fn pieces<'a>(mesh: &'a ExtractedMesh, cache: &'a GpuCache, eye: Eye) -> impl It
 			bounds: bounds.or_else(|| gpu.map(|part| part.bounds)),
 			posed: posed.map(|_| mesh.entity),
 			stands,
+			fade,
+			share,
 		})
 	})
 }
@@ -190,6 +216,9 @@ pub struct MeshBatch {
 	pub submeshes: Range<u32>,
 	/// The entity whose pose it is drawn in: it is alone in its batch.
 	pub posed: Option<Entity>,
+	/// Its instances go over to another level of detail: they are drawn with
+	/// the shaders that know it.
+	pub fade: Fade,
 	/// The range in the instance buffer.
 	pub instances: Range<u32>,
 }
@@ -228,6 +257,8 @@ pub struct DrawLists {
 	/// Where every model stood the frame before, in the world and in `f64`:
 	/// each view takes off the place its own camera had then.
 	models: HashMap<Entity, Standing>,
+	/// The levels of detail each view drew.
+	lods: LodMemory,
 	instances: Option<wgpu::Buffer>,
 	capacity: u64,
 	spheres: Option<wgpu::Buffer>,
@@ -239,6 +270,11 @@ pub struct DrawLists {
 impl DrawLists {
 	pub fn get(&self, key: ViewKey) -> Option<&ViewDrawLists> {
 		self.views.get(&key)
+	}
+
+	/// The level of detail the view `key` draws the model of `entity` at.
+	pub(crate) fn level(&self, key: ViewKey, entity: Entity) -> u8 {
+		self.lods.get(key, entity).map_or(0, |levels| levels.now)
 	}
 
 	/// The buffer every batch counts its instances in (a vertex buffer).
@@ -284,10 +320,11 @@ struct Gathered<'a> {
 	/// camera, the radius; a radius below 0: no bounds yet, never culled).
 	spheres: &'a mut Vec<[f32; 4]>,
 	before: &'a HashMap<Entity, Standing>,
+	lods: &'a mut LodMemory,
 }
 
 /// Sorts and batches the meshes of every prepared view.
-#[allow(clippy::needless_pass_by_value)] // a system takes its parameters by value
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // a system takes its parameters by value
 pub fn prepare_draw_lists(
 	views: Res<ExtractedViews>,
 	meshes: Res<ExtractedMeshes>,
@@ -296,13 +333,19 @@ pub fn prepare_draw_lists(
 	renderer: Res<Renderer>,
 	settings: Option<Res<RenderSettings>>,
 	stats: Option<Res<RenderStats>>,
+	time: Option<Res<Time>>,
 	mut lists: ResMut<DrawLists>,
 ) {
+	let lists = &mut *lists;
 	lists.views.clear();
 	lists.sphere_data = Arc::default();
 	let limits = settings.as_deref().map_or_else(Limits::default, Limits::of);
 	let now = meshes.0.iter().map(|mesh| (mesh.entity, Standing::of(mesh))).collect();
 	let before = std::mem::replace(&mut lists.models, now);
+	let fade = settings
+		.as_deref()
+		.map_or_else(|| RenderSettings::default().lod_fade, |settings| settings.lod_fade);
+	lists.lods.begin(time.map_or(0.0, |time| time.delta), fade);
 	let mut instances = Vec::new();
 	let mut spheres = Vec::new();
 	for view in &views.0 {
@@ -319,6 +362,7 @@ pub fn prepare_draw_lists(
 				instances: &mut instances,
 				spheres: &mut spheres,
 				before: &before,
+				lods: &mut lists.lods,
 			},
 		);
 		if let Some(stats) = &stats {
@@ -329,6 +373,7 @@ pub fn prepare_draw_lists(
 		}
 		lists.views.insert(prepared.key, view_lists);
 	}
+	lists.lods.end();
 	if let Some(stats) = &stats {
 		let keys: Vec<ViewKey> = lists.views.keys().copied().collect();
 		stats.retain(|key| keys.contains(key));
@@ -393,7 +438,11 @@ fn build(
 	let eye = Eye::of(view);
 	let mut opaque: Vec<Piece<'_>> = Vec::new();
 	let mut transparent: Vec<(f64, Piece<'_>)> = Vec::new();
-	for piece in meshes.iter().flat_map(|mesh| pieces(mesh, cache, eye)) {
+	let lods = &mut *gathered.lods;
+	for piece in meshes
+		.iter()
+		.flat_map(|mesh| pieces(mesh, cache, (view.key, eye), lods))
+	{
 		// A material that is not loaded yet is drawn as the stand-in: opaque.
 		let see_through = cache
 			.material(piece.material)
@@ -412,6 +461,7 @@ fn build(
 			piece.mesh.mesh,
 			piece.submeshes.start,
 			piece.part,
+			piece.fade,
 			piece.mesh.entity,
 		)
 	});
@@ -507,7 +557,8 @@ fn batch(sorted: &[Piece<'_>], seen: &Seen, gathered: &mut Gathered<'_>) -> Mesh
 			seen.camera,
 			gathered.before.get(&mesh.entity).map(|before| before.part(origin)),
 			seen.prev_camera,
-		);
+		)
+		.faded(piece.share);
 		let model = Mat4::from_cols_array_2d(&instance.model);
 
 		gathered.instances.push(instance);
@@ -527,7 +578,8 @@ fn batch(sorted: &[Piece<'_>], seen: &Seen, gathered: &mut Gathered<'_>) -> Mesh
 					&& last.mesh == mesh.mesh
 					&& last.part == piece.part
 					&& last.submeshes == piece.submeshes
-					&& last.posed == piece.posed =>
+					&& last.posed == piece.posed
+					&& last.fade == piece.fade =>
 			{
 				last.instances.end = at + 1;
 			}
@@ -537,6 +589,7 @@ fn batch(sorted: &[Piece<'_>], seen: &Seen, gathered: &mut Gathered<'_>) -> Mesh
 				part: piece.part,
 				submeshes: piece.submeshes.clone(),
 				posed: piece.posed,
+				fade: piece.fade,
 				instances: at..at + 1,
 			}),
 		}

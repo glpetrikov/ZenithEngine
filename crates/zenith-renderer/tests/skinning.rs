@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use bevy_ecs::entity::Entity;
 use common::{SIZE, Scene, edit_graph, id_of};
 use glam::{DVec3, Mat4, Quat, Vec3};
-use zenith_components::Transform;
+use zenith_components::{Time, Transform};
 use zenith_error::ZResult;
 use zenith_filesystem::ZPath;
 use zenith_renderer::{
@@ -32,6 +32,7 @@ use zenith_renderer::{
 		ExecContext, GraphDesc, InputDesc, OutputDesc, PassAction, PassCategory, PassDesc, PrepareContext, RenderPass,
 		SlotKind, SlotRef,
 	},
+	prepare::Fade,
 	wgpu,
 };
 
@@ -217,14 +218,14 @@ fn half(bytes: [u8; 2]) -> f32 {
 	if bits >> 15 == 1 { -size } else { size }
 }
 
-/// A texture of `SIZE` pixels a side, of 4 bytes each.
+/// The pixels of a texture, of 4 bytes each.
 fn read(renderer: &Renderer, texture: &wgpu::Texture) -> Vec<[u8; 4]> {
 	let device = renderer.device();
-	let row = SIZE * 4;
+	let row = texture.width() * 4;
 	assert_eq!(row % wgpu::COPY_BYTES_PER_ROW_ALIGNMENT, 0, "the rows are padded");
 	let buffer = device.create_buffer(&wgpu::BufferDescriptor {
 		label: Some("read back"),
-		size: u64::from(row * SIZE),
+		size: u64::from(row * texture.height()),
 		usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
 		mapped_at_creation: false,
 	});
@@ -236,7 +237,7 @@ fn read(renderer: &Renderer, texture: &wgpu::Texture) -> Vec<[u8; 4]> {
 			layout: wgpu::TexelCopyBufferLayout {
 				offset: 0,
 				bytes_per_row: Some(row),
-				rows_per_image: Some(SIZE),
+				rows_per_image: Some(texture.height()),
 			},
 		},
 		texture.size(),
@@ -571,6 +572,116 @@ fn a_far_model_is_drawn_at_its_last_level() {
 	assert_eq!(batches(&arm).iter().map(|(_, part)| *part).collect::<Vec<_>>(), [0, 2]);
 	assert!(arm.covered().iter().any(|covered| *covered));
 	assert_eq!(arm.posed_count().0, 1, "the levels take the same pose");
+}
+
+/// An arm in the sun before a wall, and the time goes on.
+fn arm_that_goes_away() -> Option<Arm> {
+	let mut arm = Arm::with_lods(true)?;
+	arm.probe();
+	arm.scene
+		.spawn_box(DVec3::new(0.0, 1.0, -1.0), DVec3::new(40.0, 40.0, 0.2));
+	arm.scene.world.world_mut().spawn((
+		sun(),
+		Transform {
+			orientation: Quat::from_rotation_y(-0.5),
+			..Transform::default()
+		},
+	));
+	arm.scene.world.world_mut().insert_resource(Time::default());
+	arm.scene.render_frames(20);
+	Some(arm)
+}
+
+impl Arm {
+	/// A frame of `seconds`, from `distance` meters away.
+	fn frame(&mut self, seconds: f32, distance: f64) {
+		self.scene.look(DVec3::new(0.0, 1.2, distance), 0.0, 0.0);
+		self.scene.world.world_mut().resource_mut::<Time>().advance(seconds);
+		self.scene.render_frames(1);
+	}
+
+	/// How the parts are drawn.
+	fn fades(&self) -> Vec<Fade> {
+		let world = self.scene.world.world();
+		let key = world.resource::<zenith_renderer::extract::ExtractedViews>().0[0].key();
+		let lists = world.resource::<zenith_renderer::prepare::DrawLists>();
+		let batches = &lists.get(key).expect("the lists").opaque.batches;
+		let own = batches.iter().filter(|batch| batch.mesh == self.model.mesh);
+		own.map(|batch| batch.fade).collect()
+	}
+
+	/// Which pixels show the arm.
+	fn own(&self) -> Vec<bool> {
+		let id = self.entity.index_u32() + 1;
+		let seen = self.seen("entity_id");
+		seen.iter().map(|pixel| u32::from_le_bytes(*pixel) == id).collect()
+	}
+}
+
+/// While a model goes over to another level, the two share its pixels: none is
+/// left out, and none is drawn from both.
+#[test]
+fn a_model_goes_over_to_another_level_without_a_jump() {
+	let _guard = guard();
+	let Some(mut arm) = arm_that_goes_away() else {
+		return;
+	};
+	arm.scene.resize((320, 320));
+	arm.put(arm.pose(Quat::from_rotation_z(1.2), Mat4::IDENTITY, 0.0));
+	let mut distance = 5.0;
+	arm.frame(0.0, distance);
+	assert!(arm.fades().iter().all(|fade| *fade == Fade::Whole));
+	let old_far = loop {
+		let before = arm.own();
+		distance *= 1.02;
+		// Half of the time it takes.
+		arm.frame(0.15, distance);
+		if arm.fades().contains(&Fade::Coming) {
+			break before;
+		}
+		assert!(distance < 40.0, "it has another level far away");
+	};
+	assert_eq!(arm.fades(), [Fade::Coming, Fade::Going, Fade::Whole]);
+	let (half, half_picture) = (arm.own(), arm.scene.image());
+	arm.frame(0.2, distance);
+	assert!(arm.fades().iter().all(|fade| *fade == Fade::Whole));
+	let (new, new_picture) = (arm.own(), arm.scene.image());
+
+	let count = |of: &dyn Fn(usize) -> bool| (0..new.len()).filter(|at| of(*at)).count();
+	let all = count(&|at| new[at]);
+	let holes = count(&|at| new[at] && old_far[at] && !half[at]);
+	assert!(all > 300, "{all} pixels");
+	assert!(holes * 200 < all, "{holes} holes in {all} pixels");
+	// What only the old one covers is still there in part.
+	let only_old = count(&|at| old_far[at] && !new[at]);
+	let left = count(&|at| old_far[at] && !new[at] && half[at]);
+	assert!(left * 5 > only_old && left * 5 < only_old * 4, "{left} of {only_old}");
+	// The shadow on the wall is there, and nothing got dark or bright.
+	let (mean, far) = difference(&half_picture, &new_picture);
+	assert!(mean < 2.0 && far < 0.05, "{mean}, {far}");
+}
+
+/// Writes `target/tmp/lods.png`: the arm on its way to its second level.
+#[test]
+#[ignore = "a picture to look at"]
+fn write_lod_pictures() {
+	let Some(mut arm) = arm_that_goes_away() else {
+		return;
+	};
+	arm.scene.resize((320, 320));
+	arm.put(arm.pose(Quat::from_rotation_z(1.2), Mat4::IDENTITY, 0.0));
+	let mut distance = 5.0;
+	arm.frame(0.0, distance);
+	while !arm.fades().contains(&Fade::Coming) {
+		distance *= 1.02;
+		arm.frame(0.05, distance);
+	}
+	let mut pictures = Vec::new();
+	for _ in 0..4 {
+		pictures.push(arm.scene.image());
+		arm.frame(0.08, distance);
+	}
+	common::write_sheet("lods", (320, 320), &pictures);
 }
 
 /// Writes `target/tmp/arm.png`: the arm at rest, in four moments of its bend,

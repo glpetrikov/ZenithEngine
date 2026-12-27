@@ -188,7 +188,8 @@ final grade) is part of the plan.
   the number of the mesh in the import settings (`mesh_materials`).
 - **Levels of detail (stage 28).** Meshes named `Tree_LOD0`, `Tree_LOD1` in one file
   are levels of one thing; each view takes one by the size on the screen
-  (`lod_sizes` in the import settings).
+  (`lod_sizes` in the import settings). One goes over into the other pixel by pixel in
+  `RenderSettings::lod_fade` seconds (0.3; 0 changes at once).
 
 ## Next (by the plan's stages)
 

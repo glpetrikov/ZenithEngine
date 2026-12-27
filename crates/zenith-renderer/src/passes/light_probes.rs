@@ -33,7 +33,7 @@ use crate::{
 		ExecContext, InitContext, InputDesc, OutputDesc, ParamDesc, ParamMap, PassAction, PassCategory, PassDesc,
 		PrepareContext, RenderPass, SlotKind, pass::data,
 	},
-	prepare::{InstanceData, culling::Frustum},
+	prepare::{Fade, InstanceData, MeshBatch, culling::Frustum},
 	reflection::ReflectionProbes,
 	shaders,
 };
@@ -668,7 +668,9 @@ impl LightProbes {
 		let mut hasher = DefaultHasher::new();
 		// What moves in itself is left out: the probes are filled over many
 		// frames, so its light would trail behind it.
-		for batch in meshes.list.batches.iter().filter(|batch| batch.posed.is_none()) {
+		// Of two levels of detail the old one is gone already.
+		let stays = |batch: &&MeshBatch| batch.posed.is_none() && batch.fade != Fade::Going;
+		for batch in meshes.list.batches.iter().filter(stays) {
 			let (Some(_), Some(material)) = (ctx.cache.mesh(batch.mesh), ctx.cache.material(batch.material)) else {
 				continue;
 			};

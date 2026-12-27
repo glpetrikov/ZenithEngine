@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/common 20
+// zenith-shader: Zenith/common 21
 // The structs the passes that draw meshes agree on with the shaders: the
 // camera, the lights and the scene (group 0) and the material (group 1). Their
 // Rust twins are `CameraUniform`, `LightsUniform`, `SceneUniform` and
@@ -17,6 +17,26 @@ fn world_position(model: mat4x4<f32>, position: vec3<f32>) -> vec4<f32> {
 
 fn clip_position(view_proj: mat4x4<f32>, world: vec4<f32>) -> vec4<f32> {
 	return view_proj * world;
+}
+
+// Whether a model that goes over to another level of detail leaves out this
+// pixel. `fade` is that of the instance: 0 for one that does not, `f` for the level
+// that comes (it has the part `f` of the pixels), `-f` for the one that goes (it has
+// the others). `shift`: another pattern, 0 for the one that stands still.
+fn is_faded(pixel: vec2<f32>, fade: f32, shift: f32) -> bool {
+	if (fade == 0.0) {
+		return false;
+	}
+	let at = floor(pixel) + 5.588238 * shift;
+	let noise = fract(52.9829189 * fract(dot(at, vec2<f32>(0.06711056, 0.00583715))));
+	return (noise < abs(fade)) != (fade > 0.0);
+}
+
+// Temporal anti-aliasing mixes the patterns of its frames to an even picture. Without
+// it (there is no jitter) one pattern stays.
+fn fade_shift(camera: Camera) -> f32 {
+	let place = camera.jitter.xy * camera.viewport.xy;
+	return floor(fract(dot(place, vec2<f32>(3.7, 9.1))) * 64.0);
 }
 
 struct Camera {

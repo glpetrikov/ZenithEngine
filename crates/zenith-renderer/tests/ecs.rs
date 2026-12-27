@@ -23,7 +23,7 @@ use zenith_renderer::{
 	},
 	install,
 	places::{PreviousTransform, TickAlpha},
-	prepare::{DrawLists, MeshBatch, PreparedViews},
+	prepare::{DrawLists, Fade, MeshBatch, PreparedViews},
 	targets::RenderTargets,
 	wgpu,
 };
@@ -364,6 +364,7 @@ fn prepare_sorts_the_meshes_of_a_view_into_batches() {
 				mesh: id(1),
 				part: 0,
 				posed: None,
+				fade: Fade::Whole,
 				instances: 0..1
 			},
 			MeshBatch {
@@ -372,6 +373,7 @@ fn prepare_sorts_the_meshes_of_a_view_into_batches() {
 				mesh: id(2),
 				part: 0,
 				posed: None,
+				fade: Fade::Whole,
 				instances: 1..3
 			},
 		],

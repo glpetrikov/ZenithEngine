@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/depth_prepass 8
+// zenith-shader: Zenith/depth_prepass 9
 // The depth pre-pass and the thin G-buffer: the depth of the opaque meshes,
 // and on the side the normal, the velocity and the number of the entity of
 // each pixel. The passes that shade the meshes then run once for each pixel.
@@ -16,9 +16,10 @@
 // the texture: what a reflection needs.
 //
 // A model that moves in itself (`posed`: bones, morph targets) also gives the place
-// each vertex had the frame before; any other has the same vertices then.
+// each vertex had the frame before; any other has the same vertices then. One that goes
+// over to another level of detail (`fade`) has a part of its pixels.
 
-import package::Zenith::common::{Camera, world_position, clip_position};
+import package::Zenith::common::{Camera, world_position, clip_position, is_faded, fade_shift};
 import package::Zenith::surface::{
 	material, placed_uv, is_cut, normal_texture, normal_sampler, orm_texture, orm_sampler, slope_of, PLANAR,
 };
@@ -63,6 +64,7 @@ struct VertexOutput {
 	@location(4) @interpolate(flat) id: u32,
 	// In view space.
 	@location(5) place: vec3<f32>,
+	@if(fade) @location(6) @interpolate(flat) fade: f32,
 }
 
 @vertex
@@ -82,12 +84,20 @@ fn vs_main(vertex: Vertex, instance: Instance) -> VertexOutput {
 	out.before = clip_position(camera.prev_view_proj, world_position(prev, stood(vertex)));
 	out.id = u32(instance.normal_0.w);
 	out.place = (camera.view * vec4<f32>(world.xyz, 0.0)).xyz;
+	@if(fade) {
+		out.fade = instance.normal_1.w;
+	}
 	return out;
 }
 
-fn alpha_test(uv: vec2<f32>) {
-	if (is_cut(uv)) {
+fn alpha_test(in: VertexOutput) {
+	if (is_cut(in.uv)) {
 		discard;
+	}
+	@if(fade) {
+		if (is_faded(in.clip.xy, in.fade, fade_shift(camera))) {
+			discard;
+		}
 	}
 }
 
@@ -169,95 +179,95 @@ struct NVEG { @location(0) a: vec4<f32>, @location(1) b: vec2<f32>, @location(2)
 
 @fragment
 fn fs_0(in: VertexOutput) {
-	alpha_test(in.uv);
+	alpha_test(in);
 }
 
 @fragment
 fn fs_1(in: VertexOutput) -> N {
-	alpha_test(in.uv);
+	alpha_test(in);
 	return N(packed_normal(in));
 }
 
 @fragment
 fn fs_2(in: VertexOutput) -> V {
-	alpha_test(in.uv);
+	alpha_test(in);
 	return V(velocity(in));
 }
 
 @fragment
 fn fs_3(in: VertexOutput) -> NV {
-	alpha_test(in.uv);
+	alpha_test(in);
 	return NV(packed_normal(in), velocity(in));
 }
 
 @fragment
 fn fs_4(in: VertexOutput) -> E {
-	alpha_test(in.uv);
+	alpha_test(in);
 	return E(id_pair(in.id));
 }
 
 @fragment
 fn fs_5(in: VertexOutput) -> NE {
-	alpha_test(in.uv);
+	alpha_test(in);
 	return NE(packed_normal(in), id_pair(in.id));
 }
 
 @fragment
 fn fs_6(in: VertexOutput) -> VE {
-	alpha_test(in.uv);
+	alpha_test(in);
 	return VE(velocity(in), id_pair(in.id));
 }
 
 @fragment
 fn fs_7(in: VertexOutput) -> NVE {
-	alpha_test(in.uv);
+	alpha_test(in);
 	return NVE(packed_normal(in), velocity(in), id_pair(in.id));
 }
 
 @fragment
 fn fs_8(in: VertexOutput) -> G {
-	alpha_test(in.uv);
+	alpha_test(in);
 	return G(packed_gloss(in));
 }
 
 @fragment
 fn fs_9(in: VertexOutput) -> NG {
-	alpha_test(in.uv);
+	alpha_test(in);
 	return NG(packed_normal(in), packed_gloss(in));
 }
 
 @fragment
 fn fs_10(in: VertexOutput) -> VG {
-	alpha_test(in.uv);
+	alpha_test(in);
 	return VG(velocity(in), packed_gloss(in));
 }
 
 @fragment
 fn fs_11(in: VertexOutput) -> NVG {
-	alpha_test(in.uv);
+	alpha_test(in);
 	return NVG(packed_normal(in), velocity(in), packed_gloss(in));
 }
 
 @fragment
 fn fs_12(in: VertexOutput) -> EG {
-	alpha_test(in.uv);
+	alpha_test(in);
 	return EG(id_pair(in.id), packed_gloss(in));
 }
 
 @fragment
 fn fs_13(in: VertexOutput) -> NEG {
-	alpha_test(in.uv);
+	alpha_test(in);
 	return NEG(packed_normal(in), id_pair(in.id), packed_gloss(in));
 }
 
 @fragment
 fn fs_14(in: VertexOutput) -> VEG {
-	alpha_test(in.uv);
+	alpha_test(in);
 	return VEG(velocity(in), id_pair(in.id), packed_gloss(in));
 }
 
 @fragment
 fn fs_15(in: VertexOutput) -> NVEG {
-	alpha_test(in.uv);
+	alpha_test(in);
 	return NVEG(packed_normal(in), velocity(in), id_pair(in.id), packed_gloss(in));
 }

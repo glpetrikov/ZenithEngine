@@ -31,7 +31,7 @@ use crate::{
 		PrepareContext, RenderPass, SlotKind,
 	},
 	pick::Outlined,
-	prepare::{CameraUniform, InstanceData, PreparedViews, draw_lists::Standing, lods::Eye},
+	prepare::{CameraUniform, DrawLists, InstanceData, PreparedViews, draw_lists::Standing},
 	shaders,
 	targets::DisplayScale,
 };
@@ -163,7 +163,6 @@ impl SelectionOutline {
 			return (instances, corners);
 		};
 		let view_proj = Mat4::from_cols_array_2d(&view.uniform.view_proj);
-		let eye = Eye::of(view);
 		let material_layout = ctx.cache.material_layout();
 		for model in meshes.0.iter().filter(|mesh| outlined.0.contains(&mesh.entity)) {
 			let Some(mesh) = ctx.cache.mesh(model.mesh) else {
@@ -178,7 +177,10 @@ impl SelectionOutline {
 			let bounds = posed.map_or(mesh.bounds, |posed| posed.bounds);
 			let posed = posed.map(|_| model.entity);
 			let (min, max) = (Vec3::from(bounds.0), Vec3::from(bounds.1));
-			let level = eye.level(mesh, place);
+			let level = ctx
+				.world
+				.get_resource::<DrawLists>()
+				.map_or(0, |lists| lists.level(ctx.view.key, model.entity));
 			let parts: Vec<_> = mesh
 				.parts
 				.iter()

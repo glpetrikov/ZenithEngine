@@ -992,8 +992,12 @@ do not see what moves this way.
 `Tree_LOD1` are the levels of one thing, as the tools for models write them. A
 view takes the level by the share of its height the model covers
 (`lod_sizes` in the import settings: 0.35, 0.15, 0.06, 0.02), the same for its
-shadows. The levels change at once, without a fade, and the engine does not make
-levels itself.
+shadows. For 0.3 s (`RenderSettings::lod_fade`) both levels are drawn, each in the
+pixels the other one leaves out, in the depth, the picture and the shadows alike, so
+there are no holes; the anti-aliasing makes a soft change of the pattern. A cut of the
+camera and a world whose time stands still change at once. The engine does not make
+levels itself. The poses of what is far away are cheaper too: see "Far away" in
+[Animation.md](Animation.md).
 
 **Materials.** A model has as many as it has parts. `Model { mesh, material }`
 stays as it was, since scenes and tools write it: `material` is

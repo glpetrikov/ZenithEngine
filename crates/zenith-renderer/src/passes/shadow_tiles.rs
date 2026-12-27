@@ -13,7 +13,7 @@ use crate::{
 	assets::{AssetId, json::BlendMode},
 	cache::{GpuMesh, LayoutId, PipelineId, PipelineKey},
 	graph::{ExecContext, InitContext, PrepareContext},
-	prepare::{InstanceData, culling::Frustum},
+	prepare::{Fade, InstanceData, culling::Frustum},
 	shaders,
 };
 
@@ -124,6 +124,8 @@ struct Item {
 	posed: Option<Entity>,
 	/// The material, if its texture cuts holes in the mesh.
 	masked: Option<AssetId>,
+	/// It goes over to another level of detail.
+	fades: bool,
 	instances: std::ops::Range<u32>,
 }
 
@@ -141,6 +143,8 @@ pub struct Casters {
 	pipeline: Option<PipelineId>,
 	/// The one that leaves out the holes of a masked material.
 	masked_pipeline: Option<PipelineId>,
+	/// The two for what goes over to another level of detail.
+	fading: [Option<PipelineId>; 2],
 	group: Option<wgpu::BindGroup>,
 	tiles: Vec<DrawnTile>,
 }
@@ -177,6 +181,7 @@ impl Casters {
 	pub fn prepare(&mut self, ctx: &mut PrepareContext<'_>, views: &[CasterView]) -> Option<u32> {
 		self.pipeline = None;
 		self.masked_pipeline = None;
+		self.fading = [None; 2];
 		self.group = None;
 		self.tiles.clear();
 		let meshes = ctx.data::<MeshesData>("meshes").cloned()?;
@@ -233,12 +238,28 @@ impl Casters {
 			..PipelineKey::new(shader, DEPTH_FORMAT)
 		};
 		self.pipeline = Some(ctx.cache.pipeline(&key));
-		self.masked_pipeline = Some(ctx.cache.pipeline(&PipelineKey {
+		let masked_key = PipelineKey {
 			vertex_entry: "vs_masked",
 			fragment_entry: Some("fs_masked"),
 			layouts: vec![layout_id, ctx.cache.material_layout()],
-			..key
-		}));
+			..key.clone()
+		};
+		self.masked_pipeline = Some(ctx.cache.pipeline(&masked_key));
+		if meshes.list.batches.iter().any(|batch| batch.fade != Fade::Whole) {
+			let keys = [
+				PipelineKey {
+					vertex_entry: "vs_fading",
+					fragment_entry: Some("fs_fading"),
+					..key
+				},
+				PipelineKey {
+					vertex_entry: "vs_masked_fading",
+					fragment_entry: Some("fs_masked_fading"),
+					..masked_key
+				},
+			];
+			self.fading = keys.map(|key| Some(ctx.cache.pipeline(&key)));
+		}
 
 		let mut cast = vec![false; meshes.spheres.len()];
 		for (view, offset) in views.iter().zip((0..).step_by(stride as usize)) {
@@ -267,6 +288,7 @@ impl Casters {
 						submeshes: batch.submeshes.clone(),
 						posed: batch.posed,
 						masked,
+						fades: batch.fade != Fade::Whole,
 						instances,
 					});
 				}
@@ -301,8 +323,15 @@ impl Casters {
 		) else {
 			return Ok(());
 		};
-		pass.set_pipeline(pipeline);
-		let mut masked = false;
+		// Without holes and with them, and the same for what fades.
+		let fading = self.fading.map(|id| id.and_then(|id| cache.get_pipeline(id)));
+		let kinds = [
+			pipeline,
+			masked_pipeline,
+			fading[0].unwrap_or(pipeline),
+			fading[1].unwrap_or(masked_pipeline),
+		];
+		let mut last = usize::MAX;
 		pass.set_vertex_buffer(1, instances.slice(..));
 		for tile in &self.tiles {
 			let ([x, y], side) = (tile.view.at, tile.view.side);
@@ -314,9 +343,10 @@ impl Casters {
 					continue;
 				};
 				let material = item.masked.and_then(|material| cache.material(material));
-				if material.is_some() != masked {
-					masked = material.is_some();
-					pass.set_pipeline(if masked { masked_pipeline } else { pipeline });
+				let kind = usize::from(material.is_some()) + 2 * usize::from(item.fades);
+				if kind != last {
+					last = kind;
+					pass.set_pipeline(kinds[kind]);
 				}
 				if let Some(material) = material {
 					pass.set_bind_group(1, &material.bind_group, &[]);

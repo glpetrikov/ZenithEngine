@@ -28,7 +28,7 @@ use crate::{
 	assets::{AssetId, json::BlendMode},
 	cache::{GpuMesh, GpuSubMesh, LayoutId, PipelineId, PipelineKey, SamplerKey, ShaderId},
 	graph::{ExecContext, InitContext, PassAction, PrepareContext},
-	prepare::{CameraUniform, GpuLight, InstanceData, LightsUniform},
+	prepare::{CameraUniform, Fade, GpuLight, InstanceData, LightsUniform},
 	shaders,
 };
 
@@ -575,7 +575,7 @@ impl MeshDraw {
 		let material_layout = ctx.cache.material_layout();
 		// Equal materials are next to each other: the shader is looked for
 		// once.
-		let mut last: Option<(AssetId, ShaderId)> = None;
+		let mut last: Option<(AssetId, bool, ShaderId)> = None;
 		for (index, batch) in meshes.list.batches.iter().enumerate() {
 			let Some(material) = ctx.cache.material(batch.material) else {
 				continue;
@@ -590,10 +590,14 @@ impl MeshDraw {
 				!prepassed
 			};
 			let blend = self.blended || material.blend == BlendMode::Blend;
+			let fades = batch.fade != Fade::Whole;
 			let shader = match last {
-				Some((of, shader)) if of == batch.material => shader,
+				Some((of, faded, shader)) if of == batch.material && faded == fades => shader,
 				_ => {
-					let (name, features) = (shader_name(&material.shader), material.features.clone());
+					let (name, mut features) = (shader_name(&material.shader), material.features.clone());
+					if fades {
+						features.push(("fade", true));
+					}
 					let shader = ctx
 						.cache
 						.named_shader_with(&name, &features)
@@ -601,7 +605,7 @@ impl MeshDraw {
 					let Some(shader) = shader else {
 						continue;
 					};
-					last = Some((batch.material, shader));
+					last = Some((batch.material, fades, shader));
 					shader
 				}
 			};

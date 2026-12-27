@@ -64,6 +64,10 @@ pub struct RenderSettings {
 	/// Test the models against the depth of the last frame and leave out the
 	/// ones hidden behind others (see `zenith.occlusion_cull`). At once.
 	pub occlusion_culling: bool,
+	/// How long a model takes to go over to another level of detail, in
+	/// seconds: both are drawn then, each on a part of the pixels. 0, or while
+	/// the time of the world stands still: at once. At once.
+	pub lod_fade: f32,
 }
 
 impl Default for RenderSettings {
@@ -84,6 +88,7 @@ impl Default for RenderSettings {
 			cull_distance: 0.0,
 			cull_min_size: 0.0,
 			occlusion_culling: true,
+			lod_fade: 0.3,
 		}
 	}
 }

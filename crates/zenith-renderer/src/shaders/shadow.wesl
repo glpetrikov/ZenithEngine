@@ -1,9 +1,11 @@
-// zenith-shader: Zenith/shadow 5
+// zenith-shader: Zenith/shadow 6
 // The shadow pass: the depth of the meshes seen from the light. A solid mesh
 // has no fragment stage (`vs_main`); one with holes cut by the alpha of its
-// texture is drawn with `vs_masked` and `fs_masked`, which leave them out.
+// texture is drawn with `vs_masked` and `fs_masked`, which leave them out. The
+// `fading` ones have a part of the texels, for a model that goes over to another
+// level of detail.
 
-import package::Zenith::common::{world_position, clip_position};
+import package::Zenith::common::{world_position, clip_position, is_faded};
 // Group 1, of the masked entries only.
 import package::Zenith::surface::{placed_uv, is_cut};
 
@@ -26,6 +28,8 @@ struct Instance {
 	@location(6) model_1: vec4<f32>,
 	@location(7) model_2: vec4<f32>,
 	@location(8) model_3: vec4<f32>,
+	// w: see `is_faded`.
+	@location(10) normal_1: vec4<f32>,
 }
 
 fn light_position(position: vec3<f32>, instance: Instance) -> vec4<f32> {
@@ -57,6 +61,36 @@ fn vs_masked(vertex: Vertex, instance: Instance) -> Masked {
 @fragment
 fn fs_masked(in: Masked) {
 	if (is_cut(in.uv)) {
+		discard;
+	}
+}
+
+struct Fading {
+	@builtin(position) @invariant clip: vec4<f32>,
+	@location(0) uv: vec2<f32>,
+	@location(1) @interpolate(flat) fade: f32,
+}
+
+@vertex
+fn vs_fading(vertex: Vertex, instance: Instance) -> Fading {
+	return Fading(light_position(vertex.position, instance), vertex.uv, instance.normal_1.w);
+}
+
+@fragment
+fn fs_fading(in: Fading) {
+	if (is_faded(in.clip.xy, in.fade, 0.0)) {
+		discard;
+	}
+}
+
+@vertex
+fn vs_masked_fading(vertex: Vertex, instance: Instance) -> Fading {
+	return Fading(light_position(vertex.position, instance), placed_uv(vertex.uv), instance.normal_1.w);
+}
+
+@fragment
+fn fs_masked_fading(in: Fading) {
+	if (is_cut(in.uv) || is_faded(in.clip.xy, in.fade, 0.0)) {
 		discard;
 	}
 }

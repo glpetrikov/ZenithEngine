@@ -33,7 +33,7 @@ use crate::{
 		ExecContext, InitContext, InputDesc, OutputDesc, PassAction, PassCategory, PassDesc, PrepareContext,
 		RenderPass, SlotKind, TextureDesc, pass::data,
 	},
-	prepare::{CameraUniform, InstanceData},
+	prepare::{CameraUniform, Fade, InstanceData},
 	shaders,
 };
 
@@ -164,11 +164,6 @@ impl RenderPass for DepthPrepass {
 		// A model in a pose says where its vertices were the frame before,
 		// which only the velocity asks for.
 		let follows = self.bound[1] && meshes.list.batches.iter().any(|batch| batch.posed.is_some());
-		let posed_shader = if follows {
-			ctx.cache.named_shader_with(shaders::DEPTH_PREPASS, &[("posed", true)])
-		} else {
-			None
-		};
 		let material_layout = ctx.cache.material_layout();
 		for (index, batch) in meshes.list.batches.iter().enumerate() {
 			let Some(material) = ctx.cache.material(batch.material) else {
@@ -178,12 +173,26 @@ impl RenderPass for DepthPrepass {
 				continue;
 			}
 			let double_sided = material.double_sided;
-			let (shader, vertex_buffers) = match posed_shader {
-				Some(shader) if batch.posed.is_some() => (
-					shader,
-					vec![GpuMesh::SHAPE_LAYOUT, InstanceData::LAYOUT, PosedMesh::BEFORE_LAYOUT],
-				),
-				_ => (shader, vec![GpuMesh::LAYOUT, InstanceData::LAYOUT]),
+			let posed = follows && batch.posed.is_some();
+			let mut conditions = Vec::new();
+			if posed {
+				conditions.push(("posed", true));
+			}
+			if batch.fade != Fade::Whole {
+				conditions.push(("fade", true));
+			}
+			let shader = if conditions.is_empty() {
+				shader
+			} else {
+				let Some(shader) = ctx.cache.named_shader_with(shaders::DEPTH_PREPASS, &conditions) else {
+					continue;
+				};
+				shader
+			};
+			let vertex_buffers = if posed {
+				vec![GpuMesh::SHAPE_LAYOUT, InstanceData::LAYOUT, PosedMesh::BEFORE_LAYOUT]
+			} else {
+				vec![GpuMesh::LAYOUT, InstanceData::LAYOUT]
 			};
 			let key = PipelineKey {
 				layouts: vec![layout_id, material_layout],
