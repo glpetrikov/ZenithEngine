@@ -28,6 +28,7 @@ pub mod graph;
 mod ik;
 mod layers;
 mod locomotion;
+mod lod;
 mod mask;
 mod motion;
 mod ozz;
@@ -50,6 +51,7 @@ pub use curves::{TrackValue, UserTrack};
 pub use footing::{Footing, Ground, GroundHit, GroundRay};
 pub use graph::AnimatorGraph;
 pub use locomotion::{Drive, Locomotion, LocomotionState, parameter};
+pub use lod::{AnimationLod, Detail};
 pub use mask::MaskJoint;
 pub use motion::{ClipRef, Line, LinePoint, Motion, Plane, PlanePoint};
 pub use player::{AnimationClock, AnimationEvent, AnimationEvents, AnimatorState, Skeleton};
@@ -81,6 +83,7 @@ pub fn insert_resources(world: &mut World) {
 	world.init_resource::<RigCache>();
 	world.init_resource::<AnimationClock>();
 	world.init_resource::<AnimationEvents>();
+	world.init_resource::<AnimationLod>();
 }
 
 /// Gives `world` what the systems need. It outlives `clear_world`.
@@ -88,6 +91,7 @@ pub fn install(world: &mut zenith_world::World) {
 	world.keep_resource::<RigCache>();
 	world.keep_resource::<AnimationClock>();
 	world.keep_resource::<AnimationEvents>();
+	world.keep_resource::<AnimationLod>();
 	insert_resources(world.world_mut());
 }
 
@@ -103,6 +107,7 @@ pub fn add_systems(schedule: &mut Schedule) {
 		(
 			player::follow,
 			player::tick,
+			lod::measure,
 			locomotion::walk,
 			player::choose,
 			player::go_on,

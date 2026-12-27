@@ -3,7 +3,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use bevy_ecs::resource::Resource;
-use glam::Mat4;
+use glam::{Mat4, Vec3};
 use zenith_error::{ZResult, ZenithError};
 use zenith_filesystem::Project;
 use zenith_renderer::assets::{AssetId, AssetKind, AssetRegistry, import::rig::Rig, load};
@@ -26,13 +26,27 @@ pub struct LoadedRig {
 	names: HashMap<String, usize>,
 	/// The left ankle and the right one, as their names tell.
 	feet: Option<[usize; 2]>,
+	/// The middle of its joints at rest, and how far they reach from there.
+	pub ball: (Vec3, f32),
+	/// The skeleton this one is a part of.
+	whole: Option<Whole>,
+}
+
+/// The skeleton of which another one leaves out joints.
+struct Whole {
+	rig: Arc<LoadedRig>,
+	/// For each of its joints: the number in the smaller one, if it is there.
+	kept: Vec<Option<usize>>,
 }
 
 impl LoadedRig {
 	pub fn new(rig: Rig) -> ZResult<Self> {
+		let rest = rig.rest();
 		Ok(Self {
 			skeleton: Skeleton::new(&rig.joints)?,
-			rest: rig.rest(),
+			ball: ball(&rest),
+			whole: None,
+			rest,
 			names: rig
 				.joints
 				.iter()
@@ -47,6 +61,79 @@ impl LoadedRig {
 
 	pub fn joint(&self, name: &str) -> Option<usize> {
 		self.names.get(name).copied()
+	}
+
+	/// `whole` without its small joints: those that are, with all that hangs on
+	/// them, no more than `small` meters from the joint above them. `None`: it
+	/// has none.
+	fn without_small(whole: &Arc<Self>, small: f32) -> ZResult<Option<Self>> {
+		let joints = &whole.rig.joints;
+		let place = |at: usize| whole.rest[at].w_axis.truncate();
+		// How far away what hangs on each joint is from the one above it. The
+		// children come after their parents.
+		let mut under = vec![0.0_f32; joints.len()];
+		let mut away = vec![0.0_f32; joints.len()];
+		for (at, joint) in joints.iter().enumerate().rev() {
+			if let Some(parent) = joint.parent {
+				away[at] = place(at).distance(place(parent)) + under[at];
+				under[parent] = under[parent].max(away[at]);
+			}
+		}
+		let stays = |at: usize| {
+			let name = joints[at].name.to_ascii_lowercase();
+			let on_a_foot = whole.feet.is_some_and(|feet| {
+				feet.contains(&at) || joints[at].parent.is_some_and(|parent| feet.contains(&parent))
+			});
+			on_a_foot || name.contains("head") || name.contains("neck")
+		};
+		let mut kept: Vec<Option<usize>> = Vec::with_capacity(joints.len());
+		let mut left = Vec::new();
+		for (at, joint) in joints.iter().enumerate() {
+			let parent = joint.parent.map(|parent| kept[parent]);
+			let stays = match parent {
+				None => true,
+				Some(None) => false,
+				Some(Some(_)) => away[at] > small || stays(at),
+			};
+			kept.push(stays.then_some(left.len()));
+			if stays {
+				let mut joint = joint.clone();
+				joint.parent = parent.flatten();
+				left.push(joint);
+			}
+		}
+		if left.len() == joints.len() {
+			return Ok(None);
+		}
+		let mut rig = Self::new(Rig {
+			joints: left,
+			bones: Vec::new(),
+			morphs: whole.rig.morphs.clone(),
+			clips: Vec::new(),
+			root: whole.rig.root,
+		})?;
+		rig.whole = Some(Whole {
+			rig: Arc::clone(whole),
+			kept,
+		});
+		Ok(Some(rig))
+	}
+
+	/// The skeleton with all joints, and where they are when those of this one
+	/// are at `joints`: the others are as they are at rest.
+	pub fn whole(self: &Arc<Self>, joints: Vec<Mat4>) -> (Arc<Self>, Vec<Mat4>) {
+		let Some(whole) = &self.whole else {
+			return (Arc::clone(self), joints);
+		};
+		let mut all: Vec<Mat4> = Vec::with_capacity(whole.kept.len());
+		for (joint, kept) in whole.rig.rig.joints.iter().zip(&whole.kept) {
+			let matrix = kept.and_then(|kept| joints.get(kept).copied()).unwrap_or_else(|| {
+				let above = joint.parent.map_or(whole.rig.rig.root, |parent| all[parent]);
+				above * joint.rest.matrix()
+			});
+			all.push(matrix);
+		}
+		(Arc::clone(&whole.rig), all)
 	}
 
 	/// The joint `count` steps up from `joint`.
@@ -67,6 +154,18 @@ impl LoadedRig {
 			None => self.feet,
 		}
 	}
+}
+
+/// The middle of the box around the joints, and how far away its corners are.
+/// The skin goes a bit further than the joints.
+fn ball(rest: &[Mat4]) -> (Vec3, f32) {
+	const SKIN: f32 = 1.1;
+	let places = || rest.iter().map(|joint| joint.w_axis.truncate());
+	let Some(first) = places().next() else {
+		return (Vec3::ZERO, 0.0);
+	};
+	let (min, max) = places().fold((first, first), |(min, max), at| (min.min(at), max.max(at)));
+	(min.midpoint(max), min.distance(max) * 0.5 * SKIN)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -113,11 +212,19 @@ pub struct Assets<'a> {
 	pub registry: Option<&'a AssetRegistry>,
 }
 
+/// The skeleton of a model that is moved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Body {
+	pub model: AssetId,
+	/// With its small joints ([`crate::AnimationLod`]).
+	pub whole: bool,
+}
+
 /// What says which clip is played on which skeleton.
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct ClipKey {
 	/// The model that moves.
-	model: AssetId,
+	model: Body,
 	/// The model the clip is in.
 	source: AssetId,
 	retarget: Option<AssetId>,
@@ -133,6 +240,10 @@ struct ClipKey {
 #[derive(Resource, Default)]
 pub struct RigCache {
 	rigs: HashMap<AssetId, Option<Arc<LoadedRig>>>,
+	/// The skeletons without their small joints.
+	small: HashMap<AssetId, Option<Arc<LoadedRig>>>,
+	/// How small the joints are that they are without.
+	small_joint: f32,
 	clips: HashMap<ClipKey, Option<Arc<Baked>>>,
 	graphs: HashMap<AssetId, File<AnimatorGraph>>,
 	tables: HashMap<AssetId, File<Retarget>>,
@@ -280,7 +391,8 @@ impl RigCache {
 	/// The model `id` changed: it is read again.
 	pub fn invalidate(&mut self, id: AssetId) {
 		self.rigs.remove(&id);
-		self.clips.retain(|key, _| key.model != id && key.source != id);
+		self.small.remove(&id);
+		self.clips.retain(|key, _| key.model.model != id && key.source != id);
 		self.generation += 1;
 	}
 
@@ -302,6 +414,7 @@ impl RigCache {
 	/// Everything is read again.
 	pub fn clear(&mut self) {
 		self.rigs.clear();
+		self.small.clear();
 		self.clips.clear();
 		self.graphs.clear();
 		self.tables.clear();
@@ -351,13 +464,41 @@ impl RigCache {
 		loaded
 	}
 
+	/// Joints up to `small` meters are left out of the skeletons that are not
+	/// whole.
+	pub fn set_small_joint(&mut self, small: f32) {
+		if self.small_joint.to_bits() != small.to_bits() {
+			self.small_joint = small;
+			self.small.clear();
+			self.clips.retain(|key, _| key.model.whole);
+			self.generation += 1;
+		}
+	}
+
+	/// The skeleton `body`. `None`: the model has none.
+	pub fn body(&mut self, assets: Assets<'_>, body: Body) -> Option<Arc<LoadedRig>> {
+		let whole = self.rig(assets, body.model)?;
+		if body.whole {
+			return Some(whole);
+		}
+		let small = self.small_joint;
+		let cut = self.small.entry(body.model).or_insert_with(|| {
+			LoadedRig::without_small(&whole, small)
+				.map_err(|error| zenith_log::warn!("The model {} keeps its small joints: {error}", body.model))
+				.ok()
+				.flatten()
+				.map(Arc::new)
+		});
+		Some(cut.clone().unwrap_or(whole))
+	}
+
 	/// `clip` for the skeleton of `model`. `None`: it has no name, or it is not
 	/// there.
-	pub fn clip(&mut self, assets: Assets<'_>, model: AssetId, clip: &ClipRef, variant: Variant) -> Option<Arc<Baked>> {
+	pub fn clip(&mut self, assets: Assets<'_>, model: Body, clip: &ClipRef, variant: Variant) -> Option<Arc<Baked>> {
 		if clip.clip.is_empty() {
 			return None;
 		}
-		let source = clip.source.unwrap_or(model);
+		let source = clip.source.unwrap_or(model.model);
 		let key = ClipKey {
 			model,
 			source,
@@ -369,12 +510,8 @@ impl RigCache {
 		if let Some(known) = self.clips.get(&key) {
 			return known.clone();
 		}
-		let rig = self.rig(assets, model)?;
-		let source_rig = if source == model {
-			Some(Arc::clone(&rig))
-		} else {
-			self.rig(assets, source)
-		};
+		let rig = self.body(assets, model)?;
+		let source_rig = self.rig(assets, source);
 		let table = clip.retarget.and_then(|table| self.table(assets, table));
 		let baked = source_rig.and_then(|source_rig| bake(&rig, &source_rig, &key, table.as_deref(), &self.tolerance));
 		self.clips.insert(key, baked.clone());

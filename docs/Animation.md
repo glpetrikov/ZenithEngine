@@ -245,6 +245,31 @@ of the clips of the tests go. `RigCache::set_tolerance` changes it, also for sin
 joints (`Tolerance::joints`): a hand that holds something needs more, and with it all
 that is above it. `RigCache::keys` tells how many were there and are left.
 
+## Far away
+
+Two things get cheaper with the distance, each on its own.
+
+- The mesh: the levels of a model (`Name_LOD0`, `Name_LOD1`) turn into each other pixel
+  by pixel in `RenderSettings::lod_fade` seconds (0.3). Only then are both drawn. After a
+  cut of the camera, and while the time stands still, the change is made at once.
+- The pose: the resource `AnimationLod` says by the size on the screen how often the pose
+  is made and whether the small joints (fingers, the jaw, helpers of the skin) and the goals
+  are done. The time, the events and the root motion go on in every frame, so a game does
+  not depend on the camera. Between two poses the GPU has nothing to do either.
+
+| Share of the height | Pose | Small joints | Goals and feet |
+|---|---|---|---|
+| over 0.15 | each frame | yes | yes |
+| under 0.15 | each frame | at rest | yes |
+| under 0.08 | every 2nd | at rest | yes |
+| under 0.04 | every 4th | at rest | yes |
+| under 0.02 | every 8th | at rest | no |
+
+All joints can still be asked for and held on to: those that are left out stand as they do
+at rest. The camera that sees a body best counts. A body behind the camera is as large as
+one in front of it: its shadow may be in sight. `AnimationLod::off()` does all the work for
+each body, for a film.
+
 ## What of ozz is there
 
 | Of ozz-animation (C++) | Here | Test |

@@ -1,6 +1,7 @@
 //! The systems on a world without a GPU.
 
 mod body;
+pub mod far;
 mod moving;
 mod retargeting;
 mod states;
@@ -24,10 +25,10 @@ const PERSON: AssetId = AssetId::from_bytes([2; 16]);
 #[derive(ScheduleLabel, Debug, Clone, PartialEq, Eq, Hash)]
 struct Frame;
 
-struct Stage {
-	world: World,
+pub struct Stage {
+	pub world: World,
 	schedule: Schedule,
-	entity: Entity,
+	pub entity: Entity,
 }
 
 impl Stage {
@@ -36,7 +37,7 @@ impl Stage {
 	}
 
 	/// The person of the tests, on its way along +z.
-	fn person(animator: Animator) -> ZResult<Self> {
+	pub fn person(animator: Animator) -> ZResult<Self> {
 		Self::with(PERSON, crate::person::rig(), animator)
 	}
 
@@ -58,18 +59,18 @@ impl Stage {
 		Ok(stage)
 	}
 
-	fn frame(&mut self, delta: f32) {
+	pub fn frame(&mut self, delta: f32) {
 		self.world.resource_mut::<Time>().advance(delta);
 		self.schedule.run(&mut self.world);
 	}
 
-	fn animator(&mut self, change: impl FnOnce(&mut Animator)) {
+	pub fn animator(&mut self, change: impl FnOnce(&mut Animator)) {
 		if let Some(mut animator) = self.world.get_mut::<Animator>(self.entity) {
 			change(&mut animator);
 		}
 	}
 
-	fn get<T: bevy_ecs::component::Component>(&self) -> ZResult<&T> {
+	pub fn get<T: bevy_ecs::component::Component>(&self) -> ZResult<&T> {
 		self.world
 			.get::<T>(self.entity)
 			.ok_or_else(|| ZenithError::Other(format!("no {}", std::any::type_name::<T>())))
@@ -92,7 +93,7 @@ impl Stage {
 		Ok(joint.y_axis.truncate().normalize())
 	}
 
-	fn position(&self) -> ZResult<DVec3> {
+	pub fn position(&self) -> ZResult<DVec3> {
 		Ok(self.get::<Transform>()?.position)
 	}
 }

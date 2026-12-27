@@ -19,7 +19,7 @@ use glam::{DVec3, Mat4, Quat, Vec3, Vec4};
 use zenith_components::{IsActive, Name, Time, Transform};
 use zenith_renderer::{
 	ProjectRes,
-	assets::{AssetId, AssetRegistry},
+	assets::AssetRegistry,
 	components::{Model, Pose as ModelPose},
 	places::{Place, Placed, Places},
 };
@@ -33,10 +33,11 @@ use crate::{
 	ik::{self, Bent, GoalState, turn_of},
 	layers::{self, Cover, LayerState},
 	locomotion::{Locomotion, LocomotionState},
+	lod::{AnimationLod, Work},
 	motion::Motion,
 	ozz::Pose,
 	playing::{Part, Passed, Playing},
-	rigs::{Assets, LoadedRig, RigCache},
+	rigs::{Assets, Body, LoadedRig, RigCache},
 	states::{GraphRun, LayerRun, triggers, value},
 };
 
@@ -62,6 +63,8 @@ pub struct AnimationEvents(pub Vec<AnimationEvent>);
 #[derive(Resource, Default)]
 pub struct AnimationClock {
 	now: Option<f64>,
+	/// Goes up with every frame.
+	frame: u32,
 	/// How long the frame is, in seconds.
 	step: f32,
 }
@@ -71,14 +74,21 @@ impl AnimationClock {
 	pub const fn step(&self) -> f32 {
 		self.step
 	}
+
+	pub const fn frame(&self) -> u32 {
+		self.frame
+	}
 }
 
 /// Where the clips of an [`Animator`] are. The systems add it.
 #[derive(Component, Default)]
 pub struct AnimatorState {
-	model: Option<AssetId>,
+	model: Option<Body>,
 	generation: u64,
+	/// The skeleton the clips move: far away it is without small joints.
 	rig: Option<Arc<LoadedRig>>,
+	/// How much is done for it, by how far away it is.
+	pub work: Work,
 	/// The joints of the two ankles.
 	feet: Option<[usize; 2]>,
 	/// Its first layers are those of the graph.
@@ -170,6 +180,12 @@ impl AnimatorState {
 		}
 	}
 
+	/// The middle of the body in the space of the model, and how far it
+	/// reaches.
+	pub(crate) fn ball(&self) -> Option<(Vec3, f32)> {
+		self.rig.as_ref().map(|rig| rig.ball)
+	}
+
 	fn newest(&self, layer: usize) -> Option<&Playing> {
 		self.layers.get(layer)?.newest()
 	}
@@ -243,13 +259,14 @@ pub fn tick(time: Option<Res<Time>>, mut clock: ResMut<AnimationClock>, mut even
 		.replace(now)
 		.map_or(0.0, |before| (now - before).max(0.0) as f32);
 	clock.step = step;
+	clock.frame = clock.frame.wrapping_add(1);
 }
 
 /// What new motions are made of.
 struct Loader<'a> {
 	cache: &'a mut RigCache,
 	assets: Assets<'a>,
-	model: AssetId,
+	model: Body,
 	rig: Arc<LoadedRig>,
 	feet: Option<[usize; 2]>,
 	/// The clips move the entity.
@@ -281,6 +298,7 @@ pub fn choose(
 	clock: Res<AnimationClock>,
 	project: Option<Res<ProjectRes>>,
 	registry: Option<Res<AssetRegistry>>,
+	lod: Option<Res<AnimationLod>>,
 	mut cache: ResMut<RigCache>,
 	mut animated: Query<(&Model, &mut Animator, &mut AnimatorState, Option<&IsActive>)>,
 ) {
@@ -295,15 +313,20 @@ pub fn choose(
 		registry: registry.as_deref(),
 	};
 	cache.look(assets);
+	cache.set_small_joint(lod.map_or(0.0, |lod| lod.small_joint));
 	for (model, mut animator, mut state, is_active) in &mut animated {
 		if !active(is_active) {
 			continue;
 		}
 		let graph = animator.graph.and_then(|graph| cache.graph(assets, graph));
-		let mut same = state.model == Some(model.mesh) && state.generation == cache.generation;
+		let model = Body {
+			model: model.mesh,
+			whole: state.work.detail.small_joints,
+		};
+		let mut same = state.model == Some(model) && state.generation == cache.generation;
 		let state = &mut *state;
 		if !same {
-			bind(state, model.mesh, &mut cache, assets);
+			bind(state, model, &mut cache, assets);
 		}
 		let Some(rig) = state.rig.clone() else {
 			continue;
@@ -317,7 +340,7 @@ pub fn choose(
 		let mut loader = Loader {
 			cache: &mut cache,
 			assets,
-			model: model.mesh,
+			model,
 			rig,
 			feet: state.feet,
 			root_motion: animator.root_motion,
@@ -358,14 +381,14 @@ pub fn choose(
 }
 
 /// `state` is for the rig of `model` from now on.
-fn bind(state: &mut AnimatorState, model: AssetId, cache: &mut RigCache, assets: Assets<'_>) {
+fn bind(state: &mut AnimatorState, model: Body, cache: &mut RigCache, assets: Assets<'_>) {
 	// The clips stay where they are when a model is read again.
-	if state.model != Some(model) {
+	if state.model.is_none_or(|before| before.model != model.model) {
 		state.layers.clear();
 		state.goals.clear();
 		state.graph = None;
 	}
-	state.rig = cache.rig(assets, model);
+	state.rig = cache.body(assets, model);
 	// It is not there yet: another try with the next frame.
 	state.model = (state.rig.is_some() || assets.project.is_some()).then_some(model);
 	state.generation = cache.generation;
@@ -385,7 +408,7 @@ fn rebind(
 	playing: &mut Playing,
 	variant: Variant,
 	rig: &LoadedRig,
-	model: AssetId,
+	model: Body,
 	cache: &mut RigCache,
 	assets: Assets<'_>,
 ) {
@@ -673,10 +696,13 @@ pub fn go_on(
 				return;
 			};
 			let step = if animator.playing { step * animator.speed } else { 0.0 };
-			if step.abs() <= 0.0 && !state.moved {
+			if step.abs() <= 0.0 && !state.moved && !state.work.behind {
 				return;
 			}
 			state.went = advance(animator, state, step);
+			state.work.behind = true;
+			// What was changed from outside is seen at once.
+			state.work.due |= state.moved;
 			let moved = body.map_or(state.went, |(body, now)| body.lets(now, state.went));
 			if let Some(mut transform) = transform
 				&& moved != Moved::default()
@@ -686,6 +712,9 @@ pub fn go_on(
 				transform.position += way;
 				transform.orientation = (transform.orientation * Quat::from_rotation_y(moved.yaw)).normalize();
 			}
+			if !state.work.due {
+				return;
+			}
 			if let Err(error) = mix(state, &rig) {
 				zenith_log::warn!("{entity} is not animated any more: {error}");
 				state.rig = None;
@@ -693,6 +722,7 @@ pub fn go_on(
 			}
 			state.fresh = true;
 			state.moved = false;
+			state.work.behind = false;
 		});
 }
 
@@ -831,6 +861,13 @@ pub fn pose(
 				}
 				return;
 			};
+			state.work.waited += step;
+			if !state.work.due {
+				return;
+			}
+			let step = std::mem::take(&mut state.work.waited);
+			let ik = ik.filter(|_| state.work.detail.ik);
+			let footing = footing.filter(|_| state.work.detail.ik);
 			let goals = ik.map_or(&[][..], |ik| &ik.goals);
 			let footing = footing
 				.zip(ground)
@@ -847,6 +884,7 @@ pub fn pose(
 					return;
 				}
 			};
+			let (rig, joints) = rig.whole(joints);
 			// The renderer sees that nothing moved by the pose being the same
 			// one.
 			if out.bones.len() != rig.rig.bones.len()
