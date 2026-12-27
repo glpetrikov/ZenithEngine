@@ -74,17 +74,22 @@ pub(crate) const fn pixels(value: f32) -> u32 {
 pub(crate) enum ResolvedSize {
 	/// A share of the view, as the bits of an `f32` (so it can be a key).
 	View(u32),
+	/// The same of the view at its full size, not scaled by the setting.
+	Full(u32),
 	Absolute(u32, u32),
 }
 
 impl ResolvedSize {
-	/// In pixels, for a view of `size`; at least 1 a side.
-	pub(crate) fn pixels(self, (width, height): (u32, u32)) -> (u32, u32) {
+	/// In pixels, for a view whose scene is drawn with `scene` pixels and that
+	/// is `full` itself; at least 1 a side.
+	pub(crate) fn pixels(self, scene: (u32, u32), full: (u32, u32)) -> (u32, u32) {
+		let share = |(width, height): (u32, u32), bits| {
+			let scale = f32::from_bits(bits);
+			(pixels(width as f32 * scale), pixels(height as f32 * scale))
+		};
 		match self {
-			Self::View(bits) => {
-				let scale = f32::from_bits(bits);
-				(pixels(width as f32 * scale), pixels(height as f32 * scale))
-			}
+			Self::View(bits) => share(scene, bits),
+			Self::Full(bits) => share(full, bits),
 			Self::Absolute(width, height) => (width.max(1), height.max(1)),
 		}
 	}
@@ -644,7 +649,6 @@ impl<'a> Compiler<'a> {
 		ResourceId(self.resources.len() - 1)
 	}
 
-	/// The size of a texture the output `output` of `id` creates.
 	/// The size in bytes of a buffer the output `output` of `id` creates.
 	fn buffer_bytes(&mut self, id: NodeId, output: &str, size: &BufferSize) -> u64 {
 		match size {
@@ -673,9 +677,27 @@ impl<'a> Compiler<'a> {
 		}
 	}
 
+	/// Whether a texture that `id` reads is as large as the view, not as the
+	/// scene: what is made out of it is that large too.
+	fn reads_full(&self, id: NodeId) -> bool {
+		self.inputs.iter().any(|((node, _), (resource, _))| {
+			*node == id
+				&& matches!(
+					self.resources[resource.0].kind,
+					ResourceKind::Texture {
+						size: ResolvedSize::Full(_),
+						..
+					}
+				)
+		})
+	}
+
+	/// The size of a texture the output `output` of `id` creates.
 	fn size(&mut self, id: NodeId, output: &str, rule: &SizeRule) -> ResolvedSize {
 		match rule {
+			SizeRule::View { scale } if self.reads_full(id) => ResolvedSize::Full(scale.to_bits()),
 			SizeRule::View { scale } => ResolvedSize::View(scale.to_bits()),
+			SizeRule::Full => ResolvedSize::Full(1.0_f32.to_bits()),
 			SizeRule::Absolute(width, height) => ResolvedSize::Absolute(*width, *height),
 			SizeRule::FromParam(name) => match self.params.get(&id).and_then(|p| p.get(name)) {
 				Some(ParamValue::Int(side)) => {

@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/surface 6
+// zenith-shader: Zenith/surface 7
 // The material (group 1) and what its textures say about a point.
 //
 // A material is compiled with the parts it uses, and pays for no other. The
@@ -73,6 +73,8 @@ struct Place {
 	// To the camera, and how far it is in meters.
 	view: vec3<f32>,
 	distance: f32,
+	// What is added to the level the textures are read at (`Camera.origin.w`).
+	bias: f32,
 	@if(tangents) tangent: vec3<f32>,
 	@if(tangents) bitangent: vec3<f32>,
 	@if(vertex_color || layer) color: vec4<f32>,
@@ -106,6 +108,7 @@ fn is_cut(uv: vec2<f32>) -> bool {
 // Where the textures are read.
 struct Look {
 	@if(!triplanar) uv: vec2<f32>,
+	@if(!triplanar && !parallax) bias: f32,
 	// How the uv change from a pixel to the next, without the jumps of the depth.
 	@if(parallax) uv_dx: vec2<f32>,
 	@if(parallax) uv_dy: vec2<f32>,
@@ -180,9 +183,12 @@ fn look_at(place: Place) -> Look {
 	@if(!triplanar) {
 		at.uv = place.uv;
 	}
+	@if(!triplanar && !parallax) {
+		at.bias = place.bias;
+	}
 	@if(parallax) {
-		at.uv_dx = dpdx(place.uv);
-		at.uv_dy = dpdy(place.uv);
+		at.uv_dx = dpdx(place.uv) * exp2(place.bias);
+		at.uv_dy = dpdy(place.uv) * exp2(place.bias);
 		at.uv = sunk_uv(place, at.uv_dx, at.uv_dy);
 	}
 	@if(tangents) {
@@ -192,8 +198,8 @@ fn look_at(place: Place) -> Look {
 	@if(triplanar) {
 		let tiles = material.planar.x;
 		at.place = place.planar * tiles;
-		at.dx = place.planar_dx * tiles;
-		at.dy = place.planar_dy * tiles;
+		at.dx = place.planar_dx * tiles * exp2(place.bias);
+		at.dy = place.planar_dy * tiles * exp2(place.bias);
 		let normal = place.normal * place.axes;
 		at.side = select(vec3<f32>(-1.0), vec3<f32>(1.0), normal >= vec3<f32>(0.0));
 		// A side that is seen at a steep angle does not count, and is not read.
@@ -261,7 +267,7 @@ fn read_map(map: texture_2d<f32>, map_sampler: sampler, at: Look, scale: vec2<f3
 		return textureSampleGrad(map, map_sampler, at.uv * scale, at.uv_dx * scale, at.uv_dy * scale);
 	}
 	@if(!triplanar && !parallax) {
-		return textureSample(map, map_sampler, at.uv * scale);
+		return textureSampleBias(map, map_sampler, at.uv * scale, at.bias);
 	}
 }
 

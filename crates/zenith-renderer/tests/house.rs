@@ -187,15 +187,19 @@ fn lower_the_sun(scene: &mut Scene, height: f32) {
 /// `house-<camera>-editor.png`; with `HOUSE_CAMERA=Room` only one is drawn;
 /// with `HOUSE_COMPRESSION=off` the textures are not compressed;
 /// `HOUSE_SUN=6` puts the sun 6 degrees over the horizon in a sky that is made
-/// from it (`house-<camera>-sun.png`); `HOUSE_PASSES=all` tells the time of all
+/// from it (`house-<camera>-sun.png`); `HOUSE_SCALE=67` draws the scene with 67
+/// percent of the pixels a side (`house-<camera>-67.png`) and `HOUSE_SIZE=1080`
+/// the picture with that many lines; `HOUSE_PASSES=all` tells the time of all
 /// passes, not of the slowest.
 #[test]
 #[ignore = "writes pictures to look at"]
 fn write_house_pictures() {
-	const SIZE: (u32, u32) = (1280, 720);
 	let Some(mut scene) = scene() else {
 		return;
 	};
+	let lines = std::env::var("HOUSE_SIZE").ok().and_then(|lines| lines.parse().ok());
+	let lines: u32 = lines.unwrap_or(720);
+	let size = (lines * 16 / 9, lines);
 	let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp");
 	std::fs::create_dir_all(folder).expect("the folder");
 	let timings = GpuTimings::default();
@@ -203,8 +207,13 @@ fn write_house_pictures() {
 	let editor = std::env::var("HOUSE_GRAPH").is_ok_and(|graph| graph == "editor");
 	let only = std::env::var("HOUSE_CAMERA").ok();
 	let plain = std::env::var("HOUSE_COMPRESSION").is_ok_and(|compression| compression == "off");
+	let scale: u32 = std::env::var("HOUSE_SCALE")
+		.ok()
+		.and_then(|scale| scale.parse().ok())
+		.unwrap_or(100);
 	scene.world.world_mut().insert_resource(RenderSettings {
 		texture_compression: !plain,
+		render_scale: scale,
 		..RenderSettings::default()
 	});
 	let sun: Option<f32> = std::env::var("HOUSE_SUN").ok().and_then(|height| height.parse().ok());
@@ -230,7 +239,7 @@ fn write_house_pictures() {
 			}
 			camera.target = CameraTarget::Texture {
 				id: target,
-				size: SIZE.into(),
+				size: size.into(),
 			};
 		}
 		let start = Instant::now();
@@ -253,18 +262,19 @@ fn write_house_pictures() {
 			.resource::<RenderTargets>()
 			.texture_target(target)
 			.expect("the camera has drawn");
-		let mut picture = image::RgbImage::new(SIZE.0, SIZE.1);
+		let mut picture = image::RgbImage::new(size.0, size.1);
 		for (pixel, color) in picture.pixels_mut().zip(scene.image()) {
 			*pixel = image::Rgb([color[0], color[1], color[2]]);
 		}
-		let end = if editor {
-			"-editor"
+		let mut name = wanted.replace("Camera ", "").to_lowercase();
+		if editor {
+			name += "-editor";
 		} else if sun.is_some() {
-			"-sun"
-		} else {
-			""
-		};
-		let name = wanted.replace("Camera ", "").to_lowercase() + end;
+			name += "-sun";
+		}
+		if scale != 100 {
+			name = format!("{name}-{scale}");
+		}
 		picture
 			.save(format!("{folder}/house-{name}.png"))
 			.expect("write the picture");

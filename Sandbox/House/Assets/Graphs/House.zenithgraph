@@ -303,7 +303,7 @@
     },
     {
       "id": 27,
-      "pass": "zenith.taa",
+      "pass": "zenith.upscale",
       "editor": {
         "pos": [
           1550.0,
@@ -413,6 +413,16 @@
         "pos": [
           1700,
           180
+        ]
+      }
+    },
+    {
+      "id": 38,
+      "pass": "zenith.motion",
+      "editor": {
+        "pos": [
+          1400,
+          520
         ]
       }
     }
@@ -740,8 +750,8 @@
     },
     {
       "from": [
-        17,
-        "resolved_depth"
+        27,
+        "full_depth"
       ],
       "to": [
         23,
@@ -1140,8 +1150,8 @@
     },
     {
       "from": [
-        17,
-        "resolved_depth"
+        27,
+        "full_depth"
       ],
       "to": [
         36,
@@ -1186,6 +1196,36 @@
       "to": [
         29,
         "hdr"
+      ]
+    },
+    {
+      "from": [
+        19,
+        "visible"
+      ],
+      "to": [
+        38,
+        "meshes"
+      ]
+    },
+    {
+      "from": [
+        17,
+        "resolved_depth"
+      ],
+      "to": [
+        38,
+        "depth"
+      ]
+    },
+    {
+      "from": [
+        38,
+        "motion"
+      ],
+      "to": [
+        27,
+        "motion"
       ]
     }
   ]

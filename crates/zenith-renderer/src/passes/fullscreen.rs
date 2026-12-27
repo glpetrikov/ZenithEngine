@@ -52,6 +52,9 @@ pub enum Target {
 	/// The same, but the step goes over what is in it: the color of the shader
 	/// is multiplied by its alpha already.
 	Over(&'static str),
+	/// The depth output of the node: the shader gives a `frag_depth` and no
+	/// color.
+	Depth(&'static str),
 	/// A texture of the pass itself; `true`: it is cleared first.
 	View(wgpu::TextureView, bool),
 }
@@ -220,6 +223,16 @@ impl Steps {
 		{
 			state.blend = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
 		}
+		if matches!(target, Target::Depth(_)) {
+			key.targets.clear();
+			key.depth_stencil = Some(wgpu::DepthStencilState {
+				format: desc.format,
+				depth_write_enabled: Some(true),
+				depth_compare: Some(wgpu::CompareFunction::Always),
+				stencil: wgpu::StencilState::default(),
+				bias: wgpu::DepthBiasState::default(),
+			});
+		}
 		let pipeline = ctx.cache.pipeline(&key);
 		self.0.push(Step {
 			pipeline,
@@ -249,6 +262,9 @@ impl Steps {
 				Target::Slot(slot) | Target::Over(slot) => ctx
 					.begin_render_pass(label, &[(slot, wgpu::Color::BLACK)], None)
 					.ok_or_else(|| zenith_error::ZenithError::Other(format!("{label}: the target is not bound")))?,
+				Target::Depth(slot) => ctx
+					.begin_render_pass(label, &[], Some(slot))
+					.ok_or_else(|| zenith_error::ZenithError::Other(format!("{label}: the depth is not bound")))?,
 				Target::View(view, clear) => ctx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
 					label: Some(label),
 					color_attachments: &[Some(wgpu::RenderPassColorAttachment {

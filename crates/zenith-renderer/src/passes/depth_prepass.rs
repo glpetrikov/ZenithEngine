@@ -28,7 +28,7 @@ use super::{
 };
 use crate::{
 	assets::AssetId,
-	cache::{GpuMesh, LayoutId, PipelineId, PipelineKey, PosedMesh},
+	cache::{GpuCache, GpuMesh, LayoutId, PipelineId, PipelineKey, PosedMesh},
 	graph::{
 		ExecContext, InitContext, InputDesc, OutputDesc, PassAction, PassCategory, PassDesc, PrepareContext,
 		RenderPass, SlotKind, TextureDesc, pass::data,
@@ -57,6 +57,19 @@ const LAZY: [(&str, wgpu::TextureFormat); 4] = [
 	("gloss", NORMAL_FORMAT),
 ];
 
+/// How [`PrepassItems`] are drawn.
+pub(super) struct PrepassDraw {
+	/// The layout of group 0.
+	pub layout: LayoutId,
+	/// The fragment entry of `depth_prepass.wesl`.
+	pub entry: &'static str,
+	pub targets: Vec<Option<wgpu::ColorTargetState>>,
+	pub depth_stencil: Option<wgpu::DepthStencilState>,
+	pub samples: u32,
+	/// The entry says how the pixels moved.
+	pub moves: bool,
+}
+
 struct DrawItem {
 	pipeline: PipelineId,
 	/// The place of the batch in the list.
@@ -70,11 +83,128 @@ struct DrawItem {
 	instances: std::ops::Range<u32>,
 }
 
+/// The meshes of a list, drawn with `depth_prepass.wesl`.
+#[derive(Default)]
+pub(super) struct PrepassItems(Vec<DrawItem>);
+
+impl PrepassItems {
+	pub(super) fn clear(&mut self) {
+		self.0.clear();
+	}
+
+	pub(super) const fn is_empty(&self) -> bool {
+		self.0.is_empty()
+	}
+
+	/// Finds the pipelines of `meshes`.
+	pub(super) fn prepare(&mut self, ctx: &mut PrepareContext<'_>, meshes: &MeshesData, draw: &PrepassDraw) {
+		self.0.clear();
+		let Some(shader) = ctx.cache.named_shader(shaders::DEPTH_PREPASS) else {
+			return;
+		};
+		// A model whose pose changes says where its vertices were the frame
+		// before, which only the velocity asks for. One whose pose stays moves
+		// as a whole, like all the others.
+		let material_layout = ctx.cache.material_layout();
+		for (index, batch) in meshes.list.batches.iter().enumerate() {
+			let Some(material) = ctx.cache.material(batch.material) else {
+				continue;
+			};
+			if ctx.cache.mesh(batch.mesh).is_none() {
+				continue;
+			}
+			let double_sided = material.double_sided;
+			let posed = draw.moves
+				&& batch
+					.posed
+					.and_then(|entity| ctx.cache.posed(entity))
+					.is_some_and(PosedMesh::is_moving);
+			let mut conditions = Vec::new();
+			if posed {
+				conditions.push(("posed", true));
+			}
+			if batch.fade != Fade::Whole {
+				conditions.push(("fade", true));
+			}
+			let shader = if conditions.is_empty() {
+				shader
+			} else {
+				let Some(shader) = ctx.cache.named_shader_with(shaders::DEPTH_PREPASS, &conditions) else {
+					continue;
+				};
+				shader
+			};
+			let vertex_buffers = if posed {
+				vec![GpuMesh::SHAPE_LAYOUT, InstanceData::LAYOUT, PosedMesh::BEFORE_LAYOUT]
+			} else {
+				vec![GpuMesh::LAYOUT, InstanceData::LAYOUT]
+			};
+			let key = PipelineKey {
+				layouts: vec![draw.layout, material_layout],
+				vertex_buffers,
+				fragment_entry: Some(draw.entry),
+				targets: draw.targets.clone(),
+				depth_stencil: draw.depth_stencil.clone(),
+				primitive: wgpu::PrimitiveState {
+					cull_mode: (!double_sided).then_some(wgpu::Face::Back),
+					..wgpu::PrimitiveState::default()
+				},
+				multisample: wgpu::MultisampleState {
+					count: draw.samples,
+					..wgpu::MultisampleState::default()
+				},
+				..PipelineKey::new(shader, DEPTH_FORMAT)
+			};
+			let pipeline = ctx.cache.pipeline(&key);
+			self.0.push(DrawItem {
+				pipeline,
+				batch: index,
+				mesh: batch.mesh,
+				submeshes: batch.submeshes.clone(),
+				posed: batch.posed,
+				material: batch.material,
+				instances: batch.instances.clone(),
+			});
+		}
+	}
+
+	/// Records them. Group 0 is set.
+	pub(super) fn draw(&self, cache: &GpuCache, pass: &mut wgpu::RenderPass<'_>, meshes: &MeshesData) {
+		let Some(instances) = meshes.instances.as_ref() else {
+			return;
+		};
+		for item in &self.0 {
+			let (Some(pipeline), Some(mesh), Some(material)) = (
+				cache.get_pipeline(item.pipeline),
+				cache.mesh(item.mesh),
+				cache.material(item.material),
+			) else {
+				continue;
+			};
+			pass.set_pipeline(pipeline);
+			pass.set_bind_group(1, &material.bind_group, &[]);
+			cache.bind_mesh(pass, mesh, item.posed);
+			if let Some(posed) = item.posed.and_then(|entity| cache.posed(entity)) {
+				// Nothing reads it but the shader of the poses.
+				pass.set_vertex_buffer(2, posed.before.slice(..));
+			}
+			draw_batch(
+				pass,
+				mesh.drawn(&item.submeshes),
+				instances,
+				item.batch,
+				&item.instances,
+				meshes.indirect.as_ref(),
+			);
+		}
+	}
+}
+
 #[derive(Default)]
 pub struct DepthPrepass {
 	camera_layout: Option<LayoutId>,
 	group: Option<wgpu::BindGroup>,
-	items: Vec<DrawItem>,
+	items: PrepassItems,
 	/// Which of [`LAZY`] are made.
 	bound: [bool; 4],
 }
@@ -130,11 +260,10 @@ impl RenderPass for DepthPrepass {
 	fn prepare(&mut self, ctx: &mut PrepareContext<'_>) -> PassAction {
 		self.items.clear();
 		self.group = None;
-		let (Some(meshes), Some(camera), Some(layout_id), Some(shader)) = (
+		let (Some(meshes), Some(camera), Some(layout_id)) = (
 			ctx.data::<MeshesData>("meshes").cloned(),
 			ctx.data::<CameraData>("camera").cloned(),
 			self.camera_layout,
-			ctx.cache.named_shader(shaders::DEPTH_PREPASS),
 		) else {
 			return PassAction::Skip;
 		};
@@ -161,48 +290,13 @@ impl RenderPass for DepthPrepass {
 				resource: camera.buffer.as_entire_binding(),
 			}],
 		));
-		// A model whose pose changes says where its vertices were the frame
-		// before, which only the velocity asks for. One whose pose stays moves
-		// as a whole, like all the others.
-		let material_layout = ctx.cache.material_layout();
-		for (index, batch) in meshes.list.batches.iter().enumerate() {
-			let Some(material) = ctx.cache.material(batch.material) else {
-				continue;
-			};
-			if ctx.cache.mesh(batch.mesh).is_none() {
-				continue;
-			}
-			let double_sided = material.double_sided;
-			let posed = self.bound[1]
-				&& batch
-					.posed
-					.and_then(|entity| ctx.cache.posed(entity))
-					.is_some_and(PosedMesh::is_moving);
-			let mut conditions = Vec::new();
-			if posed {
-				conditions.push(("posed", true));
-			}
-			if batch.fade != Fade::Whole {
-				conditions.push(("fade", true));
-			}
-			let shader = if conditions.is_empty() {
-				shader
-			} else {
-				let Some(shader) = ctx.cache.named_shader_with(shaders::DEPTH_PREPASS, &conditions) else {
-					continue;
-				};
-				shader
-			};
-			let vertex_buffers = if posed {
-				vec![GpuMesh::SHAPE_LAYOUT, InstanceData::LAYOUT, PosedMesh::BEFORE_LAYOUT]
-			} else {
-				vec![GpuMesh::LAYOUT, InstanceData::LAYOUT]
-			};
-			let key = PipelineKey {
-				layouts: vec![layout_id, material_layout],
-				vertex_buffers,
-				fragment_entry: Some(entry),
-				targets: targets.clone(),
+		self.items.prepare(
+			ctx,
+			&meshes,
+			&PrepassDraw {
+				layout: layout_id,
+				entry,
+				targets,
 				depth_stencil: Some(wgpu::DepthStencilState {
 					format: DEPTH_FORMAT,
 					depth_write_enabled: Some(true),
@@ -210,35 +304,16 @@ impl RenderPass for DepthPrepass {
 					stencil: wgpu::StencilState::default(),
 					bias: wgpu::DepthBiasState::default(),
 				}),
-				primitive: wgpu::PrimitiveState {
-					cull_mode: (!double_sided).then_some(wgpu::Face::Back),
-					..wgpu::PrimitiveState::default()
-				},
-				multisample: wgpu::MultisampleState {
-					count: samples,
-					..wgpu::MultisampleState::default()
-				},
-				..PipelineKey::new(shader, DEPTH_FORMAT)
-			};
-			let pipeline = ctx.cache.pipeline(&key);
-			self.items.push(DrawItem {
-				pipeline,
-				batch: index,
-				mesh: batch.mesh,
-				submeshes: batch.submeshes.clone(),
-				posed: batch.posed,
-				material: batch.material,
-				instances: batch.instances.clone(),
-			});
-		}
+				samples,
+				moves: self.bound[1],
+			},
+		);
 		PassAction::Run
 	}
 
 	fn exec(&self, ctx: &mut ExecContext<'_>) -> ZResult<()> {
 		let cache = ctx.cache;
 		let meshes = ctx.data::<MeshesData>("meshes");
-		let instances = meshes.and_then(|meshes| meshes.instances.as_ref());
-		let indirect = meshes.and_then(|meshes| meshes.indirect.as_ref());
 		let clear = wgpu::Color::TRANSPARENT;
 		let mut colors: Vec<(&str, wgpu::Color)> = Vec::new();
 		for (bound, slot) in self.bound.into_iter().zip(LAZY.map(|(slot, _)| slot)) {
@@ -249,34 +324,11 @@ impl RenderPass for DepthPrepass {
 		let mut pass = ctx
 			.begin_render_pass("depth pre-pass", &colors, Some("depth"))
 			.ok_or_else(|| ZenithError::Other("the depth pre-pass: a texture is not bound".into()))?;
-		let (Some(group), Some(instances)) = (&self.group, instances) else {
+		let (Some(group), Some(meshes)) = (&self.group, meshes) else {
 			return Ok(());
 		};
 		pass.set_bind_group(0, group, &[]);
-		for item in &self.items {
-			let (Some(pipeline), Some(mesh), Some(material)) = (
-				cache.get_pipeline(item.pipeline),
-				cache.mesh(item.mesh),
-				cache.material(item.material),
-			) else {
-				continue;
-			};
-			pass.set_pipeline(pipeline);
-			pass.set_bind_group(1, &material.bind_group, &[]);
-			cache.bind_mesh(&mut pass, mesh, item.posed);
-			if let Some(posed) = item.posed.and_then(|entity| cache.posed(entity)) {
-				// Nothing reads it but the shader of the poses.
-				pass.set_vertex_buffer(2, posed.before.slice(..));
-			}
-			draw_batch(
-				&mut pass,
-				mesh.drawn(&item.submeshes),
-				instances,
-				item.batch,
-				&item.instances,
-				indirect,
-			);
-		}
+		self.items.draw(cache, &mut pass, meshes);
 		Ok(())
 	}
 }

@@ -542,14 +542,14 @@ impl CompiledGraph {
 		let samples = settings.samples();
 		let view_size = view.size();
 		// What the passes draw the scene into can be a share of the view (a
-		// setting); the target of the view is the size it is.
+		// setting), until a node brings it to the full size.
 		let scene_size = settings.scene_size(view_size);
 		let physical: Vec<(wgpu::TextureView, TextureInfo)> = self
 			.physical
 			.iter()
 			.map(|&(format, rule, msaa)| {
 				let format = format.resolve(view.target_format);
-				let (width, height) = rule.pixels(scene_size);
+				let (width, height) = rule.pixels(scene_size, view_size);
 				let count = if msaa { samples } else { 1 };
 				let key = TextureKey {
 					samples: count,
@@ -592,7 +592,7 @@ impl CompiledGraph {
 					..
 				} => {
 					let format = format.resolve(view.target_format);
-					let (width, height) = size.pixels(scene_size);
+					let (width, height) = size.pixels(scene_size, view_size);
 					let (current, last) = self.history.entry((view.key, index)).or_default().next(
 						frame.device,
 						format,

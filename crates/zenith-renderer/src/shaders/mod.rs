@@ -90,6 +90,12 @@ pub const FOG: &str = "Zenith/fog";
 pub const VOLUMETRIC_FOG: &str = "Zenith/volumetric_fog";
 /// Temporal anti-aliasing.
 pub const TAA: &str = "Zenith/taa";
+/// What the passes that go on with the last frame share.
+pub const TEMPORAL: &str = "Zenith/temporal";
+/// Scales the picture up from fewer pixels (`zenith.upscale`).
+pub const UPSCALE: &str = "Zenith/upscale";
+/// What makes the middle of a picture gray, in one pixel.
+pub const BRIGHTNESS: &str = "Zenith/brightness";
 /// Bloom and lens effects.
 pub const BLOOM: &str = "Zenith/bloom";
 /// Automatic exposure (compute).
@@ -128,7 +134,7 @@ pub const COMPRESS_SOURCE: &str = include_str!("compress.wesl");
 pub const MAGENTA: &str = "Zenith/magenta";
 
 /// The engine's copies, by name.
-pub const ENGINE: [(&str, &str); 51] = [
+pub const ENGINE: [(&str, &str); 54] = [
 	(COMMON, include_str!("common.wesl")),
 	(BRDF, include_str!("brdf.wesl")),
 	(SURFACE, include_str!("surface.wesl")),
@@ -162,6 +168,9 @@ pub const ENGINE: [(&str, &str); 51] = [
 	(SMAA, include_str!("smaa.wesl")),
 	(CMAA2, include_str!("cmaa2.wesl")),
 	(TAA, include_str!("taa.wesl")),
+	(TEMPORAL, include_str!("temporal.wesl")),
+	(UPSCALE, include_str!("upscale.wesl")),
+	(BRIGHTNESS, include_str!("brightness.wesl")),
 	(AO, include_str!("ao.wesl")),
 	(COLOR_GRADE, include_str!("color_grade.wesl")),
 	(MOTION_BLUR, include_str!("motion_blur.wesl")),

@@ -12,9 +12,9 @@ use std::sync::{
 
 use zenith_error::ZResult;
 
-use crate::graph::{
-	ExecContext, OutputDesc, PassAction, PassCategory, PassDesc, PrepareContext, RenderPass, pass::data,
-	viewport_pixels,
+use crate::{
+	RenderSettings,
+	graph::{ExecContext, OutputDesc, PassAction, PassCategory, PassDesc, PrepareContext, RenderPass, pass::data},
 };
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -58,7 +58,12 @@ impl RenderPass for LastFrame {
 	}
 
 	fn prepare(&mut self, ctx: &mut PrepareContext<'_>) -> PassAction {
-		let [_, _, width, height] = viewport_pixels(ctx.view.target_size, ctx.view.viewport);
+		// The picture is kept as large as the scene is drawn.
+		let size = ctx.view.size();
+		let (width, height) = ctx
+			.world
+			.get_resource::<RenderSettings>()
+			.map_or(size, |settings| settings.scene_size(size));
 		let device = ctx.device;
 		let kept = &mut ctx.view_state::<Kept>().0;
 		let same = kept.as_ref().is_some_and(|kept| {

@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/decals 1
+// zenith-shader: Zenith/decals 2
 // Pictures put on top of the surfaces that are already there (`zenith.decals`).
 //
 // The box of each decal is drawn over the depth of the pre-pass. What stands in
@@ -134,9 +134,12 @@ fn decal_at(in: VertexOutput, size: vec2<f32>, here: f32, sides: vec4<f32>) -> W
 	let margin = min(max(texel_width, max(abs(raw_dx), abs(raw_dy))), vec2<f32>(0.5));
 	let uv = placed_uv(clamp(vec2<f32>(box.x + 0.5, 0.5 - box.y), margin, 1.0 - margin));
 
-	let base = material.base_color * textureSampleGrad(base_texture, base_sampler, uv, uv_dx, uv_dy);
-	let texel = textureSampleGrad(normal_texture, normal_sampler, uv, uv_dx, uv_dy).xy * 2.0 - 1.0;
-	let orm = textureSampleGrad(orm_texture, orm_sampler, uv, uv_dx, uv_dy);
+	let sharper = exp2(camera.origin.w);
+	let read_dx = uv_dx * sharper;
+	let read_dy = uv_dy * sharper;
+	let base = material.base_color * textureSampleGrad(base_texture, base_sampler, uv, read_dx, read_dy);
+	let texel = textureSampleGrad(normal_texture, normal_sampler, uv, read_dx, read_dy).xy * 2.0 - 1.0;
+	let orm = textureSampleGrad(orm_texture, orm_sampler, uv, read_dx, read_dy);
 	if ((material.flags & MASKED) != 0u) {
 		amount *= step(material.alpha_cutoff, base.a);
 	} else {

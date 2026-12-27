@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/depth_prepass 9
+// zenith-shader: Zenith/depth_prepass 10
 // The depth pre-pass and the thin G-buffer: the depth of the opaque meshes,
 // and on the side the normal, the velocity and the number of the entity of
 // each pixel. The passes that shade the meshes then run once for each pixel.
@@ -15,16 +15,21 @@
 // gloss is packed like the normal, with the normal map in it and the roughness of
 // the texture: what a reflection needs.
 //
+// `fs_motion` is for what is see-through (`zenith.motion`), which has no place in the
+// velocity: it covers a pixel in part, and more than one can.
+//
 // A model that moves in itself (`posed`: bones, morph targets) also gives the place
 // each vertex had the frame before; any other has the same vertices then. One that goes
 // over to another level of detail (`fade`) has a part of its pixels.
 
 import package::Zenith::common::{Camera, world_position, clip_position, is_faded, fade_shift};
 import package::Zenith::surface::{
-	material, placed_uv, is_cut, normal_texture, normal_sampler, orm_texture, orm_sampler, slope_of, PLANAR,
+	material, placed_uv, is_cut, base_texture, base_sampler, normal_texture, normal_sampler, orm_texture, orm_sampler, slope_of, PLANAR,
 };
 
 @group(0) @binding(0) var<uniform> camera: Camera;
+// The depth of the opaque things, for `fs_motion`.
+@group(0) @binding(1) var scene_depth: texture_depth_2d;
 
 struct Vertex {
 	@location(0) position: vec3<f32>,
@@ -118,8 +123,8 @@ fn packed_normal(in: VertexOutput) -> vec4<f32> {
 fn packed_gloss(in: VertexOutput) -> vec4<f32> {
 	var normal = normalize(in.normal);
 	var roughness = material.roughness;
-	let texel = textureSample(normal_texture, normal_sampler, in.uv).xy * 2.0 - 1.0;
-	let green = textureSample(orm_texture, orm_sampler, in.uv).g;
+	let texel = textureSampleBias(normal_texture, normal_sampler, in.uv, camera.origin.w).xy * 2.0 - 1.0;
+	let green = textureSampleBias(orm_texture, orm_sampler, in.uv, camera.origin.w).g;
 	// Where u and v go up in the surface, by how they change from pixel to pixel.
 	let place_x = dpdx(in.place);
 	let place_y = dpdy(in.place);
@@ -159,6 +164,25 @@ fn velocity(in: VertexOutput) -> vec2<f32> {
 // the number back.
 fn id_pair(id: u32) -> vec2<u32> {
 	return vec2<u32>(id & 0xffffu, id >> 16u);
+}
+
+// How a see-through thing moved, for `with_layer` of `temporal.wesl`: the motion (xy), how
+// much it changes by itself (z: a mesh does not) and how much it covers (w), the first
+// three times the last, so that they can be laid over each other.
+@fragment
+fn fs_motion(in: VertexOutput) -> @location(0) vec4<f32> {
+	alpha_test(in);
+	// Reversed depth: what is behind is smaller.
+	if (in.clip.z < textureLoad(scene_depth, vec2<i32>(in.clip.xy), 0)) {
+		discard;
+	}
+	var cover = material.base_color.a;
+	if ((material.flags & PLANAR) == 0u) {
+		cover *= textureSampleLevel(base_texture, base_sampler, in.uv, 0.0).a;
+	}
+	// Through a glass one sees what is behind it, which moves its own way.
+	cover = clamp(cover * (1.0 - material.glass.x), 0.0, 1.0);
+	return vec4<f32>(velocity(in) * cover, 0.0, cover);
 }
 
 struct N { @location(0) a: vec4<f32> }

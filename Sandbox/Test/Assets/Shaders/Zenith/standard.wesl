@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/standard 23
+// zenith-shader: Zenith/standard 24
 // The standard material, as drawn by `zenith.opaque` and `zenith.transparent`.
 //
 // Group 0: what the pass was given (camera, lights, scene, environment,
@@ -500,6 +500,7 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
 	place.normal = normalize(in.normal);
 	place.view = normalize(-in.world);
 	place.distance = length(in.world);
+	place.bias = camera.origin.w;
 	@if(tangents) {
 		place.tangent = in.tangent;
 		place.bitangent = in.bitangent;

@@ -45,7 +45,9 @@ pub struct CameraUniform {
 	/// `inv_view_proj` do not.
 	pub jitter: [f32; 4],
 	/// The place of the camera in the world, less whole kilometers of 1024
-	/// meters ([`ORIGIN_STEP`]): for patterns that lie still in the world.
+	/// meters ([`ORIGIN_STEP`]): for patterns that lie still in the world. The
+	/// last is what is added to the level a texture is read at: under 0 while
+	/// the picture is scaled up from fewer pixels (`zenith.upscale`).
 	pub origin: [f32; 4],
 }
 
@@ -65,6 +67,13 @@ impl CameraUniform {
 			jitter: [jitter[0], jitter[1], last_jitter[0], last_jitter[1]],
 			..*self
 		}
+	}
+
+	/// The uniform with `bias` added to the level the textures are read at.
+	#[must_use]
+	pub const fn with_texture_bias(mut self, bias: f32) -> Self {
+		self.origin[3] = bias;
+		self
 	}
 }
 

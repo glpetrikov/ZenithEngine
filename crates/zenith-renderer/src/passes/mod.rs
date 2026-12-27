@@ -31,6 +31,7 @@ pub mod light_probes;
 pub mod light_shadows;
 pub mod lines;
 pub mod local_exposure;
+pub mod motion;
 pub mod motion_blur;
 pub mod occlusion;
 pub mod opaque;
@@ -48,8 +49,10 @@ pub mod sky;
 pub mod smaa;
 pub mod sprites;
 pub mod taa;
+mod temporal;
 pub mod tonemap;
 pub mod transparent;
+pub mod upscale;
 pub mod volumetric_fog;
 
 use crate::graph::PassRegistry;
@@ -101,6 +104,8 @@ pub fn register(passes: &mut PassRegistry) {
 	passes.register::<smaa::Smaa>();
 	passes.register::<cmaa2::Cmaa2>();
 	passes.register::<taa::Taa>();
+	passes.register::<upscale::Upscale>();
+	passes.register::<motion::Motion>();
 	passes.register::<output::Output>();
 	passes.register::<lines::Lines>();
 	passes.register::<debug_view::DebugTap>();

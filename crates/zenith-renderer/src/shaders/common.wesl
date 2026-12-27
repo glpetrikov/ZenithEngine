@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/common 22
+// zenith-shader: Zenith/common 23
 // The structs the passes that draw meshes agree on with the shaders: the
 // camera, the lights and the scene (group 0) and the material (group 1). Their
 // Rust twins are `CameraUniform`, `LightsUniform`, `SceneUniform` and
@@ -52,7 +52,8 @@ struct Camera {
 	// the last. `view_proj` has it already; the others do not.
 	jitter: vec4<f32>,
 	// xyz: the place of the camera in the world, less whole steps of 1024 meters. A
-	// pattern that repeats in them lies still in the world.
+	// pattern that repeats in them lies still in the world. w: what is added to the
+	// level a texture is read at.
 	origin: vec4<f32>,
 }
 

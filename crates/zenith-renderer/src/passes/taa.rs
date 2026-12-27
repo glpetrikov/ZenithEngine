@@ -12,6 +12,9 @@
 //! Motion blur reads the same ones. Where nothing was drawn (the sky) the
 //! motion is made out of the turn of the camera.
 //!
+//! What is see-through is not in the velocity: `motion` of `zenith.motion` says
+//! how it moved. Without it, it goes with what is behind it.
+//!
 //! The history is a texture of the pass, not the `color` it gives out: what
 //! comes after (a bloom, a depth of field) may draw into that one, and would
 //! pile up in the history frame by frame.
@@ -24,13 +27,13 @@ use zenith_error::{ZResult, ZenithError};
 use super::{
 	fullscreen::{In, StepDesc, Steps, Target},
 	inputs::CameraData,
+	temporal::{self, Jitter},
 };
 use crate::{
 	graph::{
 		ExecContext, InitContext, InputDesc, OutputDesc, ParamDesc, ParamMap, PassAction, PassCategory, PassDesc,
 		PrepareContext, RenderPass, SlotKind, TextureDesc,
 	},
-	prepare::PreparedViews,
 	shaders,
 };
 
@@ -38,8 +41,7 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 #[derive(Default)]
 struct TaaState {
-	frame: u32,
-	last_jitter: [f32; 2],
+	jitter: Jitter,
 	history: Option<History>,
 }
 
@@ -78,6 +80,7 @@ pub struct Taa {
 	samples: u32,
 	jitter_scale: f32,
 	steps: Steps,
+	no_motion: Option<wgpu::TextureView>,
 	/// The history of the view of this frame.
 	history: Option<wgpu::TextureView>,
 }
@@ -90,21 +93,10 @@ impl Default for Taa {
 			samples: 8,
 			jitter_scale: 1.0,
 			steps: Steps::default(),
+			no_motion: None,
 			history: None,
 		}
 	}
-}
-
-/// The `index`-th number of the Halton sequence of `base`, in 0..1.
-fn halton(mut index: u32, base: u32) -> f32 {
-	let mut result = 0.0;
-	let mut fraction = 1.0 / base as f32;
-	while index > 0 {
-		result = ((index % base) as f32).mul_add(fraction, result);
-		index /= base;
-		fraction /= base as f32;
-	}
-	result
 }
 
 impl RenderPass for Taa {
@@ -113,6 +105,7 @@ impl RenderPass for Taa {
 			.input(InputDesc::read("hdr", SlotKind::Color))
 			.input(InputDesc::read("velocity", SlotKind::Color))
 			.input(InputDesc::read("depth", SlotKind::Depth))
+			.input(InputDesc::read("motion", SlotKind::Color).optional())
 			.output(OutputDesc::create("color", SlotKind::Color, TextureDesc::HDR))
 			.param(
 				ParamDesc::float("feedback", 0.92)
@@ -147,54 +140,38 @@ impl RenderPass for Taa {
 	}
 
 	fn init(&mut self, ctx: &mut InitContext<'_>) -> ZResult<()> {
-		if ctx.cache.named_shader(shaders::TAA).is_none() {
-			return Err(ZenithError::Other(format!("no shader {}", shaders::TAA)));
+		for name in [shaders::TAA, shaders::BRIGHTNESS] {
+			if ctx.cache.named_shader(name).is_none() {
+				return Err(ZenithError::Other(format!("no shader {name}")));
+			}
 		}
+		self.no_motion = Some(temporal::no_motion(ctx));
 		Ok(())
 	}
 
-	#[allow(clippy::cast_precision_loss)] // sizes of a picture are small
 	fn prepare(&mut self, ctx: &mut PrepareContext<'_>) -> PassAction {
 		self.steps.clear();
-		let (Some(hdr), Some(velocity), Some(depth), Some(camera), Some((width, height))) = (
+		let (Some(hdr), Some(velocity), Some(depth), Some(camera), Some(size), Some(motion)) = (
 			ctx.texture("hdr").cloned(),
 			ctx.texture("velocity").cloned(),
 			ctx.texture("depth").cloned(),
 			ctx.data::<CameraData>("camera").cloned(),
 			ctx.texture_size("hdr"),
+			ctx.texture("motion").or(self.no_motion.as_ref()).cloned(),
 		) else {
 			return PassAction::Skip;
 		};
 		let device = ctx.device;
 
-		// The jitter of this frame.
+		let mut jitter = std::mem::take(&mut ctx.view_state::<TaaState>().jitter);
+		jitter.next(ctx, size, self.samples, self.jitter_scale, 0.0);
 		let state = ctx.view_state::<TaaState>();
-		let index = state.frame % self.samples + 1;
-		state.frame = state.frame.wrapping_add(1);
-		let pixels = [
-			(halton(index, 2) - 0.5) * self.jitter_scale,
-			(halton(index, 3) - 0.5) * self.jitter_scale,
-		];
-		// A pixel is 2 / size in clip space, and y goes up.
-		let jitter = [pixels[0] * 2.0 / width as f32, -pixels[1] * 2.0 / height as f32];
-		let last_jitter = std::mem::replace(&mut state.last_jitter, jitter);
-		let has_history = state
-			.history
-			.as_ref()
-			.is_some_and(|history| history.size == (width, height));
+		state.jitter = jitter;
+		let has_history = state.history.as_ref().is_some_and(|history| history.size == size);
 		if !has_history {
-			state.history = Some(History::new(device, (width, height)));
+			state.history = Some(History::new(device, size));
 		}
 		self.history = state.history.as_ref().map(|history| history.view.clone());
-		if let Some(view) = ctx
-			.world
-			.get_resource::<PreparedViews>()
-			.and_then(|views| views.get(ctx.view.key))
-		{
-			let uniform = view.uniform.jittered(jitter, last_jitter);
-			ctx.queue.write_buffer(&view.buffer, 0, bytemuck::bytes_of(&uniform));
-		}
-
 		let history = self
 			.history
 			.clone()
@@ -202,6 +179,9 @@ impl RenderPass for Taa {
 			.unwrap_or_else(|| hdr.clone());
 		let numbers = [[self.feedback, self.sharpness, f32::from(u8::from(has_history)), 0.0]];
 		let mut steps = std::mem::take(&mut self.steps);
+		let Some(gray) = temporal::add_brightness(ctx, &mut steps, &hdr) else {
+			return PassAction::Skip;
+		};
 		let ok = steps.add(
 			ctx,
 			&StepDesc {
@@ -214,6 +194,8 @@ impl RenderPass for Taa {
 					In::Color(&velocity),
 					In::Depth(&depth),
 					In::Uniform(&camera.buffer),
+					In::Color(&motion),
+					In::Color(&gray),
 				],
 				params: &numbers,
 				additive: false,

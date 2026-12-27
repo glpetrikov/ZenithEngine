@@ -526,7 +526,9 @@ together.
 | `zenith.fxaa` | `hdr` (read) | `color` (creates, HDR) | `threshold`, `min_threshold`, `subpixel` |
 | `zenith.smaa` | `hdr` (read) | `color` (creates, HDR) | `threshold`, `max_steps` |
 | `zenith.cmaa2` | `hdr` (read) | `color` (creates, HDR) | `threshold`, `max_length`, `sharp` |
-| `zenith.taa` | `hdr`, `velocity`, `depth` (read) | `color` (creates, HDR) | `feedback`, `sharpness`, `samples`, `jitter_scale` |
+| `zenith.taa` | `hdr`, `velocity`, `depth`, `motion` (optional) (read) | `color` (creates, HDR) | `feedback`, `sharpness`, `samples`, `jitter_scale` |
+| `zenith.upscale` | the same as `zenith.taa` | `color`, `full_depth` (create, the size of the view) | `frames`, `sharpness` |
+| `zenith.motion` | `meshes`, `depth` (read) | `motion` (creates, `Rgba16Float`) | |
 | `zenith.ao` | `depth`, `normal`, `hdr` (optional: darken this picture) (read) | `color` (HDR), `ao` (`R8Unorm`, for `zenith.opaque`) | `radius`, `falloff`, `intensity`, `power`, `slices`, `steps` |
 | `zenith.fog` | `hdr`, `depth` (read) | `color` (HDR) | `color`, `density`, `height_falloff`, `base_height`, `start_distance`, `max_opacity`, `sky_fog`, `sky_distance`, `sky_color`, `sky_intensity`, `sky_blur` |
 | `zenith.color_grade` | `hdr` (read) | `color` (HDR) | `exposure`, `temperature`, `tint`, `contrast`, `saturation`, `gain`, `lift`, `gamma`, `lut`, `lut_size`, `lut_strength` |
@@ -1021,7 +1023,7 @@ the order.
 
 **The order of what is left [decided up to 34.1; the rest proposed]:**
 17 (done), 25.1 (anisotropic filtering, done), 33 (the sample scene, done), 27 and 26
-(done, before 19, as the room needed them most), 19 (done), 20 (done), 28 (done), 25.2 (done, before 19), 29 (done), then 31, 36
+(done, before 19, as the room needed them most), 19 (done), 20 (done), 28 (done), 25.2 (done, before 19), 29 and 31 (done), then 36
 (what a film needs), 32, 35 (the effects) and 34.1 (the shadows of glass) **[decided]**,
 30, and only then 21 (it is expensive, and only machines with ray tracing show it), 34.2
 (the traced caustics, which need 21) and 24. Stage 22 goes with the scripting. The stages of
@@ -1181,10 +1183,32 @@ only be turned on by editing JSON.
     with two highlights, alpha to coverage for masked materials. Paid for only
     by the materials that use them. Check: an ear and a leaf with a light
     behind them.
-31. **Upscaler.** TAA at a lower resolution scaled up (FSR 2 or TSR style), a
-    node in place of `zenith.taa`, with the inputs TAA already has. Check: a
-    render scale of 67 percent looks close to the full size, with the time of
-    both written down.
+31. **Upscaler.** *Done* (`src/passes/upscale.rs`, `src/passes/motion.rs`,
+    `src/shaders/temporal.wesl`, `tests/upscale.rs`). `zenith.upscale` takes the place of
+    `zenith.taa`: the scene is drawn with the pixels `render_scale` says, from another
+    place inside them each frame, and the frames are put together at the size of the
+    view. What reads its `color` and `full_depth` has the full size (`SizeRule::Full`).
+    The textures are read as sharp as the full size asks for.
+    A wire thinner than a pixel is in some of the frames only: the history is not cut off
+    where this frame agrees with it, so the wire stays.
+    `zenith.motion` draws how the see-through things moved, how much they cover and how
+    much they change by themselves, into the input `motion` of both `zenith.upscale` and
+    `zenith.taa`; the particles of stage 35 will draw into the same picture.
+    *Found on the way*: since stage 29 the picture is in units of the light, and TAA mixed
+    it as if 1 were white, so the edges of lamps were stairs; both passes measure the
+    middle of the picture now. `zenith.last_frame` kept nothing at a `render_scale` other
+    than 100, so the bounced light lost its near part.
+    Checked: at 67 percent less than half is left of what plain scaling is worse than the
+    full size, and bars thinner than a pixel keep 87 percent of their contrast; a still
+    picture does not tremble; fog that reads the depth after it is the same; smoke that
+    flies past is off by 0.24 of 255 (TAA) and 0.29 (the upscaler) with its motion, by 1.2
+    and 1.4 without.
+    The house at 1920 x 1080 on the RTX 3050 Ti, 100 and 67 percent: the room 18.9 and
+    11.4 ms, the table 21.5 and 13.4, the yard 16.3 and 10.5; the pass itself 1.2 ms. (A hot
+    laptop takes up to half as long again, for both.)
+    *Limits*: sprites write no motion yet; what is reflected moves with the mirror; the
+    thinnest wires are a bit dotted at 67 percent; a scale over 100 percent through the
+    upscaler was not checked. The graph of the editor keeps `zenith.taa`.
 32. **Volumes and loading.** *Volumes*: a zone in the world (a box or
     everywhere, a priority, a blend distance) that changes parameters of graph
     nodes by name, blended by the place of the camera, so a cave has its own
@@ -1740,7 +1764,7 @@ clustered (one more dimension) without touching the passes that read it.
 | SMAA (1x, T2x) | finds edge shapes, blends | small | sharper than FXAA |
 | CMAA2 | compute edge pass | small | touches only the steps of slanted lines: text and textures stay sharper than with SMAA |
 | **TAA** | jitter per frame and a history | small, needs velocity | blurs a bit, ghosting; fixed with a sharpen and a clamp |
-| Upscalers (TSR style, FSR 2/3) | TAA at a lower resolution, scaled up | gains time | a node, stage 31; DLSS/XeSS are vendor SDKs and not reachable from `wgpu` |
+| Upscalers (TSR style, FSR 2/3) | TAA at a lower resolution, scaled up | gains time | done, stage 31 (`zenith.upscale`); DLSS/XeSS are vendor SDKs and not reachable from `wgpu` |
 | Geometric / specular AA | widens roughness by the variance of the normal | free | always on in the shader |
 | Alpha to coverage | soft edges of masked materials (leaves) | free with MSAA | a material flag |
 

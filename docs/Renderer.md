@@ -136,7 +136,11 @@ final grade) is part of the plan.
   `fxaa`, `smaa` and `taa` (anti-aliasing on the HDR picture: `hdr` in,
   `color` out; `taa` also reads `velocity` and `depth` of `resolve`, jitters the
   camera and keeps a history; params `feedback`, `sharpness`, `samples`,
-  `jitter_scale`), `auto_exposure` (histogram of the picture, eye adaptation; params
+  `jitter_scale`), `upscale` (in place of `taa`: the scene is drawn at the
+  setting `render_scale` and put together at the full size; what comes after
+  reads its `color` and `full_depth`; params `frames`, `sharpness`), `motion`
+  (how the see-through things moved, for the input `motion` of `taa` and
+  `upscale`: without it they leave trails), `auto_exposure` (histogram of the picture, eye adaptation; params
   `compensation` in EV, `min_ev100`, `max_ev100`, `speed_up`, `speed_down`, `low`,
   `high`),
   `output`, and the editor passes `editor.grid`, `editor.gizmos`,

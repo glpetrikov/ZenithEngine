@@ -137,9 +137,15 @@ impl FormatRule {
 #[derive(Clone, Debug, PartialEq)]
 pub enum SizeRule {
 	/// A share of the size of the view (1 is the same size).
+	///
+	/// The setting `render_scale` makes these smaller or bigger, up to the node
+	/// that brings the picture to the full size: what a node makes out of a
+	/// texture of the [`Full`](Self::Full) size has the full size too.
 	View {
 		scale: f32,
 	},
+	/// The size of the view, whatever `render_scale` says.
+	Full,
 	Absolute(u32, u32),
 	/// From a parameter of the pass: an `Int` (a square) or a `Vec2`.
 	FromParam(Name),
@@ -197,6 +203,13 @@ impl TextureDesc {
 			msaa: false,
 			lazy: false,
 		}
+	}
+
+	/// The size of the view, whatever the setting `render_scale` says.
+	#[must_use]
+	pub fn full_size(mut self) -> Self {
+		self.size = SizeRule::Full;
+		self
 	}
 
 	/// Kept for the next frame (see [`history`](Self::history)).

@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/motion_blur 1
+// zenith-shader: Zenith/motion_blur 2
 // Motion blur from the velocity of the G-buffer: each pixel is smeared along its
 // own motion for a share of the frame (the shutter). Samples are weighted by
 // whether they are in front of or behind the pixel and by how far their own
@@ -70,7 +70,9 @@ fn distance_of(d: f32) -> f32 {
 // Half of the smear of a pixel, in pixels, cut to the longest blur.
 fn motion_at(p: vec2<i32>, size: vec2<f32>) -> vec2<f32> {
 	let q = clamp(p, vec2<i32>(0), vec2<i32>(size) - vec2<i32>(1));
-	var v = textureLoad(velocity, q, 0).xy;
+	// It may have fewer pixels than the picture, which was scaled up.
+	let moved = vec2<f32>(textureDimensions(velocity));
+	var v = textureLoad(velocity, vec2<i32>((vec2<f32>(q) + 0.5) / size * moved), 0).xy;
 	if (textureLoad(depth, q, 0) <= 0.0) {
 		v = sky_motion((vec2<f32>(q) + 0.5) / size);
 	}
