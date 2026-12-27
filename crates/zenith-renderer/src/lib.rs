@@ -35,6 +35,11 @@ pub mod surface;
 pub mod targets;
 pub mod timing;
 
+/// The model of the tests with bones, which the ones in `tests/` have too.
+#[cfg(test)]
+#[path = "../tests/common/rigged.rs"]
+mod rigged;
+
 use bevy_ecs::{
 	change_detection::DetectChanges,
 	schedule::{IntoScheduleConfigs, Schedule, ScheduleLabel, SystemSet, common_conditions::resource_exists},

@@ -12,6 +12,7 @@ use super::{
 	import::{
 		image::{self, ImageData, TextureImport},
 		mesh::{self, MeshData, ModelImport},
+		rig::Rig,
 	},
 	json::MaterialData,
 };
@@ -45,6 +46,21 @@ pub fn mesh(project: &Project, registry: &AssetRegistry, id: AssetId) -> ZResult
 	let bytes = project.read_bytes(&entry.path)?;
 	let model: container::Container<ModelImport> = container::read(&bytes, AssetKind::Model)?;
 	mesh::parse(&model.source, &model.settings).map_err(|e| ZenithError::InvalidAsset(format!("{}: {e}", entry.path)))
+}
+
+/// The skeleton of the model `id`, its morph targets and its clips. `None`:
+/// nothing in it moves.
+///
+/// # Errors
+/// As [`mesh`].
+pub fn rig(project: &Project, registry: &AssetRegistry, id: AssetId) -> ZResult<Option<Rig>> {
+	if super::builtin::mesh(id).is_some() {
+		return Ok(None);
+	}
+	let entry = find(registry, id, AssetKind::Model)?;
+	let bytes = project.read_bytes(&entry.path)?;
+	let model: container::Container<ModelImport> = container::read(&bytes, AssetKind::Model)?;
+	mesh::rig(&model.source, &model.settings).map_err(|e| ZenithError::InvalidAsset(format!("{}: {e}", entry.path)))
 }
 
 /// The pixels of the texture `id`.

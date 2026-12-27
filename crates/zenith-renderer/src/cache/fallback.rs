@@ -191,11 +191,11 @@ pub fn cube() -> MeshData {
 	MeshData {
 		submeshes: vec![SubMesh {
 			name: "cube".into(),
-			origin: glam::DVec3::ZERO,
 			vertices: mesh::build_vertices(&attributes, &indices),
 			indices,
-			material: None,
+			..SubMesh::default()
 		}],
+		..MeshData::default()
 	}
 }
 

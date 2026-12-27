@@ -1,12 +1,16 @@
 //! What a model becomes, whatever its source: `MeshData`.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, ops::Range};
 
 use glam::{DVec3, Vec2, Vec3, Vec4};
 use serde::{Deserialize, Serialize};
 use zenith_error::{ZResult, ZenithError};
 
-use super::{gltf, obj, split};
+use super::{
+	gltf, obj,
+	rig::{Morph, Rig, SkinVertex},
+	split,
+};
 use crate::assets::AssetId;
 
 /// The import settings of a model, kept in its container.
@@ -25,6 +29,10 @@ pub struct ModelImport {
 	/// materials of the source are not read: they became assets of their own
 	/// when it was imported.
 	pub mesh_materials: Vec<Option<AssetId>>,
+	/// How large the model is on the screen when it goes over to its next level
+	/// of detail ([`levels`]), as a share of the height of the view: the first
+	/// is where level 1 begins. For a model that has levels.
+	pub lod_sizes: Vec<f32>,
 }
 
 impl Default for ModelImport {
@@ -41,6 +49,7 @@ impl ModelImport {
 			scale: 1.0,
 			flip_v: format.eq_ignore_ascii_case("obj"),
 			mesh_materials: Vec::new(),
+			lod_sizes: vec![0.35, 0.15, 0.06, 0.02],
 		}
 	}
 }
@@ -80,12 +89,14 @@ fn face_normal([a, b, c]: [Vec3; 3]) -> Vec3 {
 impl Attributes {
 	/// The mesh with the normals of its faces: a vertex that faces of different
 	/// directions share becomes one for each. `indices` are changed to match.
+	/// Also gives the vertex each of the new ones was made from.
 	#[must_use]
-	pub fn flat(&self, indices: &mut [u32]) -> Self {
+	pub fn flat(&self, indices: &mut [u32]) -> (Self, Vec<u32>) {
 		let mut made: HashMap<(u32, [u32; 3]), u32> = HashMap::new();
 		let mut flat = Self::default();
 		let mut normals = Vec::new();
 		let mut colors = Vec::new();
+		let mut from = Vec::new();
 		for triangle in indices.as_chunks_mut::<3>().0 {
 			let corners = triangle.map(|i| self.positions.get(i as usize).copied().unwrap_or_default());
 			// Plus zero: -0 and 0 are the same direction.
@@ -97,6 +108,7 @@ impl Attributes {
 					flat.positions.push(self.positions.get(at).copied().unwrap_or_default());
 					flat.uvs.push(self.uvs.get(at).copied().unwrap_or_default());
 					normals.push(normal);
+					from.push(*index);
 					colors.extend(self.colors.as_ref().and_then(|colors| colors.get(at)));
 					u32::try_from(normals.len() - 1).unwrap_or(u32::MAX)
 				});
@@ -104,12 +116,12 @@ impl Attributes {
 		}
 		flat.normals = Some(normals);
 		flat.colors = self.colors.is_some().then_some(colors);
-		flat
+		(flat, from)
 	}
 }
 
 /// One mesh of a model: one material.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SubMesh {
 	pub name: String,
 	/// What the positions of the vertices are counted from, in the space of the
@@ -119,12 +131,82 @@ pub struct SubMesh {
 	/// Three per triangle.
 	pub indices: Vec<u32>,
 	pub material: Option<AssetId>,
+	/// What each vertex follows, in a model that can move ([`Rig`]); empty in
+	/// any other.
+	pub skin: Vec<SkinVertex>,
+	pub morphs: Vec<Morph>,
+	/// The level of detail it is, if its thing has several ([`lod_of`]).
+	pub lod: Option<Lod>,
+}
+
+/// One of the levels of detail of a thing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lod {
+	/// What the levels are of: the name without its end.
+	pub group: String,
+	/// 0 is what is seen up close.
+	pub level: u8,
+}
+
+/// The level of detail a mesh of this name is, as the tools for models write
+/// it: `Tree_LOD1` is the level 1 of `tree`. `None`: the name says nothing.
+pub fn lod_of(name: &str) -> Option<Lod> {
+	let name = name.to_ascii_lowercase();
+	let at = name.rfind("_lod")?;
+	let rest = name.get(at + 4..)?;
+	let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+	// `_LOD1.001` is a copy of it, `_lodge` is something else.
+	if rest[digits..].chars().next().is_some_and(char::is_alphanumeric) {
+		return None;
+	}
+	Some(Lod {
+		group: name[..at].to_string(),
+		level: rest[..digits].parse().ok()?,
+	})
+}
+
+/// The levels of detail each of `submeshes` is drawn at.
+///
+/// From its own to the next there is of the same thing. The lowest is also
+/// there closer up and the last one is there however far away, so nothing is
+/// missing at any level; a mesh without levels is drawn at all of them.
+pub fn levels(submeshes: &[SubMesh]) -> Vec<Range<u8>> {
+	let of_group = |group: &str| {
+		submeshes
+			.iter()
+			.filter_map(|submesh| submesh.lod.as_ref())
+			.filter(move |lod| lod.group == group)
+			.map(|lod| lod.level)
+			.collect::<Vec<u8>>()
+	};
+	submeshes
+		.iter()
+		.map(|submesh| {
+			let Some(lod) = &submesh.lod else {
+				return 0..u8::MAX;
+			};
+			let there = of_group(&lod.group);
+			let first = if there.iter().any(|level| *level < lod.level) {
+				lod.level
+			} else {
+				0
+			};
+			let next = there.iter().copied().filter(|level| *level > lod.level).min();
+			first..next.unwrap_or(u8::MAX)
+		})
+		.collect()
 }
 
 /// A model, ready for the GPU (or for physics).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct MeshData {
 	pub submeshes: Vec<SubMesh>,
+	/// How many bones its vertices follow ([`Rig::bones`]); 0: it cannot move.
+	pub bones: usize,
+	/// How many morph targets it has ([`Rig::morphs`]).
+	pub morphs: usize,
+	/// [`ModelImport::lod_sizes`].
+	pub lod_sizes: Vec<f32>,
 }
 
 /// Reads the source of a model. One that reaches kilometers from its origin is
@@ -136,8 +218,27 @@ pub struct MeshData {
 pub fn parse(source: &[u8], settings: &ModelImport) -> ZResult<MeshData> {
 	let whole = parse_whole(source, settings)?;
 	Ok(MeshData {
-		submeshes: split::split(whole.submeshes),
+		// What moves is kept whole: a model of kilometers has no skeleton.
+		submeshes: if whole.bones == 0 {
+			split::split(whole.submeshes)
+		} else {
+			whole.submeshes
+		},
+		..whole
 	})
+}
+
+/// The skeleton, the morph targets and the clips of a source. `None`: nothing
+/// in it moves (an `.obj` never does).
+///
+/// # Errors
+/// `InvalidAsset` for a source that cannot be read.
+pub fn rig(source: &[u8], settings: &ModelImport) -> ZResult<Option<Rig>> {
+	if settings.source_format == "glb" {
+		gltf::rig(source, settings)
+	} else {
+		Ok(None)
+	}
 }
 
 /// The same with the meshes as the source has them, in the order of
@@ -146,22 +247,23 @@ pub fn parse(source: &[u8], settings: &ModelImport) -> ZResult<MeshData> {
 /// # Errors
 /// See [`parse`].
 pub fn parse_whole(source: &[u8], settings: &ModelImport) -> ZResult<MeshData> {
-	let mut submeshes = match settings.source_format.as_str() {
-		"obj" => obj::submeshes(source, settings)?,
-		"glb" => gltf::submeshes(source, settings)?
-			.into_iter()
-			.map(|(submesh, _)| submesh)
-			.collect(),
+	let mut data = match settings.source_format.as_str() {
+		"obj" => MeshData {
+			submeshes: obj::submeshes(source, settings)?,
+			..MeshData::default()
+		},
+		"glb" => gltf::submeshes(source, settings)?.0,
 		other => {
 			return Err(ZenithError::InvalidAsset(format!(
 				"a model from {other:?} cannot be read"
 			)));
 		}
 	};
-	for (at, submesh) in submeshes.iter_mut().enumerate() {
+	data.lod_sizes.clone_from(&settings.lod_sizes);
+	for (at, submesh) in data.submeshes.iter_mut().enumerate() {
 		submesh.material = settings.mesh_materials.get(at).copied().flatten();
 	}
-	Ok(MeshData { submeshes })
+	Ok(data)
 }
 
 /// The vertices of a mesh, with the tangent space worked out where the source
@@ -278,7 +380,7 @@ pub(crate) mod tests {
 		let smooth = build_vertices(&roof, &indices);
 		assert!(approx(smooth[0].normal, [0.0, 1.0, 0.0]), "between the two: {smooth:?}");
 
-		let flat = roof.flat(&mut indices);
+		let flat = roof.flat(&mut indices).0;
 		let vertices = build_vertices(&flat, &indices);
 		assert_eq!(vertices.len(), 6, "nothing is shared over the edge");
 		let half = std::f32::consts::FRAC_1_SQRT_2;
@@ -298,7 +400,7 @@ pub(crate) mod tests {
 			..Attributes::default()
 		};
 		let mut indices = vec![0, 1, 2, 0, 2, 3];
-		assert_eq!(square.flat(&mut indices).positions.len(), 4);
+		assert_eq!(square.flat(&mut indices).0.positions.len(), 4);
 		assert_eq!(indices, [0, 1, 2, 0, 2, 3]);
 	}
 

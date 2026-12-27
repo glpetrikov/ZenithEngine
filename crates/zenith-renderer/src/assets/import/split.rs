@@ -260,6 +260,8 @@ pub fn split(submeshes: Vec<SubMesh>) -> Vec<SubMesh> {
 			vertices: part.vertices,
 			indices: part.indices,
 			material: submeshes[number].material,
+			lod: submeshes[number].lod.clone(),
+			..SubMesh::default()
 		})
 		.collect()
 }
@@ -291,7 +293,7 @@ mod tests {
 				})
 				.collect(),
 			indices,
-			material: None,
+			..SubMesh::default()
 		}
 	}
 

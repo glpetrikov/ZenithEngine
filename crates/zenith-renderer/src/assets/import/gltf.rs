@@ -5,7 +5,7 @@
 //! The pictures it names become texture assets, and its materials material
 //! assets, at the same time; [`submeshes`] reads only the meshes.
 
-use std::{borrow::Cow, path::Path};
+use std::{borrow::Cow, collections::HashSet, path::Path};
 
 use base64::Engine;
 use glam::{Mat4, Vec2, Vec3, Vec4};
@@ -17,10 +17,14 @@ use gltf::{
 };
 use zenith_error::{ZResult, ZenithError};
 
-use super::mesh::{Attributes, ModelImport, SubMesh, build_vertices};
+use super::{
+	gltf_rig::{Bound, Rigging},
+	mesh::{Attributes, Lod, MeshData, ModelImport, SubMesh, build_vertices, lod_of},
+	rig::{Morph, MorphDelta, Rig, SkinVertex},
+};
 use crate::assets::refuse_lfs_pointer;
 
-fn bad(what: impl std::fmt::Display) -> ZenithError {
+pub(super) fn bad(what: impl std::fmt::Display) -> ZenithError {
 	ZenithError::InvalidAsset(format!("the glTF cannot be read: {what}"))
 }
 
@@ -133,48 +137,128 @@ pub fn image_bytes(source: &Source, image: &gltf::Image<'_>, beside: &Path) -> Z
 	}
 }
 
-/// The meshes of a `.glb`, each with the index of its glTF material. The
-/// nodes of the scene place them: their transforms are applied, so a model
-/// made of parts comes in whole.
+/// The nodes of the scene that is shown, each with its place in the model. A
+/// node comes after its parent.
+pub(super) fn scene_nodes(gltf: &Gltf) -> Vec<(gltf::Node<'_>, Mat4)> {
+	let mut nodes = Vec::new();
+	let Some(scene) = gltf.default_scene().or_else(|| gltf.scenes().next()) else {
+		return nodes;
+	};
+	// A node has one parent, says glTF; a file that goes in a circle must not
+	// hang the import.
+	let mut seen = HashSet::new();
+	let mut stack: Vec<_> = scene.nodes().map(|node| (node, Mat4::IDENTITY)).collect();
+	while let Some((node, parent)) = stack.pop() {
+		if !seen.insert(node.index()) {
+			continue;
+		}
+		let world = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
+		stack.extend(node.children().map(|child| (child, world)));
+		nodes.push((node, world));
+	}
+	nodes
+}
+
+/// The meshes of a `.glb`, and the index of the glTF material of each.
+///
+/// The nodes of the scene place them: their transforms are applied, so a model
+/// made of parts comes in whole. If something in it moves, the vertices know
+/// what they follow ([`rig`]).
 ///
 /// # Errors
 /// `InvalidAsset` for what is not a `.glb` this engine wrote, or one without
 /// triangles.
-pub fn submeshes(glb: &[u8], settings: &ModelImport) -> ZResult<Vec<(SubMesh, Option<usize>)>> {
+pub fn submeshes(glb: &[u8], settings: &ModelImport) -> ZResult<(MeshData, Vec<Option<usize>>)> {
 	let gltf = Gltf::from_slice(glb).map_err(bad)?;
 	let blob = gltf.blob.as_deref();
+	let rigging = Rigging::of(&gltf, blob, settings)?;
 	let mut out = Vec::new();
-	let scene = gltf.default_scene().or_else(|| gltf.scenes().next());
-	if let Some(scene) = scene {
-		let mut stack: Vec<_> = scene.nodes().map(|node| (node, Mat4::IDENTITY)).collect();
-		while let Some((node, parent)) = stack.pop() {
-			let world = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
-			if let Some(mesh) = node.mesh() {
-				add_mesh(&mesh, world, settings, blob, &mut out)?;
-			}
-			stack.extend(node.children().map(|child| (child, world)));
+	let nodes = scene_nodes(&gltf);
+	for (node, world) in &nodes {
+		if let Some(mesh) = node.mesh() {
+			let bound = rigging.as_ref().and_then(|rigging| rigging.bound(node.index()));
+			let lod = node.name().and_then(lod_of);
+			add_mesh(&mesh, *world, bound, lod.as_ref(), settings, blob, &mut out)?;
 		}
-	} else {
+	}
+	if gltf.scenes().next().is_none() {
 		// No scene: the meshes as they are.
 		for mesh in gltf.meshes() {
-			add_mesh(&mesh, Mat4::IDENTITY, settings, blob, &mut out)?;
+			add_mesh(&mesh, Mat4::IDENTITY, None, None, settings, blob, &mut out)?;
 		}
 	}
 	if out.is_empty() {
 		return Err(ZenithError::InvalidAsset("the model has no triangles".into()));
 	}
-	Ok(out)
+	let (submeshes, materials) = out.into_iter().unzip();
+	let data = MeshData {
+		submeshes,
+		bones: rigging.as_ref().map_or(0, Rigging::bones),
+		morphs: rigging.as_ref().map_or(0, Rigging::morphs),
+		lod_sizes: Vec::new(),
+	};
+	Ok((data, materials))
 }
 
-/// Adds the triangles of `mesh`, placed by `world`. `blob` is the binary chunk
-/// of the `.glb`, the only buffer it has.
+/// The skeleton of a `.glb`, its morph targets and its clips. `None`: nothing
+/// in it moves.
+///
+/// # Errors
+/// `InvalidAsset` for what is not a `.glb` this engine wrote.
+pub fn rig(glb: &[u8], settings: &ModelImport) -> ZResult<Option<Rig>> {
+	let gltf = Gltf::from_slice(glb).map_err(bad)?;
+	let blob = gltf.blob.as_deref();
+	Ok(Rigging::of(&gltf, blob, settings)?.map(|rigging| rigging.into_rig(&gltf, blob)))
+}
+
+/// What the vertices of `primitive` follow, `count` of them.
+fn read_skin<'a, 's, F>(
+	reader: &gltf::mesh::Reader<'a, 's, F>,
+	bound: Bound,
+	name: &str,
+	count: usize,
+) -> ZResult<Vec<SkinVertex>>
+where
+	F: Clone + Fn(gltf::Buffer<'a>) -> Option<&'s [u8]>,
+{
+	let mut influences: Vec<Vec<(u16, f32)>> = vec![Vec::new(); if bound.joints > 0 { count } else { 0 }];
+	// Four to a set; exporters write a second one for eight.
+	for set in 0.. {
+		let (Some(joints), Some(weights)) = (reader.read_joints(set), reader.read_weights(set)) else {
+			break;
+		};
+		for ((of_vertex, joints), weights) in influences.iter_mut().zip(joints.into_u16()).zip(weights.into_f32()) {
+			for (joint, weight) in joints.into_iter().zip(weights) {
+				if joint >= bound.joints {
+					return Err(bad(format!("{name}: a joint past the last one of its skin")));
+				}
+				of_vertex.push((bound.first + joint, weight));
+			}
+		}
+	}
+	if influences.is_empty() || influences.iter().any(Vec::is_empty) {
+		return Ok(vec![SkinVertex::rigid(bound.first); count]);
+	}
+	Ok(influences
+		.iter()
+		.map(|influences| SkinVertex::new(influences))
+		.collect())
+}
+
+/// Adds the triangles of `mesh`, placed by `world`, or by what it is `bound`
+/// to. `blob` is the binary chunk of the `.glb`, the only buffer it has.
+#[allow(clippy::too_many_lines)] // it reads one list after the other
 fn add_mesh(
 	mesh: &gltf::Mesh<'_>,
 	world: Mat4,
+	bound: Option<Bound>,
+	lod: Option<&Lod>,
 	settings: &ModelImport,
 	blob: Option<&[u8]>,
 	out: &mut Vec<(SubMesh, Option<usize>)>,
 ) -> ZResult<()> {
+	// A skin places its mesh, not the node.
+	let world = bound.map_or(world, |bound| bound.world);
 	let normal_matrix = world.inverse().transpose();
 	// A mirroring transform turns the triangles inside out: their corners go
 	// the other way round.
@@ -242,6 +326,26 @@ fn add_mesh(
 				})
 				.collect()
 		});
+		let mut skin = match bound {
+			Some(bound) => read_skin(&reader, bound, &name, positions.len())?,
+			None => Vec::new(),
+		};
+		let mut morphs: Vec<Morph> = Vec::new();
+		if let Some(bound) = bound {
+			for (at, (moved, turned, _)) in reader.read_morph_targets().enumerate() {
+				let mut deltas = vec![MorphDelta::default(); positions.len()];
+				for (delta, by) in deltas.iter_mut().zip(moved.into_iter().flatten()) {
+					delta.position = world.transform_vector3(Vec3::from_array(by)) * settings.scale;
+				}
+				for (delta, by) in deltas.iter_mut().zip(turned.into_iter().flatten()) {
+					delta.normal = normal_matrix.transform_vector3(Vec3::from_array(by));
+				}
+				morphs.push(Morph {
+					target: bound.morph + at,
+					deltas,
+				});
+			}
+		}
 		let colors: Option<Vec<[u8; 4]>> = reader.read_colors(0).map(|colors| colors.into_rgba_u8().collect());
 		let mut attributes = Attributes {
 			colors: colors.filter(|colors| colors.len() == positions.len()),
@@ -253,21 +357,38 @@ fn add_mesh(
 		if attributes.normals.is_none() {
 			// A mesh without normals is flat, says glTF, and its tangents do
 			// not count.
-			attributes = attributes.flat(&mut indices);
+			let from;
+			(attributes, from) = attributes.flat(&mut indices);
+			skin = taken(&skin, &from);
+			for morph in &mut morphs {
+				morph.deltas = taken(&morph.deltas, &from);
+			}
 		}
 		let vertices = build_vertices(&attributes, &indices);
 		out.push((
 			SubMesh {
+				lod: lod.cloned().or_else(|| mesh.name().and_then(lod_of)),
 				name,
-				origin: glam::DVec3::ZERO,
 				vertices,
 				indices,
-				material: None,
+				skin,
+				morphs,
+				..SubMesh::default()
 			},
 			primitive.material().index(),
 		));
 	}
 	Ok(())
+}
+
+/// The ones of `list` that `from` names.
+fn taken<T: Copy + Default>(list: &[T], from: &[u32]) -> Vec<T> {
+	if list.is_empty() {
+		return Vec::new();
+	}
+	from.iter()
+		.map(|at| list.get(*at as usize).copied().unwrap_or_default())
+		.collect()
 }
 
 #[cfg(test)]

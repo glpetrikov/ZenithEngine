@@ -451,7 +451,7 @@ fn import_gltf(
 	// The meshes are read first: a model that cannot be drawn makes nothing.
 	let glb = gltf::to_glb(&model)?;
 	let settings = ModelImport::for_format("glb");
-	let meshes = gltf::submeshes(&glb, &settings)?;
+	let (meshes, mesh_materials) = gltf::submeshes(&glb, &settings)?;
 
 	let mut made = Vec::new();
 	let mut textures = GltfTextures {
@@ -540,17 +540,18 @@ fn import_gltf(
 	}
 
 	let settings = ModelImport {
-		mesh_materials: meshes
+		mesh_materials: mesh_materials
 			.iter()
-			.map(|(_, material)| material.and_then(|at| material_ids.get(at).copied()))
+			.map(|material| material.and_then(|at| material_ids.get(at).copied()))
 			.collect(),
 		..settings
 	};
 	tell_if_large(
 		source,
 		meshes
+			.submeshes
 			.iter()
-			.flat_map(|(mesh, _)| mesh.vertices.iter().map(|vertex| vertex.position)),
+			.flat_map(|mesh| mesh.vertices.iter().map(|vertex| vertex.position)),
 	);
 	made.push(writes.model(registry, model_path, &settings, &glb)?);
 	Ok(made)

@@ -5,7 +5,7 @@ use std::io::Cursor;
 use glam::{Vec2, Vec3};
 use zenith_error::{ZResult, ZenithError};
 
-use super::mesh::{Attributes, ModelImport, SubMesh, build_vertices};
+use super::mesh::{Attributes, ModelImport, SubMesh, build_vertices, lod_of};
 use crate::assets::refuse_lfs_pointer;
 
 /// The meshes of an `.obj` as `tobj` reads them, without those that have no
@@ -79,11 +79,11 @@ pub(crate) fn submeshes(source: &[u8], settings: &ModelImport) -> ZResult<Vec<Su
 				tangents: None,
 			};
 			SubMesh {
-				origin: glam::DVec3::ZERO,
 				vertices: build_vertices(&attributes, &mesh.indices),
 				indices: model.mesh.indices.clone(),
+				lod: lod_of(&model.name),
 				name: model.name,
-				material: None,
+				..SubMesh::default()
 			}
 		})
 		.collect())
