@@ -995,9 +995,15 @@ view takes the level by the share of its height the model covers
 shadows. The levels change at once, without a fade, and the engine does not make
 levels itself.
 
-**What is not in the stage:** several materials on one model (a `Model` has one,
-so a character with skin, hair and cloth apart is several entities, or waits for
-it), a graph of animation states and its editor,
+**Materials.** A model has as many as it has parts. `Model { mesh, material }`
+stays as it was, since scenes and tools write it: `material` is
+`builtin::OWN_MATERIALS` when the parts keep what the import gave them, and any
+other id covers all of them, as it did when there was one. `Materials { parts }`
+beside it changes single slots; a slot is the number of the mesh in the import
+settings, so it stays when the material behind it is renamed. A batch is a run of
+parts with one material: a model with one is one draw, as before.
+
+**What is not in the stage:** a graph of animation states and its editor,
 retargeting between skeletons, cloth and other physics.
 
 ### What is still missing next to HDRP

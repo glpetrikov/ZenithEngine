@@ -108,6 +108,7 @@ impl Fallbacks {
 					indices: 0..indices.len() as u32,
 					base_vertex: 0,
 					material: None,
+					slot: 0,
 				}],
 				vec![GpuPart {
 					origin: glam::DVec3::ZERO,

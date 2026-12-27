@@ -157,7 +157,7 @@ struct ViewField {
 
 struct Item {
 	mesh: AssetId,
-	part: u32,
+	submeshes: std::ops::Range<u32>,
 	material: AssetId,
 	instances: std::ops::Range<u32>,
 }
@@ -673,7 +673,7 @@ impl LightProbes {
 				continue;
 			};
 			for instances in lit_ranges(&frustum, None, &meshes.spheres, &batch.instances) {
-				(batch.mesh, batch.part, &material.bind_group).hash(&mut hasher);
+				(batch.mesh, &batch.submeshes, &material.bind_group).hash(&mut hasher);
 				for index in instances.clone() {
 					if let Some(&[x, y, z, radius]) = meshes.spheres.get(index as usize) {
 						// Where it stands in the world, to a centimeter.
@@ -684,7 +684,7 @@ impl LightProbes {
 				}
 				items.push(Item {
 					mesh: batch.mesh,
-					part: batch.part,
+					submeshes: batch.submeshes.clone(),
 					material: batch.material,
 					instances,
 				});
@@ -960,7 +960,7 @@ impl LightProbes {
 					};
 					pass.set_bind_group(1, &material.bind_group, &[]);
 					cache.bind_mesh(&mut pass, mesh, None);
-					for submesh in mesh.part(item.part) {
+					for submesh in mesh.drawn(&item.submeshes) {
 						pass.draw_indexed(submesh.indices.clone(), submesh.base_vertex, item.instances.clone());
 					}
 				}

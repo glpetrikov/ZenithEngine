@@ -131,12 +131,14 @@ impl Standing {
 	}
 }
 
-/// A model, or a part of one ([`GpuPart`]): what is culled, sorted and drawn as
-/// one thing.
-#[derive(Clone, Copy)]
+/// A model, or what of a part of one ([`GpuPart`]) has the same material: what
+/// is culled, sorted and drawn as one thing.
+#[derive(Clone)]
 struct Piece<'a> {
 	mesh: &'a ExtractedMesh,
+	material: AssetId,
 	part: u32,
+	submeshes: Range<u32>,
 	/// `None` while the mesh is not loaded.
 	gpu: Option<&'a GpuPart>,
 	/// The box around it as it is now.
@@ -153,19 +155,24 @@ fn pieces<'a>(mesh: &'a ExtractedMesh, cache: &'a GpuCache, eye: Eye) -> impl It
 	let parts = model.map_or(&[][..], |gpu| &gpu.parts);
 	let level = model.map_or(0, |gpu| eye.level(gpu, Standing::of(mesh)));
 	let posed: Option<&PosedMesh> = cache.posed(mesh.entity);
-	(0..parts.len().max(1)).filter_map(move |at| {
+	(0..parts.len().max(1)).flat_map(move |at| {
 		let gpu = parts.get(at);
-		if gpu.is_some_and(|part| !part.levels.contains(&level)) {
-			return None;
-		}
+		let runs = match (model, gpu) {
+			(_, Some(part)) if !part.levels.contains(&level) => Vec::new(),
+			(Some(model), Some(part)) => model.by_material(part, |submesh| mesh.material_of(submesh)),
+			_ => vec![(mesh.material, 0..0)],
+		};
 		let bounds = posed.and_then(|posed| posed.parts.get(at).copied());
-		Some(Piece {
+		let stands = Standing::of(mesh).part(gpu.map_or(DVec3::ZERO, |part| part.origin));
+		runs.into_iter().map(move |(material, submeshes)| Piece {
 			mesh,
+			material,
 			part: at as u32,
+			submeshes,
 			gpu,
 			bounds: bounds.or_else(|| gpu.map(|part| part.bounds)),
 			posed: posed.map(|_| mesh.entity),
-			stands: Standing::of(mesh).part(gpu.map_or(DVec3::ZERO, |part| part.origin)),
+			stands,
 		})
 	})
 }
@@ -178,6 +185,9 @@ pub struct MeshBatch {
 	/// The part of the mesh, by its number in `GpuMesh::parts`: 0 but for a
 	/// large model that was cut and one with levels of detail.
 	pub part: u32,
+	/// The meshes of the part that have the material (what to give
+	/// [`GpuMesh::drawn`](crate::cache::GpuMesh::drawn)).
+	pub submeshes: Range<u32>,
 	/// The entity whose pose it is drawn in: it is alone in its batch.
 	pub posed: Option<Entity>,
 	/// The range in the instance buffer.
@@ -383,27 +393,34 @@ fn build(
 	let eye = Eye::of(view);
 	let mut opaque: Vec<Piece<'_>> = Vec::new();
 	let mut transparent: Vec<(f64, Piece<'_>)> = Vec::new();
-	for mesh in meshes {
+	for piece in meshes.iter().flat_map(|mesh| pieces(mesh, cache, eye)) {
 		// A material that is not loaded yet is drawn as the stand-in: opaque.
 		let see_through = cache
-			.material(mesh.material)
+			.material(piece.material)
 			.is_some_and(|material| material.blend == BlendMode::Blend || material.is_glass());
 		if see_through {
-			transparent.extend(
-				pieces(mesh, cache, eye).map(|piece| ((piece.stands.position - view.position).dot(forward), piece)),
-			);
+			transparent.push(((piece.stands.position - view.position).dot(forward), piece));
 		} else {
-			opaque.extend(pieces(mesh, cache, eye));
+			opaque.push(piece);
 		}
 	}
 	// By material and mesh, so equal ones are next to each other. The entity
 	// keeps the order the same every frame.
-	opaque.sort_by_key(|piece| (piece.mesh.material, piece.mesh.mesh, piece.part, piece.mesh.entity));
+	opaque.sort_by_key(|piece| {
+		(
+			piece.material,
+			piece.mesh.mesh,
+			piece.submeshes.start,
+			piece.part,
+			piece.mesh.entity,
+		)
+	});
 	// Far to near.
 	transparent.sort_by(|a, b| {
 		b.0.total_cmp(&a.0)
 			.then(a.1.mesh.entity.cmp(&b.1.mesh.entity))
 			.then(a.1.part.cmp(&b.1.part))
+			.then(a.1.submeshes.start.cmp(&b.1.submeshes.start))
 	});
 	let transparent: Vec<Piece<'_>> = transparent.into_iter().map(|(_, piece)| piece).collect();
 	let seen = Seen {
@@ -441,7 +458,7 @@ fn build(
 
 /// The models of `list` the camera is given.
 fn seen_of<'a>(list: &[Piece<'a>], seen: &Seen) -> Vec<Piece<'a>> {
-	list.iter().copied().filter(|piece| is_seen(piece, seen)).collect()
+	list.iter().filter(|piece| is_seen(piece, seen)).cloned().collect()
 }
 
 /// Whether a model is given to the camera: it touches the frustum, and is not
@@ -506,17 +523,19 @@ fn batch(sorted: &[Piece<'_>], seen: &Seen, gathered: &mut Gathered<'_>) -> Mesh
 			}));
 		match list.batches.last_mut() {
 			Some(last)
-				if last.material == mesh.material
+				if last.material == piece.material
 					&& last.mesh == mesh.mesh
 					&& last.part == piece.part
+					&& last.submeshes == piece.submeshes
 					&& last.posed == piece.posed =>
 			{
 				last.instances.end = at + 1;
 			}
 			_ => list.batches.push(MeshBatch {
-				material: mesh.material,
+				material: piece.material,
 				mesh: mesh.mesh,
 				part: piece.part,
+				submeshes: piece.submeshes.clone(),
 				posed: piece.posed,
 				instances: at..at + 1,
 			}),
@@ -536,6 +555,7 @@ mod tests {
 			entity: Entity::PLACEHOLDER,
 			mesh: AssetId::from_bytes([1; 16]),
 			material: AssetId::from_bytes([2; 16]),
+			materials: Vec::new(),
 			position,
 			linear: Mat3::from_diagonal(scale),
 			pose: None,

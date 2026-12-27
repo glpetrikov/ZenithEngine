@@ -11,7 +11,7 @@ use bevy_ecs::{
 use zenith_filesystem::Project;
 
 use crate::{
-	assets::{AssetId, AssetRegistry},
+	assets::{AssetId, AssetRegistry, builtin},
 	cache::GpuCache,
 	components::Pose,
 	extract::{ExtractedDecals, ExtractedMeshes, ExtractedSprites, ExtractedViews},
@@ -47,7 +47,18 @@ pub fn prepare_assets(
 	cache.set_compression(settings.is_none_or(|settings| settings.texture_compression));
 	for mesh in &meshes.0 {
 		cache.request_mesh(mesh.mesh);
-		cache.request_material(mesh.material);
+		// Which materials the parts have is known when the model is there.
+		let parts: Vec<AssetId> = cache.mesh(mesh.mesh).map_or_else(Vec::new, |model| {
+			model.submeshes.iter().map(|part| mesh.material_of(part)).collect()
+		});
+		if mesh.material != builtin::OWN_MATERIALS {
+			cache.request_material(mesh.material);
+		}
+		for material in parts {
+			if material != mesh.material {
+				cache.request_material(material);
+			}
+		}
 	}
 	for decal in &decals.list {
 		cache.request_material(decal.material);

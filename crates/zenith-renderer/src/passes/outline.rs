@@ -65,7 +65,7 @@ struct ViewState {
 struct DrawItem {
 	pipeline: PipelineId,
 	mesh: AssetId,
-	part: u32,
+	submeshes: std::ops::Range<u32>,
 	/// See [`MeshBatch::posed`](crate::prepare::MeshBatch).
 	posed: Option<Entity>,
 	material: AssetId,
@@ -166,7 +166,7 @@ impl SelectionOutline {
 		let eye = Eye::of(view);
 		let material_layout = ctx.cache.material_layout();
 		for model in meshes.0.iter().filter(|mesh| outlined.0.contains(&mesh.entity)) {
-			let (Some(mesh), Some(material)) = (ctx.cache.mesh(model.mesh), ctx.cache.material(model.material)) else {
+			let Some(mesh) = ctx.cache.mesh(model.mesh) else {
 				continue;
 			};
 			let place = Standing {
@@ -179,13 +179,17 @@ impl SelectionOutline {
 			let posed = posed.map(|_| model.entity);
 			let (min, max) = (Vec3::from(bounds.0), Vec3::from(bounds.1));
 			let level = eye.level(mesh, place);
-			let parts: Vec<(u32, glam::DVec3)> = (0..)
-				.zip(&mesh.parts)
-				.filter(|(_, part)| part.levels.contains(&level))
-				.map(|(at, part)| (at, part.origin))
+			let parts: Vec<_> = mesh
+				.parts
+				.iter()
+				.filter(|part| part.levels.contains(&level))
+				.map(|part| {
+					let runs = mesh.by_material(part, |submesh| model.material_of(submesh));
+					(part.origin, runs)
+				})
 				.collect();
 			corners.extend(box_corners(min, max).map(|corner| matrix * corner.extend(1.0)));
-			let key = PipelineKey {
+			let key = |double_sided: bool| PipelineKey {
 				layouts: vec![mask_layout, material_layout],
 				vertex_buffers: vec![GpuMesh::LAYOUT, InstanceData::LAYOUT],
 				targets: vec![Some(wgpu::ColorTargetState {
@@ -201,21 +205,25 @@ impl SelectionOutline {
 					write_mask: wgpu::ColorWrites::ALL,
 				})],
 				primitive: wgpu::PrimitiveState {
-					cull_mode: (!material.double_sided).then_some(wgpu::Face::Back),
+					cull_mode: (!double_sided).then_some(wgpu::Face::Back),
 					..wgpu::PrimitiveState::default()
 				},
 				..PipelineKey::new(shader, MASK_FORMAT)
 			};
-			let pipeline = ctx.cache.pipeline(&key);
-			for (part, origin) in parts {
-				self.items.push(DrawItem {
-					pipeline,
-					mesh: model.mesh,
-					part,
-					posed,
-					material: model.material,
-					instance: u32::try_from(instances.len()).unwrap_or(u32::MAX),
-				});
+			for (origin, runs) in parts {
+				for (material, submeshes) in runs {
+					let Some(double_sided) = ctx.cache.material(material).map(|material| material.double_sided) else {
+						continue;
+					};
+					self.items.push(DrawItem {
+						pipeline: ctx.cache.pipeline(&key(double_sided)),
+						mesh: model.mesh,
+						submeshes,
+						posed,
+						material,
+						instance: u32::try_from(instances.len()).unwrap_or(u32::MAX),
+					});
+				}
 				instances.push(InstanceData::of(
 					model.entity,
 					place.part(origin),
@@ -263,7 +271,7 @@ impl SelectionOutline {
 			pass.set_bind_group(1, &material.bind_group, &[]);
 			cache.bind_mesh(&mut pass, mesh, item.posed);
 			let range = item.instance..item.instance + 1;
-			draw_batch(&mut pass, mesh.part(item.part), instances, 0, &range, None);
+			draw_batch(&mut pass, mesh.drawn(&item.submeshes), instances, 0, &range, None);
 		}
 	}
 }

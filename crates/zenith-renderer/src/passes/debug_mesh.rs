@@ -65,7 +65,7 @@ struct DrawItem {
 	list: usize,
 	batch: usize,
 	mesh: AssetId,
-	part: u32,
+	submeshes: std::ops::Range<u32>,
 	/// See [`MeshBatch::posed`](crate::prepare::MeshBatch).
 	posed: Option<Entity>,
 	material: AssetId,
@@ -175,7 +175,7 @@ impl MeshPicture {
 					list,
 					batch,
 					of.mesh,
-					of.part,
+					of.submeshes.clone(),
 					of.posed,
 					of.material,
 					of.instances.clone(),
@@ -187,7 +187,7 @@ impl MeshPicture {
 		// The place of a uniform has to be a multiple of this.
 		let step = ctx.device.limits().min_uniform_buffer_offset_alignment;
 		let mut pulled = Vec::new();
-		for (list, batch, mesh, part, posed, material, instances, double_sided) in found {
+		for (list, batch, mesh, submeshes, posed, material, instances, double_sided) in found {
 			let Some(pipeline) = self.pipeline(ctx, look, layout, double_sided) else {
 				return;
 			};
@@ -196,7 +196,7 @@ impl MeshPicture {
 				list,
 				batch,
 				mesh,
-				part,
+				submeshes: submeshes.clone(),
 				posed,
 				material,
 				instances: instances.clone(),
@@ -206,7 +206,7 @@ impl MeshPicture {
 				self.items.push(item);
 				continue;
 			}
-			for submesh in ctx.cache.mesh(mesh).into_iter().flat_map(|mesh| mesh.part(part)) {
+			for submesh in ctx.cache.mesh(mesh).into_iter().flat_map(|mesh| mesh.drawn(&submeshes)) {
 				let place = u32::try_from(starts.len()).unwrap_or(u32::MAX);
 				starts.extend_from_slice(bytemuck::bytes_of(&Start {
 					index: submesh.indices.start,
@@ -268,7 +268,7 @@ impl MeshPicture {
 				list,
 				batch,
 				mesh,
-				part: 0,
+				submeshes: 0..0,
 				posed,
 				material: mesh,
 				instances,
@@ -386,7 +386,7 @@ impl MeshPicture {
 			cache.bind_mesh(&mut pass, mesh, item.posed);
 			draw_batch(
 				&mut pass,
-				mesh.part(item.part),
+				mesh.drawn(&item.submeshes),
 				instances,
 				item.batch,
 				&item.instances,

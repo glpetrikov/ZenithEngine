@@ -131,6 +131,9 @@ pub struct SubMesh {
 	/// Three per triangle.
 	pub indices: Vec<u32>,
 	pub material: Option<AssetId>,
+	/// Its number in the source: that of its material in
+	/// [`ModelImport::mesh_materials`].
+	pub slot: usize,
 	/// What each vertex follows, in a model that can move ([`Rig`]); empty in
 	/// any other.
 	pub skin: Vec<SkinVertex>,
@@ -262,6 +265,7 @@ pub fn parse_whole(source: &[u8], settings: &ModelImport) -> ZResult<MeshData> {
 	data.lod_sizes.clone_from(&settings.lod_sizes);
 	for (at, submesh) in data.submeshes.iter_mut().enumerate() {
 		submesh.material = settings.mesh_materials.get(at).copied().flatten();
+		submesh.slot = at;
 	}
 	Ok(data)
 }

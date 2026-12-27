@@ -18,10 +18,11 @@ use glam::{DVec3, Mat3, Quat, Vec2, Vec3};
 use zenith_components::{IsActive, Name, Time};
 
 use crate::{
-	assets::AssetId,
+	assets::{AssetId, builtin},
+	cache::GpuSubMesh,
 	components::{
 		BlurQuality, Camera, CameraTarget, ClearMode, Decal, DepthOfField, DirectionalLight, Environment, Focus, Lens,
-		Model, PointLight, Pose, Projection, SpotLight, Sprite,
+		Materials, Model, PointLight, Pose, Projection, SpotLight, Sprite,
 	},
 	graph::{GraphId, ViewKey},
 	passes::decals::unmirrored,
@@ -118,11 +119,27 @@ pub struct ExtractedMesh {
 	pub entity: Entity,
 	pub mesh: AssetId,
 	pub material: AssetId,
+	/// Those of single parts, by their number ([`Materials`]).
+	pub materials: Vec<Option<AssetId>>,
 	pub position: DVec3,
 	/// The turn and the scale.
 	pub linear: Mat3,
 	/// What it is drawn in, if something moves it.
 	pub pose: Option<Pose>,
+}
+
+impl ExtractedMesh {
+	/// The material a part of the model is drawn with.
+	pub fn material_of(&self, submesh: &GpuSubMesh) -> AssetId {
+		let own = || {
+			if self.material == builtin::OWN_MATERIALS {
+				submesh.material.unwrap_or(builtin::MATERIAL)
+			} else {
+				self.material
+			}
+		};
+		self.materials.get(submesh.slot).copied().flatten().unwrap_or_else(own)
+	}
 }
 
 /// A sprite of the frame.
@@ -314,20 +331,29 @@ pub fn extract_focus(
 	}
 }
 
-#[allow(clippy::needless_pass_by_value)] // a system takes its parameters by value
+// A system takes its parameters by value, and a query says all it reads.
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
 pub fn extract_meshes(
-	models: Query<(Entity, &Model, Option<&Pose>, Placed, Option<&IsActive>)>,
+	models: Query<(
+		Entity,
+		&Model,
+		Option<&Materials>,
+		Option<&Pose>,
+		Placed,
+		Option<&IsActive>,
+	)>,
 	places: Places,
 	mut meshes: ResMut<ExtractedMeshes>,
 ) {
 	meshes.0.clear();
-	for (entity, model, pose, placed, is_active) in &models {
+	for (entity, model, materials, pose, placed, is_active) in &models {
 		if active(is_active) {
 			let place = places.of(placed);
 			meshes.0.push(ExtractedMesh {
 				entity,
 				mesh: model.mesh,
 				material: model.material,
+				materials: materials.map_or_else(Vec::new, |materials| materials.parts.clone()),
 				position: place.position,
 				linear: place.matrix(),
 				pose: pose.cloned(),

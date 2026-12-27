@@ -63,7 +63,7 @@ struct DrawItem {
 	batch: usize,
 	mesh: AssetId,
 	/// The part of the mesh ([`GpuMesh::part`]).
-	part: u32,
+	submeshes: std::ops::Range<u32>,
 	/// See [`MeshBatch::posed`](crate::prepare::MeshBatch).
 	posed: Option<Entity>,
 	material: AssetId,
@@ -212,7 +212,7 @@ impl RenderPass for DepthPrepass {
 				pipeline,
 				batch: index,
 				mesh: batch.mesh,
-				part: batch.part,
+				submeshes: batch.submeshes.clone(),
 				posed: batch.posed,
 				material: batch.material,
 				instances: batch.instances.clone(),
@@ -257,7 +257,7 @@ impl RenderPass for DepthPrepass {
 			}
 			draw_batch(
 				&mut pass,
-				mesh.part(item.part),
+				mesh.drawn(&item.submeshes),
 				instances,
 				item.batch,
 				&item.instances,

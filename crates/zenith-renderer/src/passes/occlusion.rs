@@ -315,7 +315,7 @@ impl RenderPass for OcclusionCull {
 			match ctx.cache.mesh(batch.mesh) {
 				Some(mesh) => {
 					first_command.push(commands.len() as u32);
-					for submesh in mesh.part(batch.part) {
+					for submesh in mesh.drawn(&batch.submeshes) {
 						commands.push([
 							submesh.indices.len() as u32,
 							// The models that blend keep all their places: the

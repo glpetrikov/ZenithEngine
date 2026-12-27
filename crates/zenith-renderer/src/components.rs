@@ -14,15 +14,42 @@ use serde::{Deserialize, Serialize};
 use zenith_registry::ComponentRegistry;
 use zenith_types::Version;
 
-use crate::{assets::AssetId, graph::GraphId};
+use crate::{
+	assets::{AssetId, builtin},
+	graph::GraphId,
+};
 
-/// A mesh drawn with a material. A limit of the first version: one material
-/// for the whole mesh.
+/// A mesh drawn with a material.
+///
+/// With [`builtin::OWN_MATERIALS`] in place of one, each part of the mesh is
+/// drawn with the material its file has for it ([`Model::new`]). [`Materials`]
+/// next to it puts other ones on single parts.
 #[derive(Component, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct Model {
 	pub mesh: AssetId,
 	pub material: AssetId,
+}
+
+impl Model {
+	/// `mesh` with the materials it was imported with.
+	#[must_use]
+	pub const fn new(mesh: AssetId) -> Self {
+		Self {
+			mesh,
+			material: builtin::OWN_MATERIALS,
+		}
+	}
+}
+
+/// Materials for single parts of a [`Model`]: a shirt in another color.
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct Materials {
+	/// By the number of the part, in the order of
+	/// [`ModelImport::mesh_materials`](crate::assets::import::mesh::ModelImport).
+	/// `None`, and what is past the end: as the model says.
+	pub parts: Vec<Option<AssetId>>,
 }
 
 /// The pose a [`Model`] is drawn in: what moves its bones makes it
@@ -478,6 +505,7 @@ impl Default for Decal {
 pub fn register_components(registry: &mut ComponentRegistry) {
 	let version = Version::new(1, 0, 0);
 	registry.register::<Model>("zenith_engine.model", version.clone());
+	registry.register::<Materials>("zenith_engine.materials", version.clone());
 	registry.register::<Sprite>("zenith_engine.sprite", version.clone());
 	registry.register::<Camera>("zenith_engine.camera", version.clone());
 	registry.register::<DirectionalLight>("zenith_engine.directional_light", version.clone());

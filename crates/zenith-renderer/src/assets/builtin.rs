@@ -33,6 +33,10 @@ pub const PLANE: AssetId = AssetId::from_bytes([
 pub const MATERIAL: AssetId = AssetId::from_bytes([
 	0x5e, 0x9c, 0x77, 0x52, 0x89, 0x97, 0x4e, 0xcd, 0xbb, 0x5d, 0x8f, 0x38, 0x1f, 0x79, 0xe0, 0xae,
 ]);
+/// Not a material: it stands for those the file of a model has for its parts.
+pub const OWN_MATERIALS: AssetId = AssetId::from_bytes([
+	0x8d, 0x2b, 0x14, 0xc6, 0x57, 0x0e, 0x4f, 0x39, 0xa1, 0x7c, 0x63, 0xe8, 0x92, 0x4d, 0xf0, 0x15,
+]);
 /// Every built-in mesh: its id, its name in menus and its glb bytes.
 pub const MESHES: [(AssetId, &str, &[u8]); 7] = [
 	(CUBE, "Cube", include_bytes!("../../assets/primitives/cube.glb")),

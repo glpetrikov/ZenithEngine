@@ -260,6 +260,7 @@ pub fn split(submeshes: Vec<SubMesh>) -> Vec<SubMesh> {
 			vertices: part.vertices,
 			indices: part.indices,
 			material: submeshes[number].material,
+			slot: submeshes[number].slot,
 			lod: submeshes[number].lod.clone(),
 			..SubMesh::default()
 		})

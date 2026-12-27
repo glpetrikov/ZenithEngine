@@ -21,7 +21,10 @@ pub struct GpuSubMesh {
 	pub indices: Range<u32>,
 	/// Where its vertices start in the vertex buffer.
 	pub base_vertex: i32,
+	/// The material its file has for it.
 	pub material: Option<AssetId>,
+	/// Its number among the parts of the model that have a material.
+	pub slot: usize,
 }
 
 /// The meshes of a model whose vertices are counted from the same origin and
@@ -121,6 +124,7 @@ impl GpuMesh {
 				indices: first..end,
 				base_vertex,
 				material: submesh.material,
+				slot: submesh.slot,
 			});
 		}
 		if submeshes.is_empty() || vertices.is_empty() {
@@ -176,13 +180,29 @@ impl GpuMesh {
 		}
 	}
 
-	/// The meshes of a part (by its number in [`parts`](Self::parts)); none if
-	/// there is no such part.
-	pub fn part(&self, part: u32) -> &[GpuSubMesh] {
-		self.parts
-			.get(part as usize)
-			.and_then(|part| self.submeshes.get(part.submeshes.clone()))
+	/// The meshes a batch draws; none if there are no such ones.
+	pub fn drawn(&self, submeshes: &Range<u32>) -> &[GpuSubMesh] {
+		self.submeshes
+			.get(submeshes.start as usize..submeshes.end as usize)
 			.unwrap_or_default()
+	}
+
+	/// `part` cut where the material changes: each material with the meshes
+	/// that follow each other and have it.
+	#[allow(clippy::cast_possible_truncation)] // a model has far fewer than 2^32 meshes
+	pub fn by_material(&self, part: &GpuPart, material: impl Fn(&GpuSubMesh) -> AssetId) -> Vec<(AssetId, Range<u32>)> {
+		let mut runs: Vec<(AssetId, Range<u32>)> = Vec::with_capacity(1);
+		for at in part.submeshes.clone() {
+			let Some(submesh) = self.submeshes.get(at) else {
+				break;
+			};
+			let (of, at) = (material(submesh), at as u32);
+			match runs.last_mut() {
+				Some((last, run)) if *last == of => run.end = at + 1,
+				_ => runs.push((of, at..at + 1)),
+			}
+		}
+		runs
 	}
 
 	/// Whether there is more than one level of detail.

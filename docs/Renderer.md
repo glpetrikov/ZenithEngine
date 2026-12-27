@@ -181,6 +181,11 @@ final grade) is part of the plan.
   The renderer puts the vertices there in a compute pass (`skin.wesl`), so shadows
   and velocity are right. A host calls `register_components`, `install` and
   `add_systems` of `zenith_animation` (the runtime does).
+- **A material for each part (stage 28).** `Model::new(mesh)` draws each part of a
+  model with the material the import gave it (`builtin::OWN_MATERIALS`); a `Model`
+  with any other material draws all of it with that one, as before. A `Materials`
+  component changes some of the parts: a list by the number of the slot, which is
+  the number of the mesh in the import settings (`mesh_materials`).
 - **Levels of detail (stage 28).** Meshes named `Tree_LOD0`, `Tree_LOD1` in one file
   are levels of one thing; each view takes one by the size on the screen
   (`lod_sizes` in the import settings).

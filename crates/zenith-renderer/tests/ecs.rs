@@ -360,6 +360,7 @@ fn prepare_sorts_the_meshes_of_a_view_into_batches() {
 		[
 			MeshBatch {
 				material: id(1),
+				submeshes: 0..0,
 				mesh: id(1),
 				part: 0,
 				posed: None,
@@ -367,6 +368,7 @@ fn prepare_sorts_the_meshes_of_a_view_into_batches() {
 			},
 			MeshBatch {
 				material: id(2),
+				submeshes: 0..0,
 				mesh: id(2),
 				part: 0,
 				posed: None,
