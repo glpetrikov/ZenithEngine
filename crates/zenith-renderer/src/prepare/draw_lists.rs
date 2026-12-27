@@ -18,11 +18,12 @@ use glam::{DVec3, Mat3, Mat4, Vec3, Vec4};
 
 use crate::{
 	assets::{AssetId, json::BlendMode},
-	cache::{GpuCache, GpuPart},
+	cache::{Bounds, GpuCache, GpuPart, PosedMesh},
 	extract::{ExtractedMesh, ExtractedMeshes, ExtractedViews},
 	graph::ViewKey,
 	prepare::{
 		culling::{Frustum, transformed_box},
+		lods::Eye,
 		views::{PreparedView, PreparedViews},
 	},
 	renderer::Renderer,
@@ -121,7 +122,8 @@ impl Standing {
 
 	/// Where a part of the model stands whose origin is at `origin` in the
 	/// space of the model.
-	fn part(self, origin: DVec3) -> Self {
+	#[must_use]
+	pub fn part(self, origin: DVec3) -> Self {
 		Self {
 			position: self.position + self.linear.as_dmat3() * origin,
 			..self
@@ -129,29 +131,42 @@ impl Standing {
 	}
 }
 
-/// A model, or a part of a large one ([`GpuPart`]): what is culled, sorted and
-/// drawn as one thing.
+/// A model, or a part of one ([`GpuPart`]): what is culled, sorted and drawn as
+/// one thing.
 #[derive(Clone, Copy)]
 struct Piece<'a> {
 	mesh: &'a ExtractedMesh,
 	part: u32,
 	/// `None` while the mesh is not loaded.
 	gpu: Option<&'a GpuPart>,
+	/// The box around it as it is now.
+	bounds: Option<Bounds>,
+	/// The entity, if its vertices are its own (it has a pose).
+	posed: Option<Entity>,
 	stands: Standing,
 }
 
-/// The pieces of the model `mesh`.
+/// The pieces of the model `mesh` that `eye` sees at its level of detail.
 #[allow(clippy::cast_possible_truncation)] // a model has far fewer than 2^32 parts
-fn pieces<'a>(mesh: &'a ExtractedMesh, cache: &'a GpuCache) -> impl Iterator<Item = Piece<'a>> {
-	let parts = cache.mesh(mesh.mesh).map_or(&[][..], |gpu| &gpu.parts);
-	(0..parts.len().max(1)).map(move |at| {
+fn pieces<'a>(mesh: &'a ExtractedMesh, cache: &'a GpuCache, eye: Eye) -> impl Iterator<Item = Piece<'a>> {
+	let model = cache.mesh(mesh.mesh);
+	let parts = model.map_or(&[][..], |gpu| &gpu.parts);
+	let level = model.map_or(0, |gpu| eye.level(gpu, Standing::of(mesh)));
+	let posed: Option<&PosedMesh> = cache.posed(mesh.entity);
+	(0..parts.len().max(1)).filter_map(move |at| {
 		let gpu = parts.get(at);
-		Piece {
+		if gpu.is_some_and(|part| !part.levels.contains(&level)) {
+			return None;
+		}
+		let bounds = posed.and_then(|posed| posed.parts.get(at).copied());
+		Some(Piece {
 			mesh,
 			part: at as u32,
 			gpu,
+			bounds: bounds.or_else(|| gpu.map(|part| part.bounds)),
+			posed: posed.map(|_| mesh.entity),
 			stands: Standing::of(mesh).part(gpu.map_or(DVec3::ZERO, |part| part.origin)),
-		}
+		})
 	})
 }
 
@@ -161,8 +176,10 @@ pub struct MeshBatch {
 	pub material: AssetId,
 	pub mesh: AssetId,
 	/// The part of the mesh, by its number in `GpuMesh::parts`: 0 but for a
-	/// large model that was cut.
+	/// large model that was cut and one with levels of detail.
 	pub part: u32,
+	/// The entity whose pose it is drawn in: it is alone in its batch.
+	pub posed: Option<Entity>,
 	/// The range in the instance buffer.
 	pub instances: Range<u32>,
 }
@@ -363,6 +380,7 @@ fn build(
 	gathered: &mut Gathered<'_>,
 ) -> ViewDrawLists {
 	let forward = (view.rotation * Vec3::NEG_Z).as_dvec3();
+	let eye = Eye::of(view);
 	let mut opaque: Vec<Piece<'_>> = Vec::new();
 	let mut transparent: Vec<(f64, Piece<'_>)> = Vec::new();
 	for mesh in meshes {
@@ -371,10 +389,11 @@ fn build(
 			.material(mesh.material)
 			.is_some_and(|material| material.blend == BlendMode::Blend || material.is_glass());
 		if see_through {
-			transparent
-				.extend(pieces(mesh, cache).map(|piece| ((piece.stands.position - view.position).dot(forward), piece)));
+			transparent.extend(
+				pieces(mesh, cache, eye).map(|piece| ((piece.stands.position - view.position).dot(forward), piece)),
+			);
 		} else {
-			opaque.extend(pieces(mesh, cache));
+			opaque.extend(pieces(mesh, cache, eye));
 		}
 	}
 	// By material and mesh, so equal ones are next to each other. The entity
@@ -429,11 +448,11 @@ fn seen_of<'a>(list: &[Piece<'a>], seen: &Seen) -> Vec<Piece<'a>> {
 /// beyond the distance or under the size of the settings. A model whose mesh
 /// is not loaded yet has no bounds, and is kept.
 fn is_seen(piece: &Piece<'_>, seen: &Seen) -> bool {
-	let Some(gpu) = piece.gpu else {
+	let Some(bounds) = piece.bounds else {
 		return true;
 	};
 	let model = InstanceData::model_matrix(piece.stands, seen.camera);
-	let (center, half) = transformed_box(model, gpu.bounds);
+	let (center, half) = transformed_box(model, bounds);
 	// A box that is not a number (a scale of NaN) is drawn: the GPU decides.
 	if !(center.is_finite() && half.is_finite()) {
 		return true;
@@ -475,22 +494,30 @@ fn batch(sorted: &[Piece<'_>], seen: &Seen, gathered: &mut Gathered<'_>) -> Mesh
 		let model = Mat4::from_cols_array_2d(&instance.model);
 
 		gathered.instances.push(instance);
-		gathered.spheres.push(piece.gpu.map_or([0.0, 0.0, 0.0, -1.0], |gpu| {
-			let (center, half) = transformed_box(model, gpu.bounds);
-			if center.is_finite() && half.is_finite() {
-				[center.x, center.y, center.z, half.length()]
-			} else {
-				[0.0, 0.0, 0.0, -1.0]
-			}
-		}));
+		gathered
+			.spheres
+			.push(piece.bounds.map_or([0.0, 0.0, 0.0, -1.0], |bounds| {
+				let (center, half) = transformed_box(model, bounds);
+				if center.is_finite() && half.is_finite() {
+					[center.x, center.y, center.z, half.length()]
+				} else {
+					[0.0, 0.0, 0.0, -1.0]
+				}
+			}));
 		match list.batches.last_mut() {
-			Some(last) if last.material == mesh.material && last.mesh == mesh.mesh && last.part == piece.part => {
+			Some(last)
+				if last.material == mesh.material
+					&& last.mesh == mesh.mesh
+					&& last.part == piece.part
+					&& last.posed == piece.posed =>
+			{
 				last.instances.end = at + 1;
 			}
 			_ => list.batches.push(MeshBatch {
 				material: mesh.material,
 				mesh: mesh.mesh,
 				part: piece.part,
+				posed: piece.posed,
 				instances: at..at + 1,
 			}),
 		}
@@ -511,6 +538,7 @@ mod tests {
 			material: AssetId::from_bytes([2; 16]),
 			position,
 			linear: Mat3::from_diagonal(scale),
+			pose: None,
 		}
 	}
 

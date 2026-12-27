@@ -19,17 +19,19 @@ pub mod fallback;
 pub mod materials;
 pub mod meshes;
 pub mod pipelines;
+pub mod skins;
 pub mod textures;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use bevy_ecs::resource::Resource;
+use bevy_ecs::{entity::Entity, resource::Resource};
 pub use fallback::Fallbacks;
 pub use materials::{GpuMaterial, MATERIAL_GROUP, MaterialUniform, TextureSlot};
-pub use meshes::{GpuMesh, GpuPart, GpuSubMesh};
+pub use meshes::{Bounds, GpuMesh, GpuPart, GpuSubMesh};
 pub use pipelines::{
 	ComputeKey, ComputePipelineId, LayoutId, PipelineId, PipelineKey, Pipelines, SamplerKey, ShaderId,
 };
+pub use skins::{GpuSkin, PosedMesh};
 pub use textures::GpuTexture;
 use web_time::{Duration, Instant};
 use zenith_error::ZResult;
@@ -140,6 +142,8 @@ pub struct GpuCache {
 	meshes: Table<GpuMesh>,
 	textures: Table<GpuTexture>,
 	materials: Table<GpuMaterial>,
+	/// The models in the pose of an entity.
+	posed: HashMap<Entity, PosedMesh>,
 	/// What was asked for and is not loaded yet, in the order it was asked.
 	pending: VecDeque<(AssetKind, AssetId)>,
 	/// The materials that use a texture: they go when it does.
@@ -193,6 +197,7 @@ impl GpuCache {
 			meshes: HashMap::new(),
 			textures: HashMap::new(),
 			materials: HashMap::new(),
+			posed: HashMap::new(),
 			pending: VecDeque::new(),
 			users: HashMap::new(),
 			pinned: HashSet::new(),

@@ -6,7 +6,10 @@
 //! `Transform` (a `Sprite`, a `Model`, a light, a camera) and an entity
 //! without an `IsActive` counts as active.
 
+use std::sync::Arc;
+
 use bevy_ecs::component::Component;
+use glam::Mat4;
 use serde::{Deserialize, Serialize};
 use zenith_registry::ComponentRegistry;
 use zenith_types::Version;
@@ -20,6 +23,22 @@ use crate::{assets::AssetId, graph::GraphId};
 pub struct Model {
 	pub mesh: AssetId,
 	pub material: AssetId,
+}
+
+/// The pose a [`Model`] is drawn in: what moves its bones makes it
+/// (`zenith-animation`). It is not saved.
+///
+/// A model whose bones or morph targets are not as many as these is drawn at
+/// rest, as one without a pose.
+#[derive(Component, Clone, Debug, Default, PartialEq)]
+pub struct Pose {
+	/// One matrix for each of the bones of the model
+	/// ([`Rig::bones`](crate::assets::import::rig::Rig)), from where a vertex is
+	/// at rest to where it is now, in the space of the model. To move it, put
+	/// other ones here, not the same ones changed: that is how it is seen.
+	pub bones: Arc<[Mat4]>,
+	/// How much each of its morph targets is on.
+	pub morphs: Arc<[f32]>,
 }
 
 /// A flat picture drawn by a 2D (orthographic) camera.

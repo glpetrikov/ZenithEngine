@@ -123,6 +123,7 @@ pub fn add_systems(schedule: &mut Schedule) {
 		(
 			prepare::assets::load_shaders.run_if(resource_exists::<GpuCache>),
 			prepare::assets::prepare_assets.run_if(resource_exists::<GpuCache>),
+			prepare::assets::prepare_poses.run_if(resource_exists::<GpuCache>),
 			targets::prepare_targets,
 			prepare::views::prepare_views,
 			prepare::draw_lists::prepare_draw_lists.run_if(resource_exists::<GpuCache>),

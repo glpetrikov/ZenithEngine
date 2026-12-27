@@ -666,7 +666,9 @@ impl LightProbes {
 		let frustum = box_frustum(corner, size);
 		let mut items = Vec::new();
 		let mut hasher = DefaultHasher::new();
-		for batch in &meshes.list.batches {
+		// What moves in itself is left out: the probes are filled over many
+		// frames, so its light would trail behind it.
+		for batch in meshes.list.batches.iter().filter(|batch| batch.posed.is_none()) {
 			let (Some(_), Some(material)) = (ctx.cache.mesh(batch.mesh), ctx.cache.material(batch.material)) else {
 				continue;
 			};
@@ -957,7 +959,7 @@ impl LightProbes {
 						continue;
 					};
 					pass.set_bind_group(1, &material.bind_group, &[]);
-					mesh.bind(&mut pass, 0);
+					cache.bind_mesh(&mut pass, mesh, None);
 					for submesh in mesh.part(item.part) {
 						pass.draw_indexed(submesh.indices.clone(), submesh.base_vertex, item.instances.clone());
 					}

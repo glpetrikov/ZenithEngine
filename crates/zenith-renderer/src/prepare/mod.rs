@@ -9,6 +9,7 @@ pub mod cluster;
 pub mod culling;
 pub mod draw_lists;
 pub mod lights;
+pub mod lods;
 pub mod sprite_lists;
 pub mod views;
 

@@ -90,6 +90,8 @@ pub const BLOOM: &str = "Zenith/bloom";
 pub const AUTO_EXPOSURE: &str = "Zenith/auto_exposure";
 /// The debug picture of the grid of lights.
 pub const LIGHT_HEATMAP: &str = "Zenith/light_heatmap";
+/// The vertices of a model in its pose (compute).
+pub const SKIN: &str = "Zenith/skin";
 /// The depth pre-pass and the thin G-buffer.
 pub const DEPTH_PREPASS: &str = "Zenith/depth_prepass";
 /// One depth per pixel from a multisampled depth texture.
@@ -120,7 +122,7 @@ pub const COMPRESS_SOURCE: &str = include_str!("compress.wesl");
 pub const MAGENTA: &str = "Zenith/magenta";
 
 /// The engine's copies, by name.
-pub const ENGINE: [(&str, &str); 48] = [
+pub const ENGINE: [(&str, &str); 49] = [
 	(COMMON, include_str!("common.wesl")),
 	(BRDF, include_str!("brdf.wesl")),
 	(SURFACE, include_str!("surface.wesl")),
@@ -159,6 +161,7 @@ pub const ENGINE: [(&str, &str); 48] = [
 	(DEPTH_OF_FIELD, include_str!("depth_of_field.wesl")),
 	(FOG, include_str!("fog.wesl")),
 	(VOLUMETRIC_FOG, include_str!("volumetric_fog.wesl")),
+	(SKIN, include_str!("skin.wesl")),
 	(DEPTH_PREPASS, include_str!("depth_prepass.wesl")),
 	(DEPTH_RESOLVE, include_str!("depth_resolve.wesl")),
 	(OCCLUSION_CULL, include_str!("occlusion_cull.wesl")),

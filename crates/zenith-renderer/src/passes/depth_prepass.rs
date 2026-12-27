@@ -19,6 +19,7 @@
 //!
 //! The G-buffer is made with the samples of the MSAA setting, like the depth.
 
+use bevy_ecs::entity::Entity;
 use zenith_error::{ZResult, ZenithError};
 
 use super::{
@@ -27,7 +28,7 @@ use super::{
 };
 use crate::{
 	assets::AssetId,
-	cache::{GpuMesh, LayoutId, PipelineId, PipelineKey},
+	cache::{GpuMesh, LayoutId, PipelineId, PipelineKey, PosedMesh},
 	graph::{
 		ExecContext, InitContext, InputDesc, OutputDesc, PassAction, PassCategory, PassDesc, PrepareContext,
 		RenderPass, SlotKind, TextureDesc, pass::data,
@@ -63,6 +64,8 @@ struct DrawItem {
 	mesh: AssetId,
 	/// The part of the mesh ([`GpuMesh::part`]).
 	part: u32,
+	/// See [`MeshBatch::posed`](crate::prepare::MeshBatch).
+	posed: Option<Entity>,
 	material: AssetId,
 	instances: std::ops::Range<u32>,
 }
@@ -158,6 +161,14 @@ impl RenderPass for DepthPrepass {
 				resource: camera.buffer.as_entire_binding(),
 			}],
 		));
+		// A model in a pose says where its vertices were the frame before,
+		// which only the velocity asks for.
+		let follows = self.bound[1] && meshes.list.batches.iter().any(|batch| batch.posed.is_some());
+		let posed_shader = if follows {
+			ctx.cache.named_shader_with(shaders::DEPTH_PREPASS, &[("posed", true)])
+		} else {
+			None
+		};
 		let material_layout = ctx.cache.material_layout();
 		for (index, batch) in meshes.list.batches.iter().enumerate() {
 			let Some(material) = ctx.cache.material(batch.material) else {
@@ -167,9 +178,16 @@ impl RenderPass for DepthPrepass {
 				continue;
 			}
 			let double_sided = material.double_sided;
+			let (shader, vertex_buffers) = match posed_shader {
+				Some(shader) if batch.posed.is_some() => (
+					shader,
+					vec![GpuMesh::SHAPE_LAYOUT, InstanceData::LAYOUT, PosedMesh::BEFORE_LAYOUT],
+				),
+				_ => (shader, vec![GpuMesh::LAYOUT, InstanceData::LAYOUT]),
+			};
 			let key = PipelineKey {
 				layouts: vec![layout_id, material_layout],
-				vertex_buffers: vec![GpuMesh::LAYOUT, InstanceData::LAYOUT],
+				vertex_buffers,
 				fragment_entry: Some(entry),
 				targets: targets.clone(),
 				depth_stencil: Some(wgpu::DepthStencilState {
@@ -195,6 +213,7 @@ impl RenderPass for DepthPrepass {
 				batch: index,
 				mesh: batch.mesh,
 				part: batch.part,
+				posed: batch.posed,
 				material: batch.material,
 				instances: batch.instances.clone(),
 			});
@@ -231,7 +250,11 @@ impl RenderPass for DepthPrepass {
 			};
 			pass.set_pipeline(pipeline);
 			pass.set_bind_group(1, &material.bind_group, &[]);
-			mesh.bind(&mut pass, 0);
+			cache.bind_mesh(&mut pass, mesh, item.posed);
+			if let Some(posed) = item.posed.and_then(|entity| cache.posed(entity)) {
+				// Nothing reads it but the shader of the poses.
+				pass.set_vertex_buffer(2, posed.before.slice(..));
+			}
 			draw_batch(
 				&mut pass,
 				mesh.part(item.part),

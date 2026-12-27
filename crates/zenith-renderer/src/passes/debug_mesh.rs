@@ -2,6 +2,7 @@
 //! and triangles (`debug_mesh.wesl`), into a texture that `zenith.debug_view`
 //! shows.
 
+use bevy_ecs::entity::Entity;
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 use zenith_error::{ZResult, ZenithError};
@@ -65,6 +66,8 @@ struct DrawItem {
 	batch: usize,
 	mesh: AssetId,
 	part: u32,
+	/// See [`MeshBatch::posed`](crate::prepare::MeshBatch).
+	posed: Option<Entity>,
 	material: AssetId,
 	instances: std::ops::Range<u32>,
 	/// The buffers of the mesh, how many vertices to draw, and the place of its
@@ -173,6 +176,7 @@ impl MeshPicture {
 					batch,
 					of.mesh,
 					of.part,
+					of.posed,
 					of.material,
 					of.instances.clone(),
 					double_sided,
@@ -183,7 +187,7 @@ impl MeshPicture {
 		// The place of a uniform has to be a multiple of this.
 		let step = ctx.device.limits().min_uniform_buffer_offset_alignment;
 		let mut pulled = Vec::new();
-		for (list, batch, mesh, part, material, instances, double_sided) in found {
+		for (list, batch, mesh, part, posed, material, instances, double_sided) in found {
 			let Some(pipeline) = self.pipeline(ctx, look, layout, double_sided) else {
 				return;
 			};
@@ -193,6 +197,7 @@ impl MeshPicture {
 				batch,
 				mesh,
 				part,
+				posed,
 				material,
 				instances: instances.clone(),
 				pulled: None,
@@ -210,7 +215,7 @@ impl MeshPicture {
 				}));
 				starts.resize(place as usize + step as usize, 0);
 				let vertices = submesh.indices.end - submesh.indices.start;
-				pulled.push((pipeline, mesh, instances.clone(), list, batch, vertices, place));
+				pulled.push((pipeline, mesh, posed, instances.clone(), list, batch, vertices, place));
 			}
 		}
 		if pulled.is_empty() {
@@ -225,11 +230,11 @@ impl MeshPicture {
 			return;
 		};
 		let most = ctx.device.limits().max_storage_buffer_binding_size;
-		for (pipeline, mesh, instances, list, batch, vertices, place) in pulled {
+		for (pipeline, mesh, posed, instances, list, batch, vertices, place) in pulled {
 			let Some((vertex_buffer, index_buffer)) = ctx
 				.cache
 				.mesh(mesh)
-				.map(|mesh| (mesh.vertices.clone(), mesh.indices.clone()))
+				.map(|mesh| (ctx.cache.vertices_of(mesh, posed).clone(), mesh.indices.clone()))
 			else {
 				continue;
 			};
@@ -264,6 +269,7 @@ impl MeshPicture {
 				batch,
 				mesh,
 				part: 0,
+				posed,
 				material: mesh,
 				instances,
 				pulled: Some((group, vertices, place)),
@@ -377,7 +383,7 @@ impl MeshPicture {
 				continue;
 			};
 			pass.set_bind_group(1, &material.bind_group, &[]);
-			mesh.bind(&mut pass, 0);
+			cache.bind_mesh(&mut pass, mesh, item.posed);
 			draw_batch(
 				&mut pass,
 				mesh.part(item.part),

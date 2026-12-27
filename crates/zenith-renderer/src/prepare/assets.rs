@@ -1,17 +1,19 @@
 //! `prepare_assets`: asks the `GpuCache` for what the frame draws, loads some
 //! of it and marks it as used.
 
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use bevy_ecs::{
+	entity::Entity,
 	resource::Resource,
 	system::{Res, ResMut},
 };
 use zenith_filesystem::Project;
 
 use crate::{
-	assets::AssetRegistry,
+	assets::{AssetId, AssetRegistry},
 	cache::GpuCache,
+	components::Pose,
 	extract::{ExtractedDecals, ExtractedMeshes, ExtractedSprites, ExtractedViews},
 	settings::RenderSettings,
 };
@@ -61,6 +63,21 @@ pub fn prepare_assets(
 	if let (Some(project), Some(registry)) = (project, registry) {
 		let budget = cache.settings().load_budget;
 		cache.load(&project.0, &registry, Some(budget));
+	}
+}
+
+/// Gives the cache the poses of the frame, after the models are loaded: it
+/// writes the vertices of those that moved before anything is drawn.
+#[allow(clippy::needless_pass_by_value)] // a system takes its parameters by value
+pub fn prepare_poses(meshes: Res<ExtractedMeshes>, mut cache: ResMut<GpuCache>) {
+	let posed: HashMap<Entity, (AssetId, &Pose)> = meshes
+		.0
+		.iter()
+		.filter_map(|mesh| Some((mesh.entity, (mesh.mesh, mesh.pose.as_ref()?))))
+		.collect();
+	cache.retain_posed(|entity| posed.contains_key(&entity));
+	for (entity, (mesh, pose)) in posed {
+		cache.pose_mesh(entity, mesh, pose);
 	}
 }
 

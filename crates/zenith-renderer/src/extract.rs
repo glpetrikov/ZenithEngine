@@ -21,7 +21,7 @@ use crate::{
 	assets::AssetId,
 	components::{
 		BlurQuality, Camera, CameraTarget, ClearMode, Decal, DepthOfField, DirectionalLight, Environment, Focus, Lens,
-		Model, PointLight, Projection, SpotLight, Sprite,
+		Model, PointLight, Pose, Projection, SpotLight, Sprite,
 	},
 	graph::{GraphId, ViewKey},
 	passes::decals::unmirrored,
@@ -121,6 +121,8 @@ pub struct ExtractedMesh {
 	pub position: DVec3,
 	/// The turn and the scale.
 	pub linear: Mat3,
+	/// What it is drawn in, if something moves it.
+	pub pose: Option<Pose>,
 }
 
 /// A sprite of the frame.
@@ -314,12 +316,12 @@ pub fn extract_focus(
 
 #[allow(clippy::needless_pass_by_value)] // a system takes its parameters by value
 pub fn extract_meshes(
-	models: Query<(Entity, &Model, Placed, Option<&IsActive>)>,
+	models: Query<(Entity, &Model, Option<&Pose>, Placed, Option<&IsActive>)>,
 	places: Places,
 	mut meshes: ResMut<ExtractedMeshes>,
 ) {
 	meshes.0.clear();
-	for (entity, model, placed, is_active) in &models {
+	for (entity, model, pose, placed, is_active) in &models {
 		if active(is_active) {
 			let place = places.of(placed);
 			meshes.0.push(ExtractedMesh {
@@ -328,6 +330,7 @@ pub fn extract_meshes(
 				material: model.material,
 				position: place.position,
 				linear: place.matrix(),
+				pose: pose.cloned(),
 			});
 		}
 	}

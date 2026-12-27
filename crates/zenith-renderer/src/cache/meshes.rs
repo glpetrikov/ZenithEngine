@@ -7,9 +7,10 @@ use glam::{DVec3, Vec3};
 use wgpu::util::DeviceExt;
 use zenith_error::{ZResult, ZenithError};
 
+use super::skins::GpuSkin;
 use crate::assets::{
 	AssetId,
-	import::mesh::{MeshData, Vertex},
+	import::mesh::{MeshData, Vertex, levels},
 };
 
 /// One mesh of a model: a range of its index buffer, drawn with one material.
@@ -23,10 +24,11 @@ pub struct GpuSubMesh {
 	pub material: Option<AssetId>,
 }
 
-/// The meshes of a model whose vertices are counted from the same origin. A
-/// model has one part, but for one that was cut
-/// ([`split`](crate::assets::import::split)). Each part is drawn with a matrix
-/// of its own.
+/// The meshes of a model whose vertices are counted from the same origin and
+/// that are drawn at the same levels of detail.
+///
+/// A model has one part, but for one that was cut ([`split`](crate::assets::import::split)) and one with
+/// levels. Each part is drawn with a matrix of its own.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GpuPart {
 	/// In the space of the model.
@@ -34,7 +36,9 @@ pub struct GpuPart {
 	/// Its meshes in [`GpuMesh::submeshes`].
 	pub submeshes: Range<usize>,
 	/// The box around its vertices, counted from `origin`.
-	pub bounds: ([f32; 3], [f32; 3]),
+	pub bounds: Bounds,
+	/// The levels of detail it is drawn at.
+	pub levels: Range<u8>,
 }
 
 /// A model on the GPU.
@@ -45,7 +49,12 @@ pub struct GpuMesh {
 	pub submeshes: Vec<GpuSubMesh>,
 	pub parts: Vec<GpuPart>,
 	/// The box around the whole model: its smallest and its largest corner.
-	pub bounds: ([f32; 3], [f32; 3]),
+	pub bounds: Bounds,
+	/// What its vertices follow, if it can move.
+	pub skin: Option<GpuSkin>,
+	/// Below which share of the height of the view each level after the first
+	/// begins.
+	pub lod_sizes: Vec<f32>,
 	bytes: u64,
 }
 
@@ -65,6 +74,13 @@ impl GpuMesh {
 		],
 	};
 
+	/// The same vertices without the tangent and the color, for a shader that
+	/// has something else at `@location(3)`.
+	pub const SHAPE_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+		attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x3],
+		..Self::LAYOUT
+	};
+
 	pub const INDEX_FORMAT: wgpu::IndexFormat = wgpu::IndexFormat::Uint32;
 
 	/// Puts `mesh` on the GPU.
@@ -78,7 +94,7 @@ impl GpuMesh {
 		let mut indices: Vec<u32> = Vec::new();
 		let mut submeshes = Vec::new();
 		let mut parts: Vec<GpuPart> = Vec::new();
-		for submesh in &mesh.submeshes {
+		for (submesh, levels) in mesh.submeshes.iter().zip(levels(&mesh.submeshes)) {
 			if submesh.indices.is_empty() {
 				continue;
 			}
@@ -89,7 +105,7 @@ impl GpuMesh {
 			let end = u32::try_from(indices.len()).map_err(|_| too_big())?;
 			let (at, bounds) = (submeshes.len(), bounds_of(&submesh.vertices));
 			match parts.last_mut() {
-				Some(part) if part.origin == submesh.origin => {
+				Some(part) if part.origin == submesh.origin && part.levels == levels => {
 					part.submeshes.end = at + 1;
 					part.bounds = around_both(part.bounds, bounds);
 				}
@@ -97,6 +113,7 @@ impl GpuMesh {
 					origin: submesh.origin,
 					submeshes: at..at + 1,
 					bounds,
+					levels,
 				}),
 			}
 			submeshes.push(GpuSubMesh {
@@ -111,7 +128,12 @@ impl GpuMesh {
 				"{label}: the model has no triangles"
 			)));
 		}
-		Ok(Self::from_buffers(device, label, &vertices, &indices, submeshes, parts))
+		let skin = GpuSkin::upload(device, label, mesh, &parts);
+		let mut gpu = Self::from_buffers(device, label, &vertices, &indices, submeshes, parts);
+		gpu.bytes += skin.as_ref().map_or(0, GpuSkin::bytes);
+		gpu.skin = skin;
+		gpu.lod_sizes.clone_from(&mesh.lod_sizes);
+		Ok(gpu)
 	}
 
 	/// The buffers of `vertices` and `indices`, which must not be empty.
@@ -149,6 +171,8 @@ impl GpuMesh {
 			submeshes,
 			parts,
 			bounds,
+			skin: None,
+			lod_sizes: Vec::new(),
 		}
 	}
 
@@ -161,10 +185,9 @@ impl GpuMesh {
 			.unwrap_or_default()
 	}
 
-	/// Sets the vertex buffer (slot `slot`) and the index buffer of the model.
-	pub fn bind(&self, pass: &mut wgpu::RenderPass<'_>, slot: u32) {
-		pass.set_vertex_buffer(slot, self.vertices.slice(..));
-		pass.set_index_buffer(self.indices.slice(..), Self::INDEX_FORMAT);
+	/// Whether there is more than one level of detail.
+	pub fn has_levels(&self) -> bool {
+		self.parts.iter().any(|part| part.levels != (0..u8::MAX))
 	}
 
 	/// What it takes of the memory of the GPU.
@@ -173,10 +196,11 @@ impl GpuMesh {
 	}
 }
 
-type Bounds = ([f32; 3], [f32; 3]);
+/// The smallest and the largest corner of a box.
+pub type Bounds = ([f32; 3], [f32; 3]);
 
 /// The smallest box that holds two boxes.
-fn around_both(a: Bounds, b: Bounds) -> Bounds {
+pub fn around_both(a: Bounds, b: Bounds) -> Bounds {
 	let axis = |at: usize| (a.0[at].min(b.0[at]), a.1[at].max(b.1[at]));
 	let axes = [axis(0), axis(1), axis(2)];
 	(axes.map(|(low, _)| low), axes.map(|(_, high)| high))

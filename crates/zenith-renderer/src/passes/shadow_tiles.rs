@@ -4,6 +4,7 @@
 //! for each view of a light (a cascade of the sun, a spot light, a side of a
 //! point light), and [`Casters`] draws the meshes into them.
 
+use bevy_ecs::entity::Entity;
 use glam::{Mat4, Vec3};
 use zenith_error::{ZResult, ZenithError};
 
@@ -119,6 +120,8 @@ struct Item {
 	mesh: AssetId,
 	/// The part of the mesh ([`GpuMesh::part`]).
 	part: u32,
+	/// See [`MeshBatch::posed`](crate::prepare::MeshBatch).
+	posed: Option<Entity>,
 	/// The material, if its texture cuts holes in the mesh.
 	masked: Option<AssetId>,
 	instances: std::ops::Range<u32>,
@@ -262,6 +265,7 @@ impl Casters {
 					items.push(Item {
 						mesh: batch.mesh,
 						part: batch.part,
+						posed: batch.posed,
 						masked,
 						instances,
 					});
@@ -317,7 +321,7 @@ impl Casters {
 				if let Some(material) = material {
 					pass.set_bind_group(1, &material.bind_group, &[]);
 				}
-				mesh.bind(&mut pass, 0);
+				cache.bind_mesh(&mut pass, mesh, item.posed);
 				for submesh in mesh.part(item.part) {
 					pass.draw_indexed(submesh.indices.clone(), submesh.base_vertex, item.instances.clone());
 				}

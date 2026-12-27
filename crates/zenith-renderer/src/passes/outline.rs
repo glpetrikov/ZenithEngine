@@ -15,6 +15,7 @@
 //! with it. With nothing selected the node does nothing, and only the part of
 //! the picture around the selected models is looked at.
 
+use bevy_ecs::entity::Entity;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 use wgpu::util::DeviceExt;
@@ -30,7 +31,7 @@ use crate::{
 		PrepareContext, RenderPass, SlotKind,
 	},
 	pick::Outlined,
-	prepare::{CameraUniform, InstanceData, PreparedViews, draw_lists::Standing},
+	prepare::{CameraUniform, InstanceData, PreparedViews, draw_lists::Standing, lods::Eye},
 	shaders,
 	targets::DisplayScale,
 };
@@ -64,6 +65,9 @@ struct ViewState {
 struct DrawItem {
 	pipeline: PipelineId,
 	mesh: AssetId,
+	part: u32,
+	/// See [`MeshBatch::posed`](crate::prepare::MeshBatch).
+	posed: Option<Entity>,
 	material: AssetId,
 	instance: u32,
 }
@@ -159,6 +163,7 @@ impl SelectionOutline {
 			return (instances, corners);
 		};
 		let view_proj = Mat4::from_cols_array_2d(&view.uniform.view_proj);
+		let eye = Eye::of(view);
 		let material_layout = ctx.cache.material_layout();
 		for model in meshes.0.iter().filter(|mesh| outlined.0.contains(&mesh.entity)) {
 			let (Some(mesh), Some(material)) = (ctx.cache.mesh(model.mesh), ctx.cache.material(model.material)) else {
@@ -169,7 +174,16 @@ impl SelectionOutline {
 				linear: model.linear,
 			};
 			let matrix = view_proj * InstanceData::model_matrix(place, view.position);
-			let (min, max) = (Vec3::from(mesh.bounds.0), Vec3::from(mesh.bounds.1));
+			let posed = ctx.cache.posed(model.entity);
+			let bounds = posed.map_or(mesh.bounds, |posed| posed.bounds);
+			let posed = posed.map(|_| model.entity);
+			let (min, max) = (Vec3::from(bounds.0), Vec3::from(bounds.1));
+			let level = eye.level(mesh, place);
+			let parts: Vec<(u32, glam::DVec3)> = (0..)
+				.zip(&mesh.parts)
+				.filter(|(_, part)| part.levels.contains(&level))
+				.map(|(at, part)| (at, part.origin))
+				.collect();
 			corners.extend(box_corners(min, max).map(|corner| matrix * corner.extend(1.0)));
 			let key = PipelineKey {
 				layouts: vec![mask_layout, material_layout],
@@ -192,19 +206,24 @@ impl SelectionOutline {
 				},
 				..PipelineKey::new(shader, MASK_FORMAT)
 			};
-			self.items.push(DrawItem {
-				pipeline: ctx.cache.pipeline(&key),
-				mesh: model.mesh,
-				material: model.material,
-				instance: u32::try_from(instances.len()).unwrap_or(u32::MAX),
-			});
-			instances.push(InstanceData::of(
-				model.entity,
-				place,
-				view.position,
-				None,
-				view.position,
-			));
+			let pipeline = ctx.cache.pipeline(&key);
+			for (part, origin) in parts {
+				self.items.push(DrawItem {
+					pipeline,
+					mesh: model.mesh,
+					part,
+					posed,
+					material: model.material,
+					instance: u32::try_from(instances.len()).unwrap_or(u32::MAX),
+				});
+				instances.push(InstanceData::of(
+					model.entity,
+					place.part(origin),
+					view.position,
+					None,
+					view.position,
+				));
+			}
 		}
 		(instances, corners)
 	}
@@ -242,9 +261,9 @@ impl SelectionOutline {
 			};
 			pass.set_pipeline(pipeline);
 			pass.set_bind_group(1, &material.bind_group, &[]);
-			mesh.bind(&mut pass, 0);
+			cache.bind_mesh(&mut pass, mesh, item.posed);
 			let range = item.instance..item.instance + 1;
-			draw_batch(&mut pass, &mesh.submeshes, instances, 0, &range, None);
+			draw_batch(&mut pass, mesh.part(item.part), instances, 0, &range, None);
 		}
 	}
 }

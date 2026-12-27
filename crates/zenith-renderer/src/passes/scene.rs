@@ -8,6 +8,7 @@
 
 use std::ops::Range;
 
+use bevy_ecs::entity::Entity;
 use bytemuck::{Pod, Zeroable};
 use zenith_error::{ZResult, ZenithError};
 
@@ -503,6 +504,8 @@ struct DrawItem {
 	mesh: AssetId,
 	/// The part of the mesh ([`GpuMesh::part`]).
 	part: u32,
+	/// See [`MeshBatch::posed`](crate::prepare::MeshBatch).
+	posed: Option<Entity>,
 	material: AssetId,
 	instances: Range<u32>,
 }
@@ -637,6 +640,7 @@ impl MeshDraw {
 				batch: index,
 				mesh: batch.mesh,
 				part: batch.part,
+				posed: batch.posed,
 				material: batch.material,
 				instances: batch.instances.clone(),
 			});
@@ -676,7 +680,7 @@ impl MeshDraw {
 			};
 			pass.set_pipeline(pipeline);
 			pass.set_bind_group(1, &material.bind_group, &[]);
-			mesh.bind(&mut pass, 0);
+			cache.bind_mesh(&mut pass, mesh, item.posed);
 			draw_batch(
 				&mut pass,
 				mesh.part(item.part),

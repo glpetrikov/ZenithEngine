@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/depth_prepass 7
+// zenith-shader: Zenith/depth_prepass 8
 // The depth pre-pass and the thin G-buffer: the depth of the opaque meshes,
 // and on the side the normal, the velocity and the number of the entity of
 // each pixel. The passes that shade the meshes then run once for each pixel.
@@ -14,6 +14,9 @@
 // moved on the screen since the last frame, in 0..1 units of the picture. The
 // gloss is packed like the normal, with the normal map in it and the roughness of
 // the texture: what a reflection needs.
+//
+// A model that moves in itself (`posed`: bones, morph targets) also gives the place
+// each vertex had the frame before; any other has the same vertices then.
 
 import package::Zenith::common::{Camera, world_position, clip_position};
 import package::Zenith::surface::{
@@ -26,6 +29,15 @@ struct Vertex {
 	@location(0) position: vec3<f32>,
 	@location(1) uv: vec2<f32>,
 	@location(2) normal: vec3<f32>,
+	@if(posed) @location(3) before: vec3<f32>,
+}
+
+@if(posed) fn stood(vertex: Vertex) -> vec3<f32> {
+	return vertex.before;
+}
+
+@if(!posed) fn stood(vertex: Vertex) -> vec3<f32> {
+	return vertex.position;
 }
 
 struct Instance {
@@ -67,7 +79,7 @@ fn vs_main(vertex: Vertex, instance: Instance) -> VertexOutput {
 	out.now = out.clip;
 	// The same steps as for this frame: what stands still gets the same number,
 	// to the last bit.
-	out.before = clip_position(camera.prev_view_proj, world_position(prev, vertex.position));
+	out.before = clip_position(camera.prev_view_proj, world_position(prev, stood(vertex)));
 	out.id = u32(instance.normal_0.w);
 	out.place = (camera.view * vec4<f32>(world.xyz, 0.0)).xyz;
 	return out;

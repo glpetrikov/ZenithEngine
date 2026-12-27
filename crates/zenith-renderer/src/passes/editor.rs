@@ -229,7 +229,8 @@ impl RenderPass for Outline {
 				let Some(gpu) = ctx.cache.mesh(mesh.mesh) else {
 					continue;
 				};
-				let (min, max) = (Vec3::from(gpu.bounds.0), Vec3::from(gpu.bounds.1));
+				let bounds = ctx.cache.posed(mesh.entity).map_or(gpu.bounds, |posed| posed.bounds);
+				let (min, max) = (Vec3::from(bounds.0), Vec3::from(bounds.1));
 				boxes.push(box_corners(min, max).map(|corner| mesh.position + (mesh.linear * corner).as_dvec3()));
 			}
 		}

@@ -113,6 +113,7 @@ impl Fallbacks {
 					origin: glam::DVec3::ZERO,
 					submeshes: 0..1,
 					bounds: bounds_of(vertices),
+					levels: 0..u8::MAX,
 				}],
 			),
 			checker,

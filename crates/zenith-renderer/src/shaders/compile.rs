@@ -111,6 +111,13 @@ mod tests {
 	}
 
 	#[test]
+	fn the_depth_of_a_model_with_a_pose_compiles() {
+		let posed = vec![("posed".to_string(), true)];
+		let wgsl = compile(crate::shaders::DEPTH_PREPASS, &ShaderSources::engine(), &posed).expect("it compiles");
+		assert!(wgsl.contains("before"), "{wgsl}");
+	}
+
+	#[test]
 	fn what_is_imported_ends_up_in_the_output() {
 		let wgsl = compile(MAGENTA, &ShaderSources::engine(), &none()).expect("it compiles");
 		assert!(
