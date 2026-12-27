@@ -14,6 +14,7 @@ bevy_ecs = { workspace = true }
 bevy_tasks = "0.20.1"
 glam = { workspace = true }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1.0.151"
 half = "2.7.1"
 # Samples and blends the clips. 0.12 is not on crates.io yet, and 0.11 does not
 # compile with our Rust: a pinned revision until it is. It needs
@@ -34,7 +35,6 @@ zenith_world = { version = "0.1.0", path = "../zenith_world" }
 zenith-renderer = { version = "0.1.0", path = "../zenith-renderer" }
 
 [dev-dependencies]
-serde_json = "1.0.151"
 # The tests that draw share the helpers of the renderer's.
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 pollster = "1.0.1"

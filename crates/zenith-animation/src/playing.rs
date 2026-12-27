@@ -145,10 +145,12 @@ pub struct Playing {
 	pub looping: bool,
 	/// The parameter with the speed it has to keep up with.
 	pub match_speed: Option<String>,
+	/// The parameter with the angle that is left to turn, in degrees.
+	pub match_turn: Option<String>,
 	/// Multiplied with `speed`: how fast it is to fit the way.
 	rate: f32,
 	/// Multiplied with the turn it takes the entity around by.
-	pub turn: f32,
+	turn: f32,
 	/// The values its mix follows.
 	values: Option<[Spring; 2]>,
 }
@@ -178,6 +180,7 @@ impl Playing {
 			speed: 1.0,
 			looping,
 			match_speed: None,
+			match_turn: None,
 			rate: 1.0,
 			turn: 1.0,
 			values: None,
@@ -293,15 +296,21 @@ impl Playing {
 		};
 	}
 
-	/// It takes the entity around by `angle`, in radians, when it is played
-	/// once, if the clip turns to that side at all.
+	/// What is left of it takes the entity around by `angle`, in radians, if
+	/// the clip turns to that side.
 	pub fn turn_by(&mut self, angle: f32) {
-		let own = self.whole_motion().yaw;
-		self.turn = if own.abs() > 0.05 && angle * own > 0.0 {
-			(angle / own).min(2.0)
-		} else {
-			1.0
-		};
+		let left: f32 = self
+			.parts
+			.iter()
+			.filter_map(|part| {
+				let baked = part.baked.as_ref()?;
+				Some(part.weight * baked.travel(part.time, baked.duration, 0).yaw)
+			})
+			.sum();
+		// At its end there is nothing to make larger.
+		if left.abs() > 0.02 {
+			self.turn = (angle / left).clamp(0.0, 2.0);
+		}
 	}
 
 	/// The clip that has the most.
@@ -352,6 +361,22 @@ impl Playing {
 			} else {
 				self.ratio >= 1.0
 			}
+	}
+
+	/// How far it is, 0 to 1.
+	pub const fn phase(&self) -> f32 {
+		self.ratio as f32
+	}
+
+	/// How many seconds are left to its end.
+	pub fn left(&self) -> f32 {
+		let tempo = self.tempo();
+		let left = if tempo < 0.0 { self.ratio } else { 1.0 - self.ratio };
+		if tempo == 0.0 {
+			f32::INFINITY
+		} else {
+			(left / tempo.abs()) as f32
+		}
 	}
 
 	/// How much of it is played in a second.

@@ -8,7 +8,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use bevy_ecs::{
-	change_detection::{DetectChanges, Ref},
+	change_detection::{DetectChanges, DetectChangesMut},
 	component::Component,
 	entity::Entity,
 	query::{Or, With, Without},
@@ -26,8 +26,9 @@ use zenith_renderer::{
 
 use crate::{
 	clip::{Motion as Moved, Variant},
-	components::{Animator, Goal, Ik, Layer, Target},
+	components::{Animator, Goal, Ik, Target},
 	footing::{self, Footing, FootingState, Ground},
+	graph::{AnimatorGraph, State, StateLayer},
 	ik::{self, Bent, GoalState},
 	layers::{self, Cover, LayerState},
 	locomotion::{Locomotion, LocomotionState},
@@ -35,6 +36,7 @@ use crate::{
 	ozz::Pose,
 	playing::{Part, Passed, Playing},
 	rigs::{Assets, LoadedRig, RigCache},
+	states::{GraphRun, LayerRun, triggers, value},
 };
 
 /// A clip got to a moment one of the [`ClipEvent`](crate::ClipEvent)s of its
@@ -73,6 +75,10 @@ pub struct AnimatorState {
 	model: Option<AssetId>,
 	generation: u64,
 	rig: Option<Arc<LoadedRig>>,
+	/// The joints of the two ankles.
+	feet: Option<[usize; 2]>,
+	/// Its first layers are those of the graph.
+	graph: Option<GraphRun>,
 	layers: Vec<LayerState>,
 	goals: Vec<GoalState>,
 	footing: FootingState,
@@ -112,6 +118,22 @@ impl AnimatorState {
 	/// How much `layer` covers now, 0 to 1: it follows [`Layer::weight`].
 	pub fn weight(&self, layer: usize) -> f32 {
 		self.layers.get(layer).map_or(0.0, LayerState::weight)
+	}
+
+	/// The name of the state the layer `layer` of the graph is in, and for how
+	/// many seconds.
+	pub fn state(&self, layer: &str) -> Option<(&str, f32)> {
+		let run = self.graph.as_ref()?;
+		let at = run.graph.layers.iter().position(|of| of.name == layer)?;
+		let now = run.layers.get(at)?;
+		Some((run.graph.layers[at].states.get(now.state)?.name.as_str(), now.time))
+	}
+
+	/// The number of the layer `layer` of the graph, for the others here. The
+	/// layers of the [`Animator`] itself come after those of the graph.
+	pub fn layer(&self, layer: &str) -> Option<usize> {
+		let run = self.graph.as_ref()?;
+		run.graph.layers.iter().position(|of| of.name == layer)
 	}
 
 	/// What the clips went over the ground in this frame, in the space of the
@@ -205,13 +227,42 @@ pub fn tick(time: Option<Res<Time>>, mut clock: ResMut<AnimationClock>, mut even
 	clock.step = step;
 }
 
+/// What new motions are made of.
+struct Loader<'a> {
+	cache: &'a mut RigCache,
+	assets: Assets<'a>,
+	model: AssetId,
+	rig: Arc<LoadedRig>,
+	feet: Option<[usize; 2]>,
+	/// The clips move the entity.
+	root_motion: bool,
+}
+
+/// How a motion is played.
+#[allow(clippy::struct_excessive_bools)] // they do not hang together
+struct Play<'a> {
+	motion: Motion,
+	additive: bool,
+	speed: f32,
+	looping: bool,
+	match_speed: Option<&'a String>,
+	match_turn: Option<&'a String>,
+	/// It goes on where the one before it is.
+	in_step: bool,
+	/// Its steps have to be known.
+	stepped: bool,
+	/// The time goes backwards.
+	backwards: bool,
+}
+
 /// The clips the animators name are found, and those that are new start.
 #[allow(clippy::needless_pass_by_value)] // a system
 pub fn choose(
+	clock: Res<AnimationClock>,
 	project: Option<Res<ProjectRes>>,
 	registry: Option<Res<AssetRegistry>>,
 	mut cache: ResMut<RigCache>,
-	mut animated: Query<(&Model, Ref<Animator>, &mut AnimatorState, Option<&IsActive>)>,
+	mut animated: Query<(&Model, &mut Animator, &mut AnimatorState, Option<&IsActive>)>,
 ) {
 	if project
 		.as_ref()
@@ -223,23 +274,48 @@ pub fn choose(
 		project: project.as_ref().map(|project| &*project.0),
 		registry: registry.as_deref(),
 	};
-	for (model, animator, mut state, is_active) in &mut animated {
+	cache.look(assets);
+	for (model, mut animator, mut state, is_active) in &mut animated {
 		if !active(is_active) {
 			continue;
 		}
-		let bound = state.model == Some(model.mesh) && state.generation == cache.generation;
-		if bound && !animator.is_changed() {
-			continue;
-		}
+		let graph = animator.graph.and_then(|graph| cache.graph(assets, graph));
+		let mut same = state.model == Some(model.mesh) && state.generation == cache.generation;
 		let state = &mut *state;
-		if !bound {
+		if !same {
 			bind(state, model.mesh, &mut cache, assets);
 		}
 		let Some(rig) = state.rig.clone() else {
 			continue;
 		};
-		choose_clips(&animator, state, &rig, model.mesh, &mut cache, assets);
-		state.moved = true;
+		same &= !animator.is_changed();
+		// That a trigger is used up is nothing to tell.
+		let animator = animator.bypass_change_detection();
+		let feet = animator
+			.feet
+			.as_ref()
+			.or_else(|| graph.as_ref().and_then(|graph| graph.feet.as_ref()));
+		state.feet = rig.feet(feet);
+		let mut loader = Loader {
+			cache: &mut cache,
+			assets,
+			model: model.mesh,
+			rig,
+			feet: state.feet,
+			root_motion: animator.root_motion,
+		};
+		let known = state.graph.as_ref().map(|run| Arc::as_ptr(&run.graph));
+		if known != graph.as_ref().map(Arc::as_ptr) {
+			change_graph(animator, state, graph, &mut loader);
+			same = false;
+		}
+		if !same {
+			choose_clips(animator, state, &mut loader);
+			state.moved = true;
+		}
+		if state.graph.is_some() && animator.playing && clock.step > 0.0 {
+			go_through_states(animator, state, clock.step, &mut loader);
+		}
 	}
 }
 
@@ -249,6 +325,7 @@ fn bind(state: &mut AnimatorState, model: AssetId, cache: &mut RigCache, assets:
 	if state.model != Some(model) {
 		state.layers.clear();
 		state.goals.clear();
+		state.graph = None;
 	}
 	state.rig = cache.rig(assets, model);
 	// It is not there yet: another try with the next frame.
@@ -260,31 +337,43 @@ fn bind(state: &mut AnimatorState, model: AssetId, cache: &mut RigCache, assets:
 	for layer in &mut state.layers {
 		layer.remask(rig);
 		for playing in &mut layer.playing {
-			let motion = Arc::clone(&playing.motion);
-			let clips = motion.clips();
-			let variant = playing.variant;
-			playing.rebind(rig.rig.joints.len(), |at| {
-				cache.clip(assets, model, clips.get(at)?, variant)
-			});
+			rebind(playing, playing.variant, rig, model, cache, assets);
 		}
 	}
 }
 
-/// The layers of `state` become those of `animator`: a motion that is new there
-/// starts to fade in.
-fn choose_clips(
-	animator: &Animator,
-	state: &mut AnimatorState,
+/// The clips of `playing` are those for `rig` as `variant`.
+fn rebind(
+	playing: &mut Playing,
+	variant: Variant,
 	rig: &LoadedRig,
 	model: AssetId,
 	cache: &mut RigCache,
 	assets: Assets<'_>,
 ) {
-	let feet = rig.feet(animator.feet.as_ref());
-	state.layers.resize_with(animator.layers.len(), LayerState::default);
-	for (layer, of) in state.layers.iter_mut().zip(&animator.layers) {
+	playing.variant = variant;
+	let motion = Arc::clone(&playing.motion);
+	let clips = motion.clips();
+	playing.rebind(rig.rig.joints.len(), |at| {
+		cache.clip(assets, model, clips.get(at)?, variant)
+	});
+}
+
+/// The layers of the animator itself become those of `animator`: a motion that
+/// is new there starts to fade in. Those of its graph are first and stay.
+fn choose_clips(animator: &Animator, state: &mut AnimatorState, loader: &mut Loader<'_>) {
+	let states = state.graph.as_ref().map_or(0, |run| run.layers.len());
+	for layer in &mut state.layers[..states] {
+		if let Some(newest) = layer.playing.last_mut() {
+			loader.vary(newest, layer.cover.additive);
+		}
+	}
+	state
+		.layers
+		.resize_with(states + animator.layers.len(), LayerState::default);
+	for (layer, of) in state.layers[states..].iter_mut().zip(&animator.layers) {
 		layer.cover_as(
-			rig,
+			&loader.rig,
 			&Cover {
 				weight: of.weight,
 				weight_fade: of.weight_fade,
@@ -293,71 +382,207 @@ fn choose_clips(
 				mask: of.mask.clone(),
 			},
 		);
-		let variant = match (of.additive, animator.root_motion) {
-			(true, _) => Variant::Additive,
-			(false, true) => Variant::InPlace,
-			(false, false) => Variant::Plain,
-		};
 		if let Some(newest) = layer.playing.last_mut()
 			&& of.is_playing(&newest.motion)
 		{
 			newest.speed = of.speed;
 			newest.match_speed.clone_from(&of.match_speed);
+			newest.match_turn.clone_from(&of.match_turn);
 			newest.set_looping(of.looping);
-			if newest.variant != variant {
-				newest.variant = variant;
-				let motion = Arc::clone(&newest.motion);
-				let clips = motion.clips();
-				newest.rebind(rig.rig.joints.len(), |at| {
-					cache.clip(assets, model, clips.get(at)?, variant)
-				});
-			}
+			loader.vary(newest, of.additive);
 			continue;
 		}
-		let mut playing = begin(of.plays(), variant, of, rig, model, feet, cache, assets);
-		playing.speed = of.speed;
-		playing.match_speed.clone_from(&of.match_speed);
-		if let Some(turn) = &of.match_turn {
-			playing.turn_by(animator.get(turn).to_radians());
-		}
-		if let Some(before) = layer.newest().filter(|before| of.in_step && !before.is_empty()) {
-			playing.in_step_with(before);
-		} else if animator.speed * of.speed < 0.0 {
-			playing.seek_ratio(1.0);
-		}
-		layer.start(playing, of.fade);
+		let play = Play {
+			motion: of.plays(),
+			additive: of.additive,
+			speed: of.speed,
+			looping: of.looping,
+			match_speed: of.match_speed.as_ref(),
+			match_turn: of.match_turn.as_ref(),
+			in_step: of.in_step,
+			stepped: of.in_step,
+			backwards: animator.speed * of.speed < 0.0,
+		};
+		loader.start(layer, play, of.fade);
 	}
 }
 
-/// `motion`, ready to be played from its start.
-#[allow(clippy::too_many_arguments)]
-fn begin(
-	motion: Motion,
-	variant: Variant,
-	of: &Layer,
-	rig: &LoadedRig,
-	model: AssetId,
-	feet: Option<[usize; 2]>,
-	cache: &mut RigCache,
-	assets: Assets<'_>,
-) -> Playing {
-	// Only what is mixed with others has to know its steps.
-	let steps = of.in_step || !matches!(motion, Motion::Clip(_));
-	let parts = motion
-		.clips()
-		.into_iter()
-		.map(|clip| {
-			let baked = cache.clip(assets, model, clip, variant);
-			let found = match (&baked, feet) {
-				(Some(baked), Some(feet)) if steps && clip.steps.is_empty() && variant != Variant::Additive => {
-					baked.steps(&rig.skeleton, &rig.rig.root, feet)
-				}
-				_ => clip.steps.clone(),
-			};
-			Part::new(baked, clip.speed, &found, rig.rig.joints.len())
-		})
-		.collect();
-	Playing::new(Arc::new(motion), variant, parts, of.looping)
+/// The layers for `graph` come in front of those of the animator. A state that
+/// the graph before had too goes on.
+fn change_graph(
+	animator: &Animator,
+	state: &mut AnimatorState,
+	graph: Option<Arc<AnimatorGraph>>,
+	loader: &mut Loader<'_>,
+) {
+	/// How long it takes to go over to a state that is another now.
+	const FADE: f32 = 0.2;
+	let before = state.graph.take();
+	let states = before.as_ref().map_or(0, |run| run.layers.len());
+	let own = state.layers.split_off(states.min(state.layers.len()));
+	let mut old = std::mem::take(&mut state.layers);
+	if let Some(graph) = graph {
+		let mut layers = Vec::with_capacity(graph.layers.len());
+		for desc in &graph.layers {
+			let known = before.as_ref().and_then(|before| {
+				let at = before.graph.layers.iter().position(|layer| layer.name == desc.name)?;
+				let run = before.layers[at];
+				Some((at, run, before.graph.layers[at].states.get(run.state)?))
+			});
+			let mut layer = known.map_or_else(LayerState::default, |(at, ..)| std::mem::take(&mut old[at]));
+			layer.cover_as(
+				&loader.rig,
+				&Cover {
+					weight: weight_of(desc, &graph, animator),
+					weight_fade: desc.weight_fade,
+					additive: desc.additive,
+					model_space: desc.model_space,
+					mask: graph.mask(desc).to_vec(),
+				},
+			);
+			let goes_on = known.and_then(|(_, run, was)| {
+				let state = desc.state(&was.name)?;
+				Some((run.in_state(state), desc.states[state].motion == was.motion))
+			});
+			let run = goes_on.map_or_else(|| LayerRun::start(desc), |(run, _)| run);
+			if let (Some((_, true)), Some(newest)) = (goes_on, layer.playing.last_mut()) {
+				let of = &desc.states[run.state];
+				newest.match_speed.clone_from(&of.match_speed);
+				newest.match_turn.clone_from(&of.match_turn);
+				newest.set_looping(of.looping);
+				loader.vary(newest, desc.additive);
+			} else {
+				start_state(animator, &graph, desc, &mut layer, run.state, (FADE, false), loader);
+			}
+			state.layers.push(layer);
+			layers.push(run);
+		}
+		state.graph = Some(GraphRun { graph, layers });
+	}
+	state.layers.extend(own);
+}
+
+/// The weight of a layer of a graph.
+fn weight_of(layer: &StateLayer, graph: &AnimatorGraph, animator: &Animator) -> f32 {
+	layer.weight
+		* layer
+			.weight_parameter
+			.as_ref()
+			.map_or(1.0, |name| value(Some(graph), &animator.parameters, name))
+}
+
+/// The speed of a state of a graph.
+fn speed_of(state: &State, graph: &AnimatorGraph, animator: &Animator) -> f32 {
+	state.speed
+		* state
+			.speed_parameter
+			.as_ref()
+			.map_or(1.0, |name| value(Some(graph), &animator.parameters, name))
+}
+
+/// `layer` goes over to the state with the number `to`.
+fn start_state(
+	animator: &Animator,
+	graph: &AnimatorGraph,
+	desc: &StateLayer,
+	layer: &mut LayerState,
+	to: usize,
+	(fade, in_step): (f32, bool),
+	loader: &mut Loader<'_>,
+) {
+	let Some(state) = desc.states.get(to) else {
+		return;
+	};
+	let speed = speed_of(state, graph, animator);
+	let play = Play {
+		motion: state.motion.clone().unwrap_or_default(),
+		additive: desc.additive,
+		speed,
+		looping: state.looping,
+		match_speed: state.match_speed.as_ref(),
+		match_turn: state.match_turn.as_ref(),
+		in_step,
+		stepped: desc.transitions.iter().any(|transition| transition.in_step),
+		backwards: animator.speed * speed < 0.0,
+	};
+	loader.start(layer, play, fade);
+}
+
+/// `step` seconds go by for the states of the graph: those that lead on do.
+fn go_through_states(animator: &mut Animator, state: &mut AnimatorState, step: f32, loader: &mut Loader<'_>) {
+	let Some(run) = &mut state.graph else {
+		return;
+	};
+	let graph = Arc::clone(&run.graph);
+	let step = (step * animator.speed).abs();
+	// A trigger is there for all layers of a frame.
+	let mut used: Vec<&str> = Vec::new();
+	for (at, (desc, layer)) in graph.layers.iter().zip(&mut state.layers).enumerate() {
+		let get = |name: &str| value(Some(&graph), &animator.parameters, name);
+		let now = &mut run.layers[at];
+		if let Some(taken) = now.go_on(desc, layer.newest(), step, get) {
+			let to = now.state;
+			used.extend(triggers(&graph, taken));
+			start_state(animator, &graph, desc, layer, to, (taken.fade, taken.in_step), loader);
+		}
+		layer.cover.weight = weight_of(desc, &graph, animator);
+		if let (Some(newest), Some(state)) = (layer.playing.last_mut(), desc.states.get(run.layers[at].state)) {
+			newest.speed = speed_of(state, &graph, animator);
+		}
+	}
+	for name in used {
+		animator.set(name, 0.0);
+	}
+}
+
+impl Loader<'_> {
+	const fn variant(&self, additive: bool) -> Variant {
+		match (additive, self.root_motion) {
+			(true, _) => Variant::Additive,
+			(false, true) => Variant::InPlace,
+			(false, false) => Variant::Plain,
+		}
+	}
+
+	/// The clips of `playing` are made for how it is played now.
+	fn vary(&mut self, playing: &mut Playing, additive: bool) {
+		let variant = self.variant(additive);
+		if playing.variant != variant {
+			rebind(playing, variant, &self.rig, self.model, self.cache, self.assets);
+		}
+	}
+
+	/// `play` fades in on `layer`.
+	fn start(&mut self, layer: &mut LayerState, play: Play<'_>, fade: f32) {
+		let variant = self.variant(play.additive);
+		// Only what is mixed with others has to know its steps.
+		let stepped = play.stepped || !matches!(play.motion, Motion::Clip(_));
+		let parts = play
+			.motion
+			.clips()
+			.into_iter()
+			.map(|clip| {
+				let baked = self.cache.clip(self.assets, self.model, clip, variant);
+				let found = match (&baked, self.feet) {
+					(Some(baked), Some(feet)) if stepped && clip.steps.is_empty() && variant != Variant::Additive => {
+						baked.steps(&self.rig.skeleton, &self.rig.rig.root, feet)
+					}
+					_ => clip.steps.clone(),
+				};
+				Part::new(baked, clip.speed, &found, self.rig.rig.joints.len())
+			})
+			.collect();
+		let mut playing = Playing::new(Arc::new(play.motion), variant, parts, play.looping);
+		playing.speed = play.speed;
+		playing.match_speed = play.match_speed.cloned();
+		playing.match_turn = play.match_turn.cloned();
+		if let Some(before) = layer.newest().filter(|before| play.in_step && !before.is_empty()) {
+			playing.in_step_with(before);
+		} else if play.backwards {
+			playing.seek_ratio(1.0);
+		}
+		layer.start(playing, fade);
+	}
 }
 
 /// The time goes on and the poses of the clips are mixed.
@@ -413,16 +638,18 @@ pub fn go_on(
 fn advance(animator: &Animator, state: &mut AnimatorState, step: f32) -> Moved {
 	let mut moved = Moved::default();
 	let happened = &mut state.happened;
+	let graph = state.graph.as_ref().map(|run| &*run.graph);
 	for layer in &mut state.layers {
 		let of_layer = layer.go_on(
 			step,
-			|name| animator.get(name),
+			|name| value(graph, &animator.parameters, name),
 			|clip, passed, at_end| {
-				let told = animator
-					.events
-					.iter()
-					.filter(|event| event.clip == clip.clip && is_passed(event.time, passed, at_end));
-				happened.extend(told.map(|event| (event.clip.clone(), event.name.clone())));
+				let own = animator.events.iter().map(|of| (&of.clip, of.time, &of.name));
+				let shared = graph.into_iter().flat_map(|graph| &graph.events);
+				let told = own
+					.chain(shared.map(|of| (&of.clip, of.time, &of.name)))
+					.filter(|(of, time, _)| **of == clip.clip && is_passed(*time, passed, at_end));
+				happened.extend(told.map(|(clip, _, name)| (clip.clone(), name.clone())));
 			},
 		);
 		// A layer for a part of the body does not carry it away.
@@ -500,7 +727,6 @@ pub fn pose(
 	clock: Res<AnimationClock>,
 	mut animated: Query<(
 		Entity,
-		&Animator,
 		&mut AnimatorState,
 		&mut Skeleton,
 		&mut ModelPose,
@@ -518,7 +744,7 @@ pub fn pose(
 	let targets = targets(&goals, &named, &places);
 	let ground = ground.as_deref();
 	animated.par_iter_mut().for_each(
-		|(entity, animator, mut state, mut skeleton, mut out, ik, footing, placed, is_active)| {
+		|(entity, mut state, mut skeleton, mut out, ik, footing, placed, is_active)| {
 			if !active(is_active) {
 				return;
 			}
@@ -534,7 +760,7 @@ pub fn pose(
 			let goals = ik.map_or(&[][..], |ik| &ik.goals);
 			let footing = footing
 				.zip(ground)
-				.and_then(|(footing, ground)| Some((footing, ground, rig.feet(animator.feet.as_ref())?)));
+				.and_then(|(footing, ground)| Some((footing, ground, state.feet?)));
 			if !state.fresh && goals.is_empty() && footing.is_none() {
 				return;
 			}

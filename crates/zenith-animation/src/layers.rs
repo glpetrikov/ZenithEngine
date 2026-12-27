@@ -148,6 +148,9 @@ impl LayerState {
 			if let Some(speed) = playing.match_speed.as_deref().map(&parameter) {
 				playing.keep_up(speed);
 			}
+			if let Some(turn) = playing.match_turn.as_deref().map(&parameter) {
+				playing.turn_by(turn.to_radians());
+			}
 		}
 		// What is covered fully is gone.
 		if let Some(top) = self.playing.iter().rposition(|playing| playing.presence() >= 1.0) {

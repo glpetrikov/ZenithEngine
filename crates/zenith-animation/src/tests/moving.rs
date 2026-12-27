@@ -221,13 +221,16 @@ fn a_velocity_can_move_the_body_too() -> ZResult<()> {
 fn a_turn_on_the_spot_goes_as_far_as_it_has_to() -> ZResult<()> {
 	for angle in [70.0, 90.0, 120.0] {
 		let mut animator = mover("Idle".into());
-		animator.set("Turn", angle);
 		animator.layers[0] = Layer {
 			looping: false,
 			match_turn: Some("Turn".into()),
 			..Layer::new("TurnLeft")
 		};
 		let mut stage = Stage::person(animator)?;
+		stage.world.entity_mut(stage.entity).insert(Locomotion {
+			facing: Some(Quat::from_rotation_y(f32::to_radians(angle)) * Vec3::Z),
+			..Locomotion::default()
+		});
 		(0..100).for_each(|_| stage.frame(0.01));
 		assert!(stage.get::<AnimatorState>()?.is_finished(0));
 		let forward = stage.get::<Transform>()?.orientation * Vec3::Z;

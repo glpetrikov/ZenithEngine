@@ -39,10 +39,22 @@ pub enum AssetKind {
 	Material,
 	/// A render graph (stage 4 of the plan).
 	RenderGraph,
+	/// The states an animated body goes through: `zenith-animation` reads it.
+	Animator,
+	/// Which joint of one skeleton is which of another: `zenith-animation`
+	/// reads it.
+	Retarget,
 }
 
 impl AssetKind {
-	pub const ALL: [Self; 4] = [Self::Model, Self::Texture, Self::Material, Self::RenderGraph];
+	pub const ALL: [Self; 6] = [
+		Self::Model,
+		Self::Texture,
+		Self::Material,
+		Self::RenderGraph,
+		Self::Animator,
+		Self::Retarget,
+	];
 
 	/// The extension of its files, without the dot.
 	pub const fn extension(self) -> &'static str {
@@ -51,6 +63,8 @@ impl AssetKind {
 			Self::Texture => "zenithtexture",
 			Self::Material => "zenithmaterial",
 			Self::RenderGraph => "zenithgraph",
+			Self::Animator => "zenithanimator",
+			Self::Retarget => "zenithretarget",
 		}
 	}
 
@@ -75,6 +89,8 @@ impl AssetKind {
 			Self::Texture => "texture",
 			Self::Material => "material",
 			Self::RenderGraph => "render_graph",
+			Self::Animator => "animator",
+			Self::Retarget => "retarget",
 		}
 	}
 }

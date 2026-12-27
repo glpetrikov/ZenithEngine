@@ -1,0 +1,114 @@
+{
+  "uuid": "01985f3c-7a10-7c3e-9b52-3a61c0a7e001",
+  "type": "animator",
+  "version": 1,
+  "name": "Person",
+  "parameters": [
+    { "name": "Speed" },
+    { "name": "MoveX" },
+    { "name": "MoveZ" },
+    { "name": "Turn" },
+    { "name": "Moving", "kind": "bool" },
+    { "name": "Turning", "kind": "bool" },
+    { "name": "Aim", "kind": "bool" },
+    { "name": "Wave", "kind": "trigger" },
+    { "name": "Hurt" }
+  ],
+  "masks": {
+    "upper body": [{ "joint": "Spine", "over": 4 }],
+    "right arm": [{ "joint": "RightShoulder", "over": 2 }]
+  },
+  "events": [
+    { "clip": "Walk", "time": 0.0, "name": "left foot" },
+    { "clip": "Walk", "time": 0.5, "name": "right foot" }
+  ],
+  "layers": [
+    {
+      "name": "Body",
+      "start": "Idle",
+      "states": [
+        { "name": "Idle", "motion": "Idle", "editor": { "pos": [0, 0] } },
+        { "name": "Start", "motion": "Start", "looping": false, "editor": { "pos": [220, -80] } },
+        {
+          "name": "Go",
+          "motion": {
+            "plane": {
+              "parameters": ["MoveX", "MoveZ"],
+              "smooth": 0.1,
+              "points": [
+                { "at": [0, 0], "clip": "Idle" },
+                { "at": [0, 1.5], "clip": "Walk" },
+                { "at": [0, 4], "clip": "Run" },
+                { "at": [0, -1.2], "clip": "WalkBack" },
+                { "at": [1.2, 0], "clip": "WalkLeft" },
+                { "at": [-1.2, 0], "clip": "WalkRight" }
+              ]
+            }
+          },
+          "match_speed": "Speed",
+          "editor": { "pos": [440, 0] }
+        },
+        { "name": "Stop", "motion": "Stop", "looping": false, "editor": { "pos": [220, 80] } },
+        {
+          "name": "Turn left", "motion": "TurnLeft", "looping": false, "match_turn": "Turn",
+          "editor": { "pos": [-220, -80] }
+        },
+        {
+          "name": "Turn right", "motion": "TurnRight", "looping": false, "match_turn": "Turn",
+          "editor": { "pos": [-220, 80] }
+        }
+      ],
+      "transitions": [
+        { "from": "Idle", "to": "Start", "when": [{ "parameter": "Moving" }, { "parameter": "MoveZ", "greater": 0.05 }] },
+        { "from": "Idle", "to": "Go", "when": [{ "parameter": "Speed", "greater": 0.3 }], "fade": 0.25 },
+        { "from": "Start", "to": "Idle", "when": [{ "parameter": "Moving", "is": false }], "fade": 0.25 },
+        { "from": "Start", "to": "Go", "when": [{ "parameter": "@left", "less": 0.15 }] },
+        {
+          "from": "Go", "to": "Stop",
+          "when": [{ "parameter": "Moving", "is": false }, { "parameter": "MoveZ", "greater": 0.8, "less": 2 }]
+        },
+        { "from": "Go", "to": "Idle", "when": [{ "parameter": "Speed", "less": 0.1 }], "fade": 0.25 },
+        { "from": "Stop", "to": "Go", "when": [{ "parameter": "Moving" }] },
+        { "from": "Stop", "to": "Idle", "when": [{ "parameter": "@left", "less": 0.1 }], "fade": 0.1 },
+        { "from": "Idle", "to": "Turn left", "when": [{ "parameter": "Turning" }, { "parameter": "Turn", "greater": 0 }] },
+        { "from": "Idle", "to": "Turn right", "when": [{ "parameter": "Turning" }, { "parameter": "Turn", "less": 0 }] },
+        { "from": "Turn left", "to": "Idle", "when": [{ "parameter": "@left", "less": 0.001 }] },
+        { "from": "Turn right", "to": "Idle", "when": [{ "parameter": "@left", "less": 0.001 }] },
+        { "from": "Turn left", "to": "Start", "when": [{ "parameter": "Moving" }] },
+        { "from": "Turn right", "to": "Start", "when": [{ "parameter": "Moving" }] }
+      ]
+    },
+    {
+      "name": "Arms",
+      "mask": "upper body",
+      "model_space": true,
+      "states": [
+        { "name": "Free" },
+        { "name": "Aim", "motion": "Aim" }
+      ],
+      "transitions": [
+        { "from": "Free", "to": "Aim", "when": [{ "parameter": "Aim" }], "fade": 0.3 },
+        { "from": "Aim", "to": "Free", "when": [{ "parameter": "Aim", "is": false }], "fade": 0.3 }
+      ]
+    },
+    {
+      "name": "Hand",
+      "mask": "right arm",
+      "states": [
+        { "name": "Free" },
+        { "name": "Wave", "motion": { "clip": "Wave", "speed": 1.25 }, "looping": false }
+      ],
+      "transitions": [
+        { "to": "Wave", "when": [{ "parameter": "Wave" }], "again": true, "interrupt": false },
+        { "from": "Wave", "to": "Free", "when": [{ "parameter": "@left", "less": 0.2 }] }
+      ]
+    },
+    {
+      "name": "Lean",
+      "additive": true,
+      "weight_parameter": "Hurt",
+      "weight_fade": 0.1,
+      "states": [{ "name": "Lean", "motion": "Lean" }]
+    }
+  ]
+}

@@ -33,7 +33,7 @@ const fn magic(kind: AssetKind) -> Option<&'static [u8; 4]> {
 	match kind {
 		AssetKind::Model => Some(b"ZMDL"),
 		AssetKind::Texture => Some(b"ZTEX"),
-		AssetKind::Material | AssetKind::RenderGraph => None,
+		AssetKind::Material | AssetKind::RenderGraph | AssetKind::Animator | AssetKind::Retarget => None,
 	}
 }
 

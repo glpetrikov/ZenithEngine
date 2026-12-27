@@ -1078,7 +1078,7 @@ pub fn replace_source(project: &Project, path: &ZPath, source: &Path) -> ZResult
 			};
 			container::write(kind, texture.id, &settings, &bytes)?
 		}
-		AssetKind::Material | AssetKind::RenderGraph => {
+		AssetKind::Material | AssetKind::RenderGraph | AssetKind::Animator | AssetKind::Retarget => {
 			return Err(ZenithError::InvalidAsset(format!(
 				"{path} has no source: it is edited as it is"
 			)));
@@ -1089,7 +1089,7 @@ pub fn replace_source(project: &Project, path: &ZPath, source: &Path) -> ZResult
 
 /// What an asset gives back out of the project: the source of a model or a
 /// texture (a model from a glTF comes out as `.glb`), or the file of a
-/// material or a render graph as it is.
+/// material or another JSON asset as it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Exported {
 	pub bytes: Vec<u8>,
@@ -1120,7 +1120,7 @@ pub fn exported(project: &Project, path: &ZPath) -> ZResult<Exported> {
 				extension: texture.settings.source_format,
 			}
 		}
-		AssetKind::Material | AssetKind::RenderGraph => Exported {
+		AssetKind::Material | AssetKind::RenderGraph | AssetKind::Animator | AssetKind::Retarget => Exported {
 			bytes: bytes.to_vec(),
 			extension: kind.extension().to_string(),
 		},

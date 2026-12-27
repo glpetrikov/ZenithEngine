@@ -53,7 +53,10 @@ pub fn set_id(text: &str, id: AssetId) -> ZResult<String> {
 }
 
 /// Pretty JSON with a newline at the end, the way every asset is written.
-pub(crate) fn to_text(value: &impl Serialize) -> ZResult<String> {
+///
+/// # Errors
+/// `Json` for what cannot be JSON.
+pub fn to_text(value: &impl Serialize) -> ZResult<String> {
 	let mut text = serde_json::to_string_pretty(value).map_err(|e| json_error(&e))?;
 	text.push('\n');
 	Ok(text)

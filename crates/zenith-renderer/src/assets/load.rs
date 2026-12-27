@@ -88,6 +88,14 @@ pub fn texture(project: &Project, registry: &AssetRegistry, id: AssetId) -> ZRes
 	Ok((image, texture.settings))
 }
 
+/// The text of the JSON asset `id`, for a kind another crate reads.
+///
+/// # Errors
+/// As [`mesh`].
+pub fn text(project: &Project, registry: &AssetRegistry, id: AssetId, kind: AssetKind) -> ZResult<String> {
+	project.read_string(&find(registry, id, kind)?.path)
+}
+
 /// The material `id`.
 ///
 /// # Errors

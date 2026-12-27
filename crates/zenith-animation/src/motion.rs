@@ -100,12 +100,69 @@ const fn yes() -> bool {
 }
 
 /// What is played.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+///
+/// In a file a clip is its name (`"Walk"`), or an object with its name and what
+/// else is said of it (`{ "clip": "Walk", "speed": 1.2 }`); the others are
+/// `{ "line": { … } }` and `{ "plane": { … } }`.
+#[derive(Clone, Debug, PartialEq)]
 pub enum Motion {
 	Clip(ClipRef),
 	Line(Line),
 	Plane(Plane),
+}
+
+impl Serialize for Motion {
+	fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+		#[derive(Serialize)]
+		#[serde(rename_all = "snake_case")]
+		enum Mix<'a> {
+			Line(&'a Line),
+			Plane(&'a Plane),
+		}
+		match self {
+			Self::Clip(clip) if clip.is_plain() && clip.source.is_none() => clip.clip.serialize(serializer),
+			Self::Clip(clip) => clip.serialize(serializer),
+			Self::Line(line) => Mix::Line(line).serialize(serializer),
+			Self::Plane(plane) => Mix::Plane(plane).serialize(serializer),
+		}
+	}
+}
+
+impl<'de> Deserialize<'de> for Motion {
+	fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		#[derive(Deserialize)]
+		struct Object {
+			line: Option<Line>,
+			plane: Option<Plane>,
+			#[serde(flatten)]
+			clip: ClipRef,
+		}
+
+		struct Text;
+
+		impl<'de> serde::de::Visitor<'de> for Text {
+			type Value = Motion;
+
+			fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+				f.write_str("the name of a clip, or an object with a `clip`, a `line` or a `plane`")
+			}
+
+			fn visit_str<E: serde::de::Error>(self, clip: &str) -> Result<Motion, E> {
+				Ok(clip.into())
+			}
+
+			fn visit_map<A: serde::de::MapAccess<'de>>(self, map: A) -> Result<Motion, A::Error> {
+				let object = Object::deserialize(serde::de::value::MapAccessDeserializer::new(map))?;
+				Ok(match object {
+					Object { line: Some(line), .. } => Motion::Line(line),
+					Object { plane: Some(plane), .. } => Motion::Plane(plane),
+					Object { clip, .. } => Motion::Clip(clip),
+				})
+			}
+		}
+
+		deserializer.deserialize_any(Text)
+	}
 }
 
 impl Default for Motion {

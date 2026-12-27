@@ -4,12 +4,13 @@ use std::{collections::HashMap, sync::Arc};
 
 use bevy_ecs::resource::Resource;
 use glam::Mat4;
-use zenith_error::ZResult;
+use zenith_error::{ZResult, ZenithError};
 use zenith_filesystem::Project;
-use zenith_renderer::assets::{AssetId, AssetRegistry, import::rig::Rig, load};
+use zenith_renderer::assets::{AssetId, AssetKind, AssetRegistry, import::rig::Rig, load};
 
 use crate::{
 	clip::{Baked, Variant},
+	graph::AnimatorGraph,
 	motion::ClipRef,
 	ozz::Skeleton,
 };
@@ -130,11 +131,88 @@ struct ClipKey {
 pub struct RigCache {
 	rigs: HashMap<AssetId, Option<Arc<LoadedRig>>>,
 	clips: HashMap<ClipKey, Option<Arc<Baked>>>,
+	graphs: HashMap<AssetId, GraphFile>,
+	/// How many frames ago the files were looked at.
+	looked: u32,
 	/// Goes up when something in it is not valid any more.
 	pub generation: u64,
 }
 
+/// A graph, and the file it is from.
+struct GraphFile {
+	graph: Option<Arc<AnimatorGraph>>,
+	/// `None`: it is not from a file, or that is not on a disk.
+	stamp: Option<Stamp>,
+}
+
+/// What changes when a file is written.
+type Stamp = (std::time::SystemTime, u64);
+
+/// So many frames are between two looks at the files.
+const LOOK: u32 = 30;
+
+fn stamp(assets: Assets<'_>, id: AssetId) -> Option<Stamp> {
+	let path = assets.project?.disk_path(assets.registry?.path(id)?)?;
+	let file = std::fs::metadata(path).ok()?;
+	Some((file.modified().ok()?, file.len()))
+}
+
 impl RigCache {
+	/// Gives the graph `graph.uuid` a graph that is not from a project.
+	///
+	/// # Errors
+	/// `InvalidAsset` if it does not fit together.
+	pub fn insert_graph(&mut self, graph: AnimatorGraph) -> ZResult<()> {
+		let problems = graph.problems();
+		if !problems.is_empty() {
+			return Err(ZenithError::InvalidAsset(problems.join("; ")));
+		}
+		self.graphs.insert(
+			graph.uuid,
+			GraphFile {
+				graph: Some(Arc::new(graph)),
+				stamp: None,
+			},
+		);
+		Ok(())
+	}
+
+	/// The graph `id`. `None`: it cannot be read, which was told.
+	pub fn graph(&mut self, assets: Assets<'_>, id: AssetId) -> Option<Arc<AnimatorGraph>> {
+		if let Some(known) = self.graphs.get(&id) {
+			return known.graph.clone();
+		}
+		if assets.project.is_none() || assets.registry.is_none() {
+			return None;
+		}
+		let file = GraphFile {
+			stamp: stamp(assets, id),
+			graph: read_graph(assets, id),
+		};
+		let graph = file.graph.clone();
+		self.graphs.insert(id, file);
+		graph
+	}
+
+	/// A frame begins: now and then the files are looked at, and those that
+	/// were written are read again. One with an error changes nothing.
+	pub fn look(&mut self, assets: Assets<'_>) {
+		self.looked += 1;
+		if self.looked < LOOK {
+			return;
+		}
+		self.looked = 0;
+		for (id, file) in &mut self.graphs {
+			let now = stamp(assets, *id);
+			if now.is_some() && now != file.stamp {
+				file.stamp = now;
+				if let Some(graph) = read_graph(assets, *id) {
+					file.graph = Some(graph);
+				}
+			}
+		}
+	}
+
 	/// The model `id` changed: it is read again.
 	pub fn invalidate(&mut self, id: AssetId) {
 		self.rigs.remove(&id);
@@ -146,6 +224,7 @@ impl RigCache {
 	pub fn clear(&mut self) {
 		self.rigs.clear();
 		self.clips.clear();
+		self.graphs.clear();
 		self.generation += 1;
 	}
 
@@ -219,6 +298,18 @@ impl RigCache {
 		self.clips.insert(key, baked.clone());
 		baked
 	}
+}
+
+fn read_graph(assets: Assets<'_>, id: AssetId) -> Option<Arc<AnimatorGraph>> {
+	let graph = load::text(assets.project?, assets.registry?, id, AssetKind::Animator)
+		.and_then(|text| AnimatorGraph::parse(&text))
+		.map_err(|error| zenith_log::warn!("The animator {id} cannot be used: {error}"))
+		.ok()?;
+	let unknown = graph.unknown();
+	if !unknown.is_empty() {
+		zenith_log::warn!("The animator {id} has what is not known here: {}", unknown.join(", "));
+	}
+	Some(Arc::new(graph))
 }
 
 fn bake(rig: &LoadedRig, source: &LoadedRig, key: &ClipKey) -> Option<Arc<Baked>> {

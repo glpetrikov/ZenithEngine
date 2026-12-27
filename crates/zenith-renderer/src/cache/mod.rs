@@ -371,7 +371,7 @@ impl GpuCache {
 				AssetKind::Model => self.meshes.get(&id).map(Entry::state),
 				AssetKind::Texture => self.textures.get(&id).map(Entry::state),
 				AssetKind::Material => self.materials.get(&id).map(Entry::state),
-				AssetKind::RenderGraph => None,
+				AssetKind::RenderGraph | AssetKind::Animator | AssetKind::Retarget => None,
 			};
 			// Loaded on the way (a texture of a material), or let go since.
 			if waiting != Some(AssetState::Loading) {
@@ -387,7 +387,7 @@ impl GpuCache {
 					let material = self.make_material(project, registry, id);
 					settle(&mut self.materials, &mut self.memory, id, material);
 				}
-				AssetKind::RenderGraph => {}
+				AssetKind::RenderGraph | AssetKind::Animator | AssetKind::Retarget => {}
 			}
 			loaded += 1;
 		}

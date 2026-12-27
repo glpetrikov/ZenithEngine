@@ -22,6 +22,7 @@
 mod clip;
 mod components;
 mod footing;
+pub mod graph;
 mod ik;
 mod layers;
 mod locomotion;
@@ -32,6 +33,7 @@ mod player;
 mod playing;
 mod rigs;
 mod spring;
+mod states;
 
 use bevy_ecs::{
 	schedule::{IntoScheduleConfigs, Schedule, SystemSet, common_conditions::resource_exists},
@@ -40,6 +42,7 @@ use bevy_ecs::{
 use bevy_tasks::{ComputeTaskPool, TaskPool};
 pub use components::{Aim, Animator, ChainJoint, ClipEvent, Goal, GoalKind, Ik, Layer, Target};
 pub use footing::{Footing, Ground, GroundHit, GroundRay};
+pub use graph::AnimatorGraph;
 pub use locomotion::{Drive, Locomotion, LocomotionState, parameter};
 pub use mask::MaskJoint;
 pub use motion::{ClipRef, Line, LinePoint, Motion, Plane, PlanePoint};

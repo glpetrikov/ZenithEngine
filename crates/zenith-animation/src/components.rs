@@ -30,6 +30,10 @@ pub struct Animator {
 	/// way of its first joint that moves over the ground, and its turn about
 	/// the vertical. Up and down stays in the clip.
 	pub root_motion: bool,
+	/// The states it goes through ([`crate::AnimatorGraph`], a
+	/// `.zenithanimator` file). They come first, `layers` over them.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub graph: Option<AssetId>,
 	pub layers: Vec<Layer>,
 	/// What is told when a clip gets to a moment ([`crate::AnimationEvents`]).
 	pub events: Vec<ClipEvent>,
@@ -47,6 +51,7 @@ impl Default for Animator {
 			playing: true,
 			speed: 1.0,
 			root_motion: false,
+			graph: None,
 			layers: Vec::new(),
 			events: Vec::new(),
 			parameters: BTreeMap::new(),
@@ -64,6 +69,14 @@ impl Animator {
 		}
 	}
 
+	/// Goes through the states of `graph`.
+	pub fn with_graph(graph: AssetId) -> Self {
+		Self {
+			graph: Some(graph),
+			..Self::default()
+		}
+	}
+
 	/// Goes over to `clip` on the first layer.
 	pub fn play(&mut self, clip: impl Into<String>) {
 		if self.layers.is_empty() {
@@ -75,7 +88,13 @@ impl Animator {
 		}
 	}
 
-	/// The parameter `name`.
+	/// Puts the trigger `name` of the graph on; the transition that waits for
+	/// it takes it off.
+	pub fn trigger(&mut self, name: &str) {
+		self.set(name, 1.0);
+	}
+
+	/// The parameter `name`, as it was set.
 	pub fn get(&self, name: &str) -> f32 {
 		self.parameters.get(name).copied().unwrap_or(0.0)
 	}
@@ -125,9 +144,9 @@ pub struct Layer {
 	/// clip is played as fast as its steps need to be for that.
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub match_speed: Option<String>,
-	/// The parameter that says how far the body has to turn when the clip
-	/// starts, in degrees to the left: the turn of the clip is made larger or
-	/// smaller.
+	/// The parameter that says how far the body still has to turn, in degrees
+	/// to the left ([`parameter::TURN`](crate::parameter::TURN)): the turn of the
+	/// clip is made larger or smaller, so that it ends there.
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub match_turn: Option<String>,
 	/// Another clip starts as far as the one before it was, not at its start: a

@@ -2,6 +2,7 @@
 
 mod body;
 mod moving;
+mod states;
 
 use bevy_ecs::{entity::Entity, schedule::ScheduleLabel};
 use glam::{DVec3, Mat4, Quat, Vec3};
