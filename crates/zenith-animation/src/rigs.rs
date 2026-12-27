@@ -13,6 +13,7 @@ use crate::{
 	graph::AnimatorGraph,
 	motion::ClipRef,
 	ozz::Skeleton,
+	retarget::{Retarget, retarget},
 	thin::Tolerance,
 };
 
@@ -28,7 +29,7 @@ pub struct LoadedRig {
 }
 
 impl LoadedRig {
-	fn new(rig: Rig) -> ZResult<Self> {
+	pub fn new(rig: Rig) -> ZResult<Self> {
 		Ok(Self {
 			skeleton: Skeleton::new(&rig.joints)?,
 			rest: rig.rest(),
@@ -119,6 +120,7 @@ struct ClipKey {
 	model: AssetId,
 	/// The model the clip is in.
 	source: AssetId,
+	retarget: Option<AssetId>,
 	clip: String,
 	/// The clip whose first pose is taken off, for one that is added.
 	from: Option<String>,
@@ -132,7 +134,8 @@ struct ClipKey {
 pub struct RigCache {
 	rigs: HashMap<AssetId, Option<Arc<LoadedRig>>>,
 	clips: HashMap<ClipKey, Option<Arc<Baked>>>,
-	graphs: HashMap<AssetId, GraphFile>,
+	graphs: HashMap<AssetId, File<AnimatorGraph>>,
+	tables: HashMap<AssetId, File<Retarget>>,
 	tolerance: Tolerance,
 	/// How many frames ago the files were looked at.
 	looked: u32,
@@ -140,12 +143,46 @@ pub struct RigCache {
 	pub generation: u64,
 }
 
-/// A graph, and the file it is from.
-struct GraphFile {
-	graph: Option<Arc<AnimatorGraph>>,
+/// What is in a file, and which file that was.
+struct File<T> {
+	/// `None`: it cannot be read.
+	data: Option<Arc<T>>,
 	/// `None`: it is not from a file, or that is not on a disk.
 	stamp: Option<Stamp>,
 }
+
+impl<T> File<T> {
+	fn given(data: T) -> Self {
+		Self {
+			data: Some(Arc::new(data)),
+			stamp: None,
+		}
+	}
+
+	fn read(assets: Assets<'_>, id: AssetId, read: Read<T>) -> Self {
+		Self {
+			stamp: stamp(assets, id),
+			data: read(assets, id).map(Arc::new),
+		}
+	}
+
+	/// Reads it again if it was written. One with an error changes nothing.
+	fn look(&mut self, assets: Assets<'_>, id: AssetId, read: Read<T>) -> bool {
+		let now = stamp(assets, id);
+		if now.is_none() || now == self.stamp {
+			return false;
+		}
+		self.stamp = now;
+		let Some(data) = read(assets, id) else {
+			return false;
+		};
+		self.data = Some(Arc::new(data));
+		true
+	}
+}
+
+/// Reads an asset; what is wrong is told.
+type Read<T> = fn(Assets<'_>, AssetId) -> Option<T>;
 
 /// What changes when a file is written.
 type Stamp = (std::time::SystemTime, u64);
@@ -169,31 +206,55 @@ impl RigCache {
 		if !problems.is_empty() {
 			return Err(ZenithError::InvalidAsset(problems.join("; ")));
 		}
-		self.graphs.insert(
-			graph.uuid,
-			GraphFile {
-				graph: Some(Arc::new(graph)),
-				stamp: None,
-			},
-		);
+		self.graphs.insert(graph.uuid, File::given(graph.resolved()));
 		Ok(())
+	}
+
+	/// Gives the table `table.uuid` a table that is not from a project.
+	///
+	/// # Errors
+	/// `InvalidAsset` if it names a joint twice.
+	pub fn insert_retarget(&mut self, table: Retarget) -> ZResult<()> {
+		let problems = table.problems();
+		if !problems.is_empty() {
+			return Err(ZenithError::InvalidAsset(problems.join("; ")));
+		}
+		self.forget_table(table.uuid);
+		self.tables.insert(table.uuid, File::given(table));
+		Ok(())
+	}
+
+	/// The clips that were made with the table `id` are made again.
+	fn forget_table(&mut self, id: AssetId) {
+		self.clips.retain(|key, _| key.retarget != Some(id));
+		self.generation += 1;
 	}
 
 	/// The graph `id`. `None`: it cannot be read, which was told.
 	pub fn graph(&mut self, assets: Assets<'_>, id: AssetId) -> Option<Arc<AnimatorGraph>> {
 		if let Some(known) = self.graphs.get(&id) {
-			return known.graph.clone();
+			return known.data.clone();
 		}
 		if assets.project.is_none() || assets.registry.is_none() {
 			return None;
 		}
-		let file = GraphFile {
-			stamp: stamp(assets, id),
-			graph: read_graph(assets, id),
-		};
-		let graph = file.graph.clone();
+		let file = File::read(assets, id, read_graph);
+		let graph = file.data.clone();
 		self.graphs.insert(id, file);
 		graph
+	}
+
+	fn table(&mut self, assets: Assets<'_>, id: AssetId) -> Option<Arc<Retarget>> {
+		if let Some(known) = self.tables.get(&id) {
+			return known.data.clone();
+		}
+		if assets.project.is_none() || assets.registry.is_none() {
+			return None;
+		}
+		let file = File::read(assets, id, read_table);
+		let table = file.data.clone();
+		self.tables.insert(id, file);
+		table
 	}
 
 	/// A frame begins: now and then the files are looked at, and those that
@@ -205,13 +266,14 @@ impl RigCache {
 		}
 		self.looked = 0;
 		for (id, file) in &mut self.graphs {
-			let now = stamp(assets, *id);
-			if now.is_some() && now != file.stamp {
-				file.stamp = now;
-				if let Some(graph) = read_graph(assets, *id) {
-					file.graph = Some(graph);
-				}
-			}
+			file.look(assets, *id, read_graph);
+		}
+		let tables = self.tables.iter_mut();
+		let changed: Vec<AssetId> = tables
+			.filter_map(|(id, file)| file.look(assets, *id, read_table).then_some(*id))
+			.collect();
+		for id in changed {
+			self.forget_table(id);
 		}
 	}
 
@@ -242,6 +304,7 @@ impl RigCache {
 		self.rigs.clear();
 		self.clips.clear();
 		self.graphs.clear();
+		self.tables.clear();
 		self.generation += 1;
 	}
 
@@ -298,6 +361,7 @@ impl RigCache {
 		let key = ClipKey {
 			model,
 			source,
+			retarget: clip.retarget,
 			clip: clip.clip.clone(),
 			from: clip.from.clone().filter(|_| variant == Variant::Additive),
 			variant,
@@ -311,13 +375,14 @@ impl RigCache {
 		} else {
 			self.rig(assets, source)
 		};
-		let baked = source_rig.and_then(|source_rig| bake(&rig, &source_rig, &key, &self.tolerance));
+		let table = clip.retarget.and_then(|table| self.table(assets, table));
+		let baked = source_rig.and_then(|source_rig| bake(&rig, &source_rig, &key, table.as_deref(), &self.tolerance));
 		self.clips.insert(key, baked.clone());
 		baked
 	}
 }
 
-fn read_graph(assets: Assets<'_>, id: AssetId) -> Option<Arc<AnimatorGraph>> {
+fn read_graph(assets: Assets<'_>, id: AssetId) -> Option<AnimatorGraph> {
 	let graph = load::text(assets.project?, assets.registry?, id, AssetKind::Animator)
 		.and_then(|text| AnimatorGraph::parse(&text))
 		.map_err(|error| zenith_log::warn!("The animator {id} cannot be used: {error}"))
@@ -326,10 +391,23 @@ fn read_graph(assets: Assets<'_>, id: AssetId) -> Option<Arc<AnimatorGraph>> {
 	if !unknown.is_empty() {
 		zenith_log::warn!("The animator {id} has what is not known here: {}", unknown.join(", "));
 	}
-	Some(Arc::new(graph))
+	Some(graph.resolved())
 }
 
-fn bake(rig: &LoadedRig, source: &LoadedRig, key: &ClipKey, tolerance: &Tolerance) -> Option<Arc<Baked>> {
+fn read_table(assets: Assets<'_>, id: AssetId) -> Option<Retarget> {
+	load::text(assets.project?, assets.registry?, id, AssetKind::Retarget)
+		.and_then(|text| Retarget::parse(&text))
+		.map_err(|error| zenith_log::warn!("The table {id} cannot be used: {error}"))
+		.ok()
+}
+
+fn bake(
+	rig: &LoadedRig,
+	source: &LoadedRig,
+	key: &ClipKey,
+	table: Option<&Retarget>,
+	tolerance: &Tolerance,
+) -> Option<Arc<Baked>> {
 	let find = |name: &str| {
 		let found = source.rig.clips.iter().find(|clip| clip.name == name);
 		if found.is_none() {
@@ -340,8 +418,15 @@ fn bake(rig: &LoadedRig, source: &LoadedRig, key: &ClipKey, tolerance: &Toleranc
 	};
 	let clip = find(&key.clip)?;
 	let from = key.from.as_deref().and_then(find);
-	Baked::new(&rig.rig, &source.rig, clip, key.variant, from, tolerance)
-		.map(Arc::new)
+	let made = table.map_or_else(
+		|| Baked::new(&rig.rig, &source.rig, clip, key.variant, from, tolerance),
+		|table| {
+			let clip = retarget(source, rig, clip, table)?;
+			let from = from.map(|from| retarget(source, rig, from, table)).transpose()?;
+			Baked::new(&rig.rig, &rig.rig, &clip, key.variant, from.as_ref(), tolerance)
+		},
+	);
+	made.map(Arc::new)
 		.map_err(|error| {
 			zenith_log::warn!(
 				"The clip \"{}\" of the model {} cannot be played: {error}",

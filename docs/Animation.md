@@ -200,6 +200,42 @@ the game read both from the resource `AnimationEvents`.
 - The other hand holds it too with a goal whose target is
   `Target::Joint { joint, offset }`: a place at a joint of the same body.
 
+## Clips of another skeleton
+
+A model can play the clips of another one: `Source` of a layer or a clip names the model
+they are in. Joints of the same name move alike. For other names and proportions a
+`.zenithretarget` file says which joint is which:
+
+```json
+{
+  "uuid": "0191d7a0-0000-7000-8000-000000000002",
+  "type": "retarget",
+  "version": 1,
+  "name": "Mixamo to ours",
+  "strip": "mixamorig:",
+  "joints": [
+    { "from": "Hips", "to": "pelvis" },
+    { "from": "LeftUpLeg", "to": "thigh_l" },
+    { "from": "Jaw", "to": "jaw", "moves": true }
+  ]
+}
+```
+
+`from` is a joint of the model with the clips, `to` one of the model that moves. What is
+not in the table is matched by its name, without what `strip` says. `Retarget` next to
+`Source` names the file; a `.zenithanimator` has `source` and `retarget` once for all its
+clips. The clips are made when they are first played, and again when the table is saved.
+
+- The turns are carried over in the space of the model. The axes of the joints, the pose
+  at rest (arms out or half down) and joints that only one of the two has do not matter.
+- The hips go as much further as the legs are longer, and so does the root motion. The
+  feet are where they belong: they stand as still as in the clip. `plant_feet: false`
+  turns that off.
+- The other joints keep the lengths of the model that moves; `moves` lets one slide.
+- Both models have to face +z, and both have to be one kind of body: a dog does not walk
+  as a person. Hands that touch each other or a thing in the clip may miss by what the
+  arms differ; a goal (`Ik`) puts them back.
+
 ## Smaller clips
 
 The clips lose the keys that are not missed when they are loaded. What counts is how far

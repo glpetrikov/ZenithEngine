@@ -42,6 +42,12 @@ pub struct AnimatorGraph {
 	/// tell.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub feet: Option<[String; 2]>,
+	/// The model the clips are in, and which of its joints is which, for all
+	/// clips that do not say it themselves.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub source: Option<AssetId>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub retarget: Option<AssetId>,
 	/// Masks with names, for the layers.
 	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
 	pub masks: BTreeMap<String, Vec<MaskJoint>>,
@@ -272,6 +278,8 @@ impl AnimatorGraph {
 			name: name.into(),
 			parameters: Vec::new(),
 			feet: None,
+			source: None,
+			retarget: None,
 			masks: BTreeMap::new(),
 			events: Vec::new(),
 			tracks: Vec::new(),
@@ -319,6 +327,20 @@ impl AnimatorGraph {
 			MaskRef::Joints(joints) => joints,
 			MaskRef::Named(name) => self.masks.get(name).map_or(&[], Vec::as_slice),
 		}
+	}
+
+	/// It as it is played: each clip knows the model it is in.
+	#[must_use]
+	pub fn resolved(mut self) -> Self {
+		let states = self.layers.iter_mut().flat_map(|layer| &mut layer.states);
+		for clip in states
+			.filter_map(|state| state.motion.as_mut())
+			.flat_map(Motion::clips_mut)
+		{
+			clip.source = clip.source.or(self.source);
+			clip.retarget = clip.retarget.or(self.retarget);
+		}
+		self
 	}
 
 	/// What in it does not fit together. A graph that is played has nothing.

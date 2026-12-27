@@ -12,6 +12,11 @@ pub struct ClipRef {
 	/// and morph targets are matched by name.
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub source: Option<AssetId>,
+	/// Which joint of that model is which of this one ([`crate::Retarget`]), if
+	/// the two are not the same skeleton. Without it the joints of the same
+	/// name move alike.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub retarget: Option<AssetId>,
 	pub speed: f32,
 	/// When the feet come down, in seconds from the start of the clip, the
 	/// first with the same foot in every clip that is mixed with this one. The
@@ -30,6 +35,7 @@ impl Default for ClipRef {
 		Self {
 			clip: String::new(),
 			source: None,
+			retarget: None,
 			speed: 1.0,
 			steps: Vec::new(),
 			from: None,
@@ -38,7 +44,7 @@ impl Default for ClipRef {
 }
 
 impl ClipRef {
-	/// Whether nothing is said but the clip and its model.
+	/// Whether nothing is said but the clip and the model it is in.
 	pub const fn is_plain(&self) -> bool {
 		self.steps.is_empty() && self.from.is_none() && self.speed.to_bits() == 1.0_f32.to_bits()
 	}
@@ -120,7 +126,9 @@ impl Serialize for Motion {
 			Plane(&'a Plane),
 		}
 		match self {
-			Self::Clip(clip) if clip.is_plain() && clip.source.is_none() => clip.clip.serialize(serializer),
+			Self::Clip(clip) if clip.is_plain() && clip.source.is_none() && clip.retarget.is_none() => {
+				clip.clip.serialize(serializer)
+			}
 			Self::Clip(clip) => clip.serialize(serializer),
 			Self::Line(line) => Mix::Line(line).serialize(serializer),
 			Self::Plane(plane) => Mix::Plane(plane).serialize(serializer),
@@ -184,6 +192,15 @@ impl Motion {
 			Self::Clip(clip) => vec![clip],
 			Self::Line(line) => line.points.iter().map(|point| &point.clip).collect(),
 			Self::Plane(plane) => plane.points.iter().map(|point| &point.clip).collect(),
+		}
+	}
+
+	/// The same, to change them.
+	pub fn clips_mut(&mut self) -> Vec<&mut ClipRef> {
+		match self {
+			Self::Clip(clip) => vec![clip],
+			Self::Line(line) => line.points.iter_mut().map(|point| &mut point.clip).collect(),
+			Self::Plane(plane) => plane.points.iter_mut().map(|point| &mut point.clip).collect(),
 		}
 	}
 

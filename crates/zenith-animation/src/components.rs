@@ -123,6 +123,10 @@ pub struct Layer {
 	/// The model the clip is in, if it is not that of the entity. Its joints
 	/// and morph targets are matched by name.
 	pub source: Option<AssetId>,
+	/// Which joint of that model is which of this one, if the two are not the
+	/// same skeleton ([`crate::Retarget`]).
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub retarget: Option<AssetId>,
 	/// Clips that are mixed by parameters, instead of `clip`.
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub motion: Option<Motion>,
@@ -164,6 +168,7 @@ impl Default for Layer {
 		Self {
 			clip: String::new(),
 			source: None,
+			retarget: None,
 			motion: None,
 			weight: 1.0,
 			weight_fade: 0.2,
@@ -195,6 +200,7 @@ impl Layer {
 			Motion::Clip(ClipRef {
 				clip: self.clip.clone(),
 				source: self.source,
+				retarget: self.retarget,
 				..ClipRef::default()
 			})
 		})
@@ -205,7 +211,9 @@ impl Layer {
 		match (&self.motion, motion) {
 			(Some(own), motion) => own == motion,
 			(None, Motion::Clip(clip)) => {
-				clip.clip == self.clip && (clip.source == self.source || clip.clip.is_empty()) && clip.is_plain()
+				clip.clip == self.clip
+					&& ((clip.source, clip.retarget) == (self.source, self.retarget) || clip.clip.is_empty())
+					&& clip.is_plain()
 			}
 			(None, _) => false,
 		}

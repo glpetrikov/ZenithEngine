@@ -1003,8 +1003,8 @@ beside it changes single slots; a slot is the number of the mesh in the import
 settings, so it stays when the material behind it is renamed. A batch is a run of
 parts with one material: a model with one is one draw, as before.
 
-**What is not in the stage:** a graph of animation states and its editor,
-retargeting between skeletons, cloth and other physics.
+**What is not in the stage:** an editor for the graph of the states, cloth and other
+physics.
 
 ### What is still missing next to HDRP
 
