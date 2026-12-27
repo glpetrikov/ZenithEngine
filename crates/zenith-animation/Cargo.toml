@@ -22,7 +22,6 @@ half = "2.7.1"
 ozz-animation-rs = { version = "0.12.0", git = "https://github.com/SlimeYummy/ozz-animation-rs", rev = "cbb96dc3fac8ff5cc034325d18cd4fcf12aae133", default-features = false }
 # The `glam` of ozz, which is older than ours.
 ozz_glam = { package = "glam", version = "0.33" }
-ozz_glam_ext = { package = "glam-ext", version = "0.4" }
 
 zenith_components = { version = "0.1.0", path = "../zenith_components" }
 zenith_error = { version = "0.1.0", path = "../zenith_error" }

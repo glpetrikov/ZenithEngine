@@ -21,8 +21,10 @@
 
 mod clip;
 mod components;
+mod footing;
 mod ik;
 mod layers;
+mod locomotion;
 mod mask;
 mod motion;
 mod ozz;
@@ -37,6 +39,8 @@ use bevy_ecs::{
 };
 use bevy_tasks::{ComputeTaskPool, TaskPool};
 pub use components::{Aim, Animator, ChainJoint, ClipEvent, Goal, GoalKind, Ik, Layer, Target};
+pub use footing::{Footing, Ground, GroundHit, GroundRay};
+pub use locomotion::{Drive, Locomotion, LocomotionState, parameter};
 pub use mask::MaskJoint;
 pub use motion::{ClipRef, Line, LinePoint, Motion, Plane, PlanePoint};
 pub use player::{AnimationClock, AnimationEvent, AnimationEvents, AnimatorState, Skeleton};
@@ -53,7 +57,9 @@ pub struct AnimationSet;
 pub fn register_components(registry: &mut ComponentRegistry) {
 	let version = Version::new(1, 0, 0);
 	registry.register::<Animator>("zenith_engine.animator", version.clone());
-	registry.register::<Ik>("zenith_engine.ik", version);
+	registry.register::<Ik>("zenith_engine.ik", version.clone());
+	registry.register::<Locomotion>("zenith_engine.locomotion", version.clone());
+	registry.register::<Footing>("zenith_engine.footing", version);
 }
 
 /// The resources of the systems.
@@ -85,6 +91,7 @@ pub fn add_systems(schedule: &mut Schedule) {
 		(
 			player::follow,
 			player::tick,
+			locomotion::walk,
 			player::choose,
 			player::go_on,
 			player::tell,

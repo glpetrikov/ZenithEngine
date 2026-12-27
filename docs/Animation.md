@@ -57,3 +57,59 @@ let look = Goal::aim("Head", [("Spine", 1.0), ("Spine1", 1.0), ("Neck", 1.0), ("
 ```
 
 Goals are met one after the other: put the aim before the hands that hold something.
+
+## Going
+
+**`Motion` mixes clips by parameters** (`Animator::set("Speed", 2.0)`):
+
+```json
+"Motion": { "line": { "parameter": "Speed", "points": [
+  { "at": 0.0, "clip": "Idle" }, { "at": 1.5, "clip": "Walk" }, { "at": 4.0, "clip": "Run" } ] } }
+
+"Motion": { "plane": { "parameters": ["MoveX", "MoveZ"], "directional": true, "smooth": 0.1, "points": [
+  { "at": [0, 0], "clip": "Idle" }, { "at": [0, 1.5], "clip": "Walk" }, { "at": [1.2, 0], "clip": "WalkLeft" } ] } }
+```
+
+- **The steps fit.** Where each foot comes down is found in the clips themselves, and
+  they are played so that it is at the same time in all of them. When the search is
+  wrong for a clip, `"steps": [0.0, 0.5]` says it: seconds at which the left and the
+  right foot come down. The feet are found by their names; `Animator.Feet` names them.
+- `MatchSpeed` of a layer is the parameter with the speed in meters a second: the
+  clip is played as fast as its steps need to be, 0.4 to 2.5 times its own speed.
+- `MatchTurn` is the parameter with the angle a clip that turns on the spot has to
+  turn by: 90 degrees in the clip become 70 or 120.
+- **Root motion** (`RootMotion`) takes the way of the hips over the ground out of the
+  clip and gives it to the entity. Of a clip that is a cycle only the even way is
+  taken: how the hips swing on it stays in the clip, and a camera on the entity does
+  not swing along.
+
+**`Locomotion`** turns what a game wants into those parameters. The game writes
+`Velocity` (world, meters a second) and `Facing` (a direction, or nothing: where it
+goes); these parameters of the `Animator` follow without jumps:
+
+| Parameter | |
+|---|---|
+| `Speed`, `MoveX`, `MoveZ` | how fast it goes, and to its left and its front |
+| `Moving` | 1 while it is wanted to go: start and stop clips are chosen by it |
+| `Turn`, `Turning` | how far it has to turn, and 1 while that is to be done on the spot |
+
+`Drive` says what moves the entity: `Clips` (root motion; no foot slides), `Velocity`
+(exactly as wanted; the clips fit by `MatchSpeed`) or `Nothing` (physics does, and
+reads `AnimatorState::root_motion`). `FollowGround` keeps it on the ground without
+physics.
+
+## Standing on the ground
+
+`Footing` puts the feet on slopes and steps: a foot in the air is lifted before it gets
+to a step, a foot on the ground stays where it came down, the hips go as low as the
+lower foot needs them. It asks the resource `Ground`, which the game gives:
+
+```rust
+world.insert_resource(Ground::new(move |ray| {
+    // straight down from `ray.from`, `ray.reach` meters: physics, or a height map
+    heights.at(ray.from.x, ray.from.z).map(|(position, normal)| GroundHit { position, normal })
+}));
+```
+
+There is no physics in the engine yet, so nothing does that by itself. Set
+`Footing.Weight` to 0 while the body jumps.

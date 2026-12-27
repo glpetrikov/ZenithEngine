@@ -1,6 +1,7 @@
 //! The systems on a world without a GPU.
 
 mod body;
+mod moving;
 
 use bevy_ecs::{entity::Entity, schedule::ScheduleLabel};
 use glam::{DVec3, Mat4, Quat, Vec3};

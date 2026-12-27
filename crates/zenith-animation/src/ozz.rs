@@ -465,31 +465,6 @@ fn packed(value: Quat) -> [u16; 3] {
 	[bits as u16, (bits >> 16) as u16, (bits >> 32) as u16]
 }
 
-/// Steps over the ground (a way and a turn about the vertical, each with its
-/// weight) as one. The length of the way is mixed apart from its direction:
-/// between a walk forward and one to the side a person is not slower.
-pub fn mix_motions(motions: &[(f32, Vec3, f32)]) -> (Vec3, f32) {
-	let mut job = ozz::MotionBlendingJob::default();
-	job.layers_mut()
-		.extend(motions.iter().map(|(weight, place, yaw)| ozz::MotionBlendingLayer {
-			weight: *weight,
-			delta: ozz_glam_ext::Transform3A {
-				translation: ozz_vector(*place),
-				rotation: OzzQuat::from_rotation_y(*yaw),
-				scale: OzzVec3A::ONE,
-			},
-		}));
-	// It cannot fail: any layers will do.
-	if job.run().is_err() {
-		return (Vec3::ZERO, 0.0);
-	}
-	let out = job.output();
-	(
-		Vec3::from_array(out.translation.to_array()),
-		2.0 * out.rotation.y.atan2(out.rotation.w),
-	)
-}
-
 /// Three joints that reach for something: a shoulder, an elbow and a hand. The
 /// matrices, the target and the pole are in the space of the model.
 pub struct Reach {

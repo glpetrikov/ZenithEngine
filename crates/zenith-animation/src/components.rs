@@ -121,6 +121,15 @@ pub struct Layer {
 	pub model_space: bool,
 	/// How long it takes to go over to another clip, in seconds.
 	pub fade: f32,
+	/// The parameter that says how fast the body goes, in meters a second: the
+	/// clip is played as fast as its steps need to be for that.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub match_speed: Option<String>,
+	/// The parameter that says how far the body has to turn when the clip
+	/// starts, in degrees to the left: the turn of the clip is made larger or
+	/// smaller.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub match_turn: Option<String>,
 	/// Another clip starts as far as the one before it was, not at its start: a
 	/// run goes on with the foot the walk had down.
 	pub in_step: bool,
@@ -140,6 +149,8 @@ impl Default for Layer {
 			mask: Vec::new(),
 			model_space: false,
 			fade: 0.2,
+			match_speed: None,
+			match_turn: None,
 			in_step: false,
 		}
 	}

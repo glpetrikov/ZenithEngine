@@ -39,6 +39,19 @@ impl<'a> Bent<'a> {
 			.to_model_from(&self.pose, joint, &self.rig.rig.root, &mut self.joints)
 	}
 
+	/// Moves `joint` by `way`, which is in the space of the model.
+	pub fn move_in_model(&mut self, joint: usize, way: Vec3) {
+		let above = self.rig.rig.joints[joint]
+			.parent
+			.map_or(self.rig.rig.root, |parent| self.joint(parent));
+		let way = above.inverse().transform_vector3(way);
+		if way.is_finite() {
+			let mut local = self.pose.local(joint);
+			local.translation += way;
+			self.pose.set_local(joint, &local);
+		}
+	}
+
 	/// Turns `joint` by `turn`, which is in the space of the model.
 	pub fn turn_in_model(&mut self, joint: usize, turn: Quat) {
 		let now = turn_of(&self.joint(joint));
@@ -165,7 +178,7 @@ fn angles(direction: Vec3, front: f32) -> (f32, f32) {
 
 /// The same angle between half a circle to the right and half a circle to the
 /// left.
-fn wrapped(angle: f32) -> f32 {
+pub fn wrapped(angle: f32) -> f32 {
 	use std::f32::consts::{PI, TAU};
 	(angle + PI).rem_euclid(TAU) - PI
 }

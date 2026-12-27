@@ -15,20 +15,22 @@ use bevy_ecs::{
 	resource::Resource,
 	system::{Commands, Query, Res, ResMut},
 };
-use glam::{DVec3, Mat4, Quat};
+use glam::{DVec3, Mat4, Quat, Vec3};
 use zenith_components::{IsActive, Name, Time, Transform};
 use zenith_renderer::{
 	ProjectRes,
 	assets::{AssetId, AssetRegistry},
 	components::{Model, Pose as ModelPose},
-	places::{Placed, Places},
+	places::{Place, Placed, Places},
 };
 
 use crate::{
 	clip::{Motion as Moved, Variant},
-	components::{Animator, Ik, Layer, Target},
+	components::{Animator, Goal, Ik, Layer, Target},
+	footing::{self, Footing, FootingState, Ground},
 	ik::{self, Bent, GoalState},
 	layers::{self, Cover, LayerState},
+	locomotion::{Locomotion, LocomotionState},
 	motion::Motion,
 	ozz::Pose,
 	playing::{Part, Passed, Playing},
@@ -58,6 +60,13 @@ pub struct AnimationClock {
 	step: f32,
 }
 
+impl AnimationClock {
+	/// How long the frame is, in seconds.
+	pub const fn step(&self) -> f32 {
+		self.step
+	}
+}
+
 /// Where the clips of an [`Animator`] are. The systems add it.
 #[derive(Component, Default)]
 pub struct AnimatorState {
@@ -66,6 +75,9 @@ pub struct AnimatorState {
 	rig: Option<Arc<LoadedRig>>,
 	layers: Vec<LayerState>,
 	goals: Vec<GoalState>,
+	footing: FootingState,
+	/// What the clips went over the ground in this frame.
+	went: Moved,
 	mixed: Pose,
 	morphs: Vec<f32>,
 	/// The clip and the name of what happened in this frame.
@@ -100,6 +112,13 @@ impl AnimatorState {
 	/// How much `layer` covers now, 0 to 1: it follows [`Layer::weight`].
 	pub fn weight(&self, layer: usize) -> f32 {
 		self.layers.get(layer).map_or(0.0, LayerState::weight)
+	}
+
+	/// What the clips went over the ground in this frame, in the space of the
+	/// model: the way, and the turn to the left in radians. It is told to
+	/// physics that moves the entity itself ([`Drive::Nothing`](crate::Drive)).
+	pub const fn root_motion(&self) -> (Vec3, f32) {
+		(self.went.place, self.went.yaw)
 	}
 
 	/// Goes to `time` in the clip of `layer`. No events are told and no way is
@@ -167,7 +186,7 @@ pub fn follow(
 	}
 }
 
-fn active(is_active: Option<&IsActive>) -> bool {
+pub fn active(is_active: Option<&IsActive>) -> bool {
 	is_active.is_none_or(IsActive::is_active)
 }
 
@@ -283,6 +302,7 @@ fn choose_clips(
 			&& of.is_playing(&newest.motion)
 		{
 			newest.speed = of.speed;
+			newest.match_speed.clone_from(&of.match_speed);
 			newest.set_looping(of.looping);
 			if newest.variant != variant {
 				newest.variant = variant;
@@ -296,6 +316,10 @@ fn choose_clips(
 		}
 		let mut playing = begin(of.plays(), variant, of, rig, model, feet, cache, assets);
 		playing.speed = of.speed;
+		playing.match_speed.clone_from(&of.match_speed);
+		if let Some(turn) = &of.match_turn {
+			playing.turn_by(animator.get(turn).to_radians());
+		}
 		if let Some(before) = layer.newest().filter(|before| of.in_step && !before.is_empty()) {
 			playing.in_step_with(before);
 		} else if animator.speed * of.speed < 0.0 {
@@ -345,17 +369,19 @@ pub fn go_on(
 		&Animator,
 		&mut AnimatorState,
 		Option<&mut Transform>,
+		Option<(&Locomotion, &LocomotionState)>,
 		Option<&IsActive>,
 	)>,
 ) {
 	let step = clock.step;
 	animated
 		.par_iter_mut()
-		.for_each(|(entity, animator, mut state, transform, is_active)| {
+		.for_each(|(entity, animator, mut state, transform, body, is_active)| {
 			if !active(is_active) {
 				return;
 			}
 			let state = &mut *state;
+			state.went = Moved::default();
 			let Some(rig) = state.rig.clone() else {
 				return;
 			};
@@ -363,7 +389,8 @@ pub fn go_on(
 			if step.abs() <= 0.0 && !state.moved {
 				return;
 			}
-			let moved = advance(animator, state, step);
+			state.went = advance(animator, state, step);
+			let moved = body.map_or(state.went, |(body, now)| body.lets(now, state.went));
 			if let Some(mut transform) = transform
 				&& moved != Moved::default()
 			{
@@ -472,22 +499,26 @@ pub fn tell(mut events: ResMut<AnimationEvents>, mut animated: Query<(Entity, &m
 pub fn pose(
 	clock: Res<AnimationClock>,
 	mut animated: Query<(
+		Entity,
+		&Animator,
 		&mut AnimatorState,
 		&mut Skeleton,
 		&mut ModelPose,
 		Option<&Ik>,
+		Option<&Footing>,
 		Placed,
 		Option<&IsActive>,
 	)>,
+	ground: Option<Res<Ground>>,
 	goals: Query<&Ik, With<AnimatorState>>,
 	named: Query<(Entity, &Name, Placed, Option<&IsActive>)>,
 	places: Places,
 ) {
 	let step = clock.step;
 	let targets = targets(&goals, &named, &places);
-	animated
-		.par_iter_mut()
-		.for_each(|(mut state, mut skeleton, mut out, ik, placed, is_active)| {
+	let ground = ground.as_deref();
+	animated.par_iter_mut().for_each(
+		|(entity, animator, mut state, mut skeleton, mut out, ik, footing, placed, is_active)| {
 			if !active(is_active) {
 				return;
 			}
@@ -501,12 +532,15 @@ pub fn pose(
 				return;
 			};
 			let goals = ik.map_or(&[][..], |ik| &ik.goals);
-			if !state.fresh && goals.is_empty() {
+			let footing = footing
+				.zip(ground)
+				.and_then(|(footing, ground)| Some((footing, ground, rig.feet(animator.feet.as_ref())?)));
+			if !state.fresh && goals.is_empty() && footing.is_none() {
 				return;
 			}
 			state.fresh = false;
 
-			let joints = match bend(state, &rig, goals, &targets, placed, &places, step) {
+			let joints = match bend(state, &rig, (entity, places.of(placed)), footing, goals, &targets, step) {
 				Ok(joints) => joints,
 				Err(error) => {
 					zenith_log::warn!("A pose cannot be made: {error}");
@@ -527,7 +561,8 @@ pub fn pose(
 				skeleton.joints = joints;
 				skeleton.rig = Some(rig);
 			}
-		});
+		},
+	);
 }
 
 /// Where the entities are that goals name, by their name.
@@ -564,20 +599,35 @@ fn targets(
 fn bend(
 	state: &mut AnimatorState,
 	rig: &LoadedRig,
-	goals: &[crate::Goal],
+	(entity, place): (Entity, Place),
+	footing: Option<(&Footing, &Ground, [usize; 2])>,
+	goals: &[Goal],
 	targets: &HashMap<String, DVec3>,
-	placed: <Placed as bevy_ecs::query::QueryData>::Item<'_, '_>,
-	places: &Places,
 	step: f32,
 ) -> zenith_error::ZResult<Vec<Mat4>> {
-	if goals.is_empty() {
+	if footing.is_none() {
+		state.footing = FootingState::default();
+	}
+	if goals.is_empty() && footing.is_none() {
 		state.goals.clear();
 		let mut joints = Vec::new();
 		rig.skeleton.to_model(&state.mixed, &rig.rig.root, &mut joints)?;
 		return Ok(joints);
 	}
 	let mut bent = Bent::new(rig, state.mixed.clone())?;
-	let place = places.of(placed);
+	// The hips move, and everything with them: before the hands reach for
+	// something.
+	if let Some((footing, ground, feet)) = footing {
+		footing::stand(
+			&mut bent,
+			footing,
+			&mut state.footing,
+			feet,
+			ground,
+			(entity, &place),
+			step,
+		)?;
+	}
 	let back = place.linear.inverse();
 	state.goals.resize(goals.len(), GoalState::default());
 	for (goal, state) in goals.iter().zip(&mut state.goals) {

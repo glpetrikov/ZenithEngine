@@ -46,6 +46,16 @@ impl LoadedRig {
 		self.names.get(name).copied()
 	}
 
+	/// The joint `count` steps up from `joint`.
+	pub fn above(&self, joint: usize, count: usize) -> Option<usize> {
+		(0..count).try_fold(joint, |joint, _| self.rig.joints.get(joint)?.parent)
+	}
+
+	/// The toes of the foot whose ankle is `ankle`: the first joint on it.
+	pub fn toe(&self, ankle: usize) -> Option<usize> {
+		self.rig.joints.iter().position(|joint| joint.parent == Some(ankle))
+	}
+
 	/// The joints of the two ankles: those of `names`, or those that are called
 	/// so.
 	pub fn feet(&self, names: Option<&[String; 2]>) -> Option<[usize; 2]> {

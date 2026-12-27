@@ -8,7 +8,7 @@ use zenith_error::ZResult;
 use crate::{
 	clip::{Baked, Motion as Moved, Variant},
 	motion::Motion,
-	ozz::{self, Pose, Sampler},
+	ozz::{Pose, Sampler},
 	spring::Spring,
 };
 
@@ -50,6 +50,12 @@ impl Part {
 			weight: 1.0,
 			time: 0.0,
 		}
+	}
+
+	/// How long it takes at its own speed.
+	#[allow(clippy::cast_possible_truncation)] // a few seconds
+	fn length(&self) -> f32 {
+		self.duration() as f32 / self.speed.abs().max(1e-3)
 	}
 
 	fn duration(&self) -> f64 {
@@ -130,11 +136,17 @@ pub struct Playing {
 	stepped: bool,
 	/// How much of it was played since it began: 2 is twice.
 	pub played: f32,
+	/// It goes on together with the motion under it while it fades in.
+	pub in_step: bool,
 	/// How long it is there, and how long it takes to be there fully.
 	pub age: f32,
 	pub fade: f32,
 	pub speed: f32,
 	pub looping: bool,
+	/// The parameter with the speed it has to keep up with.
+	pub match_speed: Option<String>,
+	/// Multiplied with `speed`: how fast it is to fit the way.
+	rate: f32,
 	/// Multiplied with the turn it takes the entity around by.
 	pub turn: f32,
 	/// The values its mix follows.
@@ -160,10 +172,13 @@ impl Playing {
 			parts,
 			ratio: 0.0,
 			played: 0.0,
+			in_step: false,
 			age: 0.0,
 			fade: 0.0,
 			speed: 1.0,
 			looping,
+			match_speed: None,
+			rate: 1.0,
 			turn: 1.0,
 			values: None,
 		};
@@ -216,11 +231,15 @@ impl Playing {
 
 	fn weigh(&mut self, value: [f32; 2]) {
 		let mut weights = self.motion.weights(value);
-		// Those that are not there leave their part to the others.
 		for (weight, part) in weights.iter_mut().zip(&self.parts) {
+			// Those that are not there leave their part to the others.
 			if part.baked.is_none() {
 				*weight = 0.0;
 			}
+			// A long clip has more way in it than a short one of the same
+			// speed: with this the speeds are mixed as the weights say, not the
+			// ways.
+			*weight /= part.length();
 		}
 		let sum: f32 = weights.iter().sum();
 		for (weight, part) in weights.into_iter().zip(&mut self.parts) {
@@ -239,9 +258,50 @@ impl Playing {
 		let sum: f64 = self
 			.parts
 			.iter()
-			.map(|part| f64::from(part.weight) * part.duration() / f64::from(part.speed.abs().max(1e-3)))
+			.map(|part| f64::from(part.weight * part.length()))
 			.sum();
 		sum.max(SHORTEST)
+	}
+
+	/// The step over the ground when it is played once.
+	fn whole_motion(&self) -> Moved {
+		let steps: Vec<(f32, Moved)> = self
+			.parts
+			.iter()
+			.filter_map(|part| Some((part.weight, part.baked.as_ref()?.whole_motion())))
+			.collect();
+		Moved::mix(&steps)
+	}
+
+	/// How fast it goes over the ground when it is played at its own speed, in
+	/// meters a second.
+	pub fn pace(&self) -> f32 {
+		#[allow(clippy::cast_possible_truncation)] // a few seconds
+		let duration = self.duration() as f32;
+		self.whole_motion().place.length() / duration
+	}
+
+	/// It is played as fast as it has to be to go `speed` meters a second.
+	pub fn keep_up(&mut self, speed: f32) {
+		/// Slower and faster than this it does not look like walking.
+		const RANGE: std::ops::RangeInclusive<f32> = 0.4..=2.5;
+		let pace = self.pace();
+		self.rate = if pace > 0.05 && speed.is_finite() {
+			(speed / pace).clamp(*RANGE.start(), *RANGE.end())
+		} else {
+			1.0
+		};
+	}
+
+	/// It takes the entity around by `angle`, in radians, when it is played
+	/// once, if the clip turns to that side at all.
+	pub fn turn_by(&mut self, angle: f32) {
+		let own = self.whole_motion().yaw;
+		self.turn = if own.abs() > 0.05 && angle * own > 0.0 {
+			(angle / own).min(2.0)
+		} else {
+			1.0
+		};
 	}
 
 	/// The clip that has the most.
@@ -281,6 +341,7 @@ impl Playing {
 	/// Starts where `other` is, so that the same foot is down.
 	pub fn in_step_with(&mut self, other: &Self) {
 		self.seek_ratio(other.ratio);
+		self.in_step = self.looping && other.looping;
 	}
 
 	/// It is at its end and does not loop.
@@ -293,10 +354,14 @@ impl Playing {
 			}
 	}
 
-	/// `step` seconds go by.
-	pub fn go_on(&mut self, step: f32) -> Went {
+	/// How much of it is played in a second.
+	pub fn tempo(&self) -> f64 {
+		f64::from(self.speed * self.rate) / self.duration()
+	}
+
+	/// It goes on by `by` of its length.
+	pub fn go_on(&mut self, by: f64) -> Went {
 		let before = self.ratio;
-		let by = f64::from(step * self.speed) / self.duration();
 		let next = if self.looping {
 			before + by
 		} else {
@@ -311,7 +376,7 @@ impl Playing {
 		self.played += (next - before).abs() as f32;
 		let leading = self.leading();
 		let mut went = Went::default();
-		let mut steps: Vec<(f32, glam::Vec3, f32)> = Vec::new();
+		let mut steps: Vec<(f32, Moved)> = Vec::new();
 		for (at, part) in self.parts.iter_mut().enumerate() {
 			let duration = part.duration();
 			let [from, to] = [before, next].map(|ratio| part.time_at(ratio, self.stepped));
@@ -334,20 +399,14 @@ impl Playing {
 				step: (to - from) as f32,
 			};
 			if self.variant == Variant::InPlace && part.weight > 0.0 {
-				let way = baked.travel(passed.before, passed.now, passed.loops);
-				steps.push((part.weight, way.place, way.yaw));
+				steps.push((part.weight, baked.travel(passed.before, passed.now, passed.loops)));
 			}
 			if Some(at) == leading {
 				went.leading = Some((at, passed));
 			}
 		}
-		if !steps.is_empty() {
-			let (place, yaw) = ozz::mix_motions(&steps);
-			went.moved = Moved {
-				place,
-				yaw: yaw * self.turn,
-			};
-		}
+		went.moved = Moved::mix(&steps);
+		went.moved.yaw *= self.turn;
 		self.ratio = if self.looping { next.rem_euclid(1.0) } else { next };
 		went
 	}

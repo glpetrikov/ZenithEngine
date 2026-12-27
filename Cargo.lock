@@ -12777,7 +12777,6 @@ dependencies = [
  "bevy_tasks",
  "glam 0.33.12",
  "glam 0.34.3",
- "glam-ext",
  "half",
  "image",
  "ozz-animation-rs",

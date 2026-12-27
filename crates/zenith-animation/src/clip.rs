@@ -2,7 +2,7 @@
 
 use std::{collections::HashMap, sync::OnceLock};
 
-use glam::{Mat4, Quat, Vec3};
+use glam::{Mat2, Mat4, Quat, Vec2, Vec3};
 use zenith_error::ZResult;
 use zenith_renderer::assets::import::rig::{Clip, Key, Rig, Trs, sample};
 
@@ -46,6 +46,17 @@ impl Motion {
 			place: Quat::from_rotation_y(-self.yaw) * (there.place - self.place),
 			yaw: there.yaw - self.yaw,
 		}
+	}
+
+	/// Steps with their weights, whose sum is 1, as one. It is a plain mean, as
+	/// that of the poses is: the feet of the mixed pose go back as fast as the
+	/// body goes on. (The job of ozz for this keeps the length of the way,
+	/// which makes the feet slide between two directions.)
+	pub fn mix(steps: &[(f32, Self)]) -> Self {
+		steps.iter().fold(Self::default(), |sum, (weight, step)| Self {
+			place: sum.place + step.place * *weight,
+			yaw: step.yaw.mul_add(*weight, sum.yaw),
+		})
 	}
 
 	fn between(a: Self, b: Self, t: f32) -> Self {
@@ -128,11 +139,15 @@ impl Baked {
 		let carriers = if additive {
 			Vec::new()
 		} else {
-			let carrying = carriers_of(rig, &tracks);
+			let mut carrying = carriers_of(rig, &tracks);
 			if variant == Variant::InPlace
-				&& let Some(joint) = carrying.first()
+				&& let Some(joint) = carrying.first().copied().or_else(|| turner_of(&tracks))
 			{
-				motion = take_out_motion(rig, &mut tracks, *joint, clip.duration);
+				motion = take_out_motion(rig, &mut tracks, joint, clip.duration);
+				// What turned about a place beside it goes over the ground now.
+				if carrying.is_empty() && !motion.is_empty() {
+					carrying.push(joint);
+				}
 			}
 			carrying
 				.into_iter()
@@ -310,9 +325,68 @@ fn carriers_of(rig: &Rig, tracks: &[Keys]) -> Vec<usize> {
 	carriers
 }
 
+/// The first joint that turns, of a clip in which none goes anywhere: a turn on
+/// the spot.
+fn turner_of(tracks: &[Keys]) -> Option<usize> {
+	tracks.iter().position(|keys| {
+		let first = keys.rotation.first().map(|(_, turn)| *turn);
+		keys.rotation.iter().any(|(_, turn)| Some(*turn) != first)
+	})
+}
+
+/// Whether the clip ends as it began, apart from where `joint` is and where it
+/// faces: it is made to be played over and over.
+fn is_cycle(tracks: &[Keys], joint: usize) -> bool {
+	/// Clips are cut by hand: the ends do not fit exactly. In radians.
+	const CLOSE: f32 = 0.05;
+	let ends = |keys: &Keys| Some((keys.rotation.first()?.1, keys.rotation.last()?.1));
+	tracks
+		.iter()
+		.enumerate()
+		.filter(|(at, _)| *at != joint)
+		.filter_map(|(_, keys)| ends(keys))
+		.all(|(first, last)| first.angle_between(last) < CLOSE)
+}
+
+/// Where a body is `part` of the way through `whole` if it goes and turns
+/// evenly: on a line, or on the arc of a circle.
+fn evenly(whole: Motion, part: f32) -> Motion {
+	let turned = whole.yaw * part;
+	if whole.yaw.abs() < 1e-3 {
+		return Motion {
+			place: whole.place * part,
+			yaw: turned,
+		};
+	}
+	// What a velocity that turns along adds up to: a turn and a stretch of it.
+	let arc = |angle: f32| {
+		let (sin, cos) = angle.sin_cos();
+		Mat2::from_cols_array(&[sin, 1.0 - cos, cos - 1.0, sin]) * (1.0 / whole.yaw)
+	};
+	let velocity = arc(whole.yaw).inverse() * Vec2::new(whole.place.z, whole.place.x);
+	let place = arc(turned) * velocity;
+	if !place.is_finite() {
+		// Once around: it is back where it was.
+		return Motion {
+			place: whole.place * part,
+			yaw: turned,
+		};
+	}
+	Motion {
+		place: Vec3::new(place.y, 0.0, place.x),
+		yaw: turned,
+	}
+}
+
 /// Takes the way of `joint` over the ground, and its turn about the vertical,
 /// out of `tracks`. Up and down stays: a jump belongs to the clip.
+///
+/// Only the way itself is taken. A clip that is played over and over goes on
+/// evenly, and how the hips swing to and fro on the way stays in it: the camera
+/// on the entity does not swing along.
 fn take_out_motion(rig: &Rig, tracks: &mut [Keys], joint: usize, duration: f32) -> Vec<Key<Motion>> {
+	/// How far it has turned at the end; less than this is a swing.
+	const TURNS: f32 = 0.17;
 	let above = rig.joints[joint]
 		.parent
 		.and_then(|parent| rig.rest().get(parent).copied())
@@ -348,11 +422,11 @@ fn take_out_motion(rig: &Rig, tracks: &mut [Keys], joint: usize, duration: f32) 
 	let start = place_at(0.0);
 	let (_, faced, stood) = start.to_scale_rotation_translation();
 
-	let mut motion: Vec<Key<Motion>> = Vec::with_capacity(times.len());
-	let mut translation = Vec::with_capacity(times.len());
-	let mut rotation = Vec::with_capacity(times.len());
-	for time in times {
-		let now = place_at(time);
+	let cycles = is_cycle(tracks, joint);
+
+	let poses: Vec<(f32, Mat4)> = times.into_iter().map(|time| (time, place_at(time))).collect();
+	let mut motion: Vec<Key<Motion>> = Vec::with_capacity(poses.len());
+	for (time, now) in &poses {
 		let (_, faces, stands) = now.to_scale_rotation_translation();
 		let turned = faces * faced.inverse();
 		let mut yaw = 2.0 * turned.y.atan2(turned.w);
@@ -361,16 +435,34 @@ fn take_out_motion(rig: &Rig, tracks: &mut [Keys], joint: usize, duration: f32) 
 			let circle = std::f32::consts::TAU;
 			yaw = ((yaw - before.yaw) / circle).round().mul_add(-circle, yaw);
 		}
-		let turn = Quat::from_rotation_y(yaw);
-		let step = Motion {
-			place: flat(stands) - turn * flat(stood),
-			yaw,
-		};
-		let left = Mat4::from_rotation_translation(turn, step.place).inverse() * now;
+		motion.push((
+			*time,
+			Motion {
+				place: flat(stands),
+				yaw,
+			},
+		));
+	}
+	let turns = motion.last().is_some_and(|(_, last)| last.yaw.abs() > TURNS);
+	for (_, step) in &mut motion {
+		step.yaw = if turns { step.yaw } else { 0.0 };
+		step.place -= Quat::from_rotation_y(step.yaw) * flat(stood);
+	}
+	if let Some((_, whole)) = motion.last().copied()
+		&& cycles
+	{
+		for (time, step) in &mut motion {
+			*step = evenly(whole, *time / duration.max(1e-6));
+		}
+	}
+
+	let mut translation = Vec::with_capacity(poses.len());
+	let mut rotation = Vec::with_capacity(poses.len());
+	for ((time, now), (_, step)) in poses.iter().zip(&motion) {
+		let left = Mat4::from_rotation_translation(Quat::from_rotation_y(step.yaw), step.place).inverse() * *now;
 		let (_, turn, place) = (back * left).to_scale_rotation_translation();
-		motion.push((time, step));
-		translation.push((time, place));
-		rotation.push((time, turn));
+		translation.push((*time, place));
+		rotation.push((*time, turn));
 	}
 	tracks[joint].translation = translation;
 	tracks[joint].rotation = rotation;

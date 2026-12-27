@@ -108,6 +108,25 @@ impl LayerState {
 			.collect()
 	}
 
+	/// How much of each motion is played in a second. Those that go over into
+	/// one another in step have one tempo, between their own.
+	fn tempos(&self, shares: &[f32]) -> Vec<f64> {
+		let mut tempos: Vec<f64> = self.playing.iter().map(Playing::tempo).collect();
+		let mut from = 0;
+		for at in 1..=self.playing.len() {
+			if self.playing.get(at).is_some_and(|playing| playing.in_step) {
+				continue;
+			}
+			let share: f64 = shares[from..at].iter().map(|share| f64::from(*share)).sum();
+			if at - from > 1 && share > 0.0 {
+				let sum: f64 = (from..at).map(|at| f64::from(shares[at]) * tempos[at]).sum();
+				tempos[from..at].fill(sum / share);
+			}
+			from = at;
+		}
+		tempos
+	}
+
 	/// `step` seconds go by. `parameter` gives the values its motions follow,
 	/// `passed` is told what the leading clip of the newest motion went over.
 	pub fn go_on(
@@ -126,6 +145,9 @@ impl LayerState {
 				.parameters()
 				.map(|name| if name.is_empty() { 0.0 } else { parameter(name) });
 			playing.follow(values, step.abs());
+			if let Some(speed) = playing.match_speed.as_deref().map(&parameter) {
+				playing.keep_up(speed);
+			}
 		}
 		// What is covered fully is gone.
 		if let Some(top) = self.playing.iter().rposition(|playing| playing.presence() >= 1.0) {
@@ -133,11 +155,12 @@ impl LayerState {
 		}
 		let shares = self.shares();
 		let newest = self.playing.len().saturating_sub(1);
+		let tempos = self.tempos(&shares);
 		let mut steps = Vec::with_capacity(shares.len());
 		for (at, (playing, share)) in self.playing.iter_mut().zip(shares).enumerate() {
-			let went = playing.go_on(step);
+			let went = playing.go_on(f64::from(step) * tempos[at]);
 			if playing.variant == Variant::InPlace {
-				steps.push((share, went.moved.place, went.moved.yaw));
+				steps.push((share, went.moved));
 			}
 			if at == newest
 				&& let Some((clip, went)) = went.leading
@@ -148,14 +171,7 @@ impl LayerState {
 				}
 			}
 		}
-		if steps
-			.iter()
-			.all(|(_, place, yaw)| *place == glam::Vec3::ZERO && *yaw == 0.0)
-		{
-			return Moved::default();
-		}
-		let (place, yaw) = ozz::mix_motions(&steps);
-		Moved { place, yaw }
+		Moved::mix(&steps)
 	}
 
 	/// Whether its steps carry the whole body.
