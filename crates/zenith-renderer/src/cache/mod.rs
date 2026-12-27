@@ -144,6 +144,8 @@ pub struct GpuCache {
 	materials: Table<GpuMaterial>,
 	/// The models in the pose of an entity.
 	posed: HashMap<Entity, PosedMesh>,
+	/// How many of them were written in the last frame.
+	poses_written: usize,
 	/// What was asked for and is not loaded yet, in the order it was asked.
 	pending: VecDeque<(AssetKind, AssetId)>,
 	/// The materials that use a texture: they go when it does.
@@ -198,6 +200,7 @@ impl GpuCache {
 			textures: HashMap::new(),
 			materials: HashMap::new(),
 			posed: HashMap::new(),
+			poses_written: 0,
 			pending: VecDeque::new(),
 			users: HashMap::new(),
 			pinned: HashSet::new(),

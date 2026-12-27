@@ -161,9 +161,9 @@ impl RenderPass for DepthPrepass {
 				resource: camera.buffer.as_entire_binding(),
 			}],
 		));
-		// A model in a pose says where its vertices were the frame before,
-		// which only the velocity asks for.
-		let follows = self.bound[1] && meshes.list.batches.iter().any(|batch| batch.posed.is_some());
+		// A model whose pose changes says where its vertices were the frame
+		// before, which only the velocity asks for. One whose pose stays moves
+		// as a whole, like all the others.
 		let material_layout = ctx.cache.material_layout();
 		for (index, batch) in meshes.list.batches.iter().enumerate() {
 			let Some(material) = ctx.cache.material(batch.material) else {
@@ -173,7 +173,11 @@ impl RenderPass for DepthPrepass {
 				continue;
 			}
 			let double_sided = material.double_sided;
-			let posed = follows && batch.posed.is_some();
+			let posed = self.bound[1]
+				&& batch
+					.posed
+					.and_then(|entity| ctx.cache.posed(entity))
+					.is_some_and(PosedMesh::is_moving);
 			let mut conditions = Vec::new();
 			if posed {
 				conditions.push(("posed", true));

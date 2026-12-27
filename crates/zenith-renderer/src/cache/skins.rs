@@ -31,6 +31,7 @@ use crate::{
 	components::Pose,
 	prepare::culling::transformed_box,
 	shaders,
+	timing::Recorder,
 };
 
 /// The threads of a workgroup of `skin.wesl`.
@@ -336,19 +337,17 @@ impl GpuCache {
 			return;
 		};
 		let stays = same(&posed.pose, pose);
-		if stays && !posed.moving && !posed.fresh {
+		// Nothing reads the places of the frame before while a pose stays: a
+		// body that is moved every few frames is written in those alone.
+		posed.moving = !stays;
+		if stays && !posed.fresh {
 			return;
 		}
-		// A pose that stays is written once more: the places of the frame
-		// before become those of now.
-		posed.moving = !stays;
-		if !stays || posed.fresh {
-			posed.parts = skin.parts.iter().map(|part| part.bounds(pose)).collect();
-			posed.bounds = posed.parts.iter().copied().reduce(around_both).unwrap_or_default();
-			posed.pose = pose.clone();
-			self.queue
-				.write_buffer(&posed.palette, 0, bytemuck::cast_slice(&palette_of(pose)));
-		}
+		posed.parts = skin.parts.iter().map(|part| part.bounds(pose)).collect();
+		posed.bounds = posed.parts.iter().copied().reduce(around_both).unwrap_or_default();
+		posed.pose = pose.clone();
+		self.queue
+			.write_buffer(&posed.palette, 0, bytemuck::cast_slice(&palette_of(pose)));
 		let params = Params {
 			vertices: skin.vertices,
 			bones: u32::try_from(skin.bones).unwrap_or(0),
@@ -449,15 +448,16 @@ impl GpuCache {
 		pass.set_index_buffer(mesh.indices.slice(..), GpuMesh::INDEX_FORMAT);
 	}
 
-	/// How many entities have a pose, and how many of them have to be written
-	/// this frame.
+	/// How many entities have a pose, and of how many the vertices were written
+	/// in the frame drawn last.
 	pub fn posed_count(&self) -> (usize, usize) {
-		(self.posed.len(), self.posed.values().filter(|posed| posed.due).count())
+		(self.posed.len(), self.poses_written)
 	}
 
 	/// Writes the vertices of the poses of this frame. Before anything is
 	/// drawn.
-	pub fn record_poses(&mut self, encoder: &mut wgpu::CommandEncoder) {
+	pub fn record_poses(&mut self, encoder: &mut wgpu::CommandEncoder, mut timer: Option<&mut Recorder>) {
+		self.poses_written = 0;
 		if self.posed.values().all(|posed| !posed.due) {
 			return;
 		}
@@ -473,6 +473,9 @@ impl GpuCache {
 		let Some(pipeline) = self.pipelines.get_compute_pipeline(pipeline) else {
 			return;
 		};
+		if let Some(timer) = &mut timer {
+			timer.start(encoder);
+		}
 		let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
 			label: Some("skinning"),
 			timestamp_writes: None,
@@ -483,6 +486,11 @@ impl GpuCache {
 			pass.dispatch_workgroups(posed.groups, 1, 1);
 			posed.due = false;
 			posed.fresh = false;
+			self.poses_written += 1;
+		}
+		drop(pass);
+		if let Some(timer) = timer {
+			timer.end(encoder, "zenith.skinning");
 		}
 	}
 }

@@ -69,10 +69,10 @@ fn draw(world: &World, renderer: &mut Renderer, cache: &mut GpuCache) {
 	let mut encoder = parts.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
 		label: Some("Zenith Frame"),
 	});
-	cache.record_poses(&mut encoder);
 	let mut cleared: HashSet<ViewTarget> = HashSet::new();
 	let timings = world.get_resource::<GpuTimings>();
 	let mut timer = timings.and_then(|timings| timings.recorder(parts.device));
+	cache.record_poses(&mut encoder, timer.as_mut());
 
 	for view in &views.0 {
 		let Some(prepared) = prepared.get(view.key()) else {

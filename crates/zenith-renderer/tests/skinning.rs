@@ -429,8 +429,7 @@ fn the_velocity_is_that_of_the_vertices() {
 	arm.scene.render_frames(1);
 	let (x, y) = at(0.1, 1.0, &arm.velocity());
 	assert!(x.hypot(y) < 0.01, "{x}, {y}");
-	arm.scene.render_frames(1);
-	assert_eq!(arm.posed_count(), (1, 0));
+	assert_eq!(arm.posed_count(), (1, 0), "that does not take another write");
 
 	// The upper half turns, the lower one stands: only what is up moves, the
 	// further up the more.
