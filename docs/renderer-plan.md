@@ -1113,7 +1113,34 @@ only be turned on by editing JSON.
       instance once a frame, so the depth pre-pass, the shadows and the opaque
       pass read the same ones; the joints of the last frame give the velocity.
       Morph targets go through the same pass (ozz has none).
-    - **28.4 Levels of detail** by the size on the screen, simple ones.
+    - **28.4 Levels of detail** by the size on the screen. One goes over into the
+      other pixel by pixel; the poses of far bodies are made less often and without
+      their small joints.
+    - **28.5 A body that lives in a world**: the legs apart from the arms, blend
+      spaces in step, turns, starts and stops, feet on uneven ground, states in a data
+      file, clips of other skeletons, lines that show all of it. How to use it is in
+      [Animation.md](Animation.md).
+
+    What it costs, on an RTX 3050 Ti Laptop at 1280 x 720, the median of 150 frames
+    (`measure_one_and_a_hundred_bodies` in `zenith-animation/tests/drawn.rs`). The
+    skeleton has 30 joints, the skin 20 000 vertices (1000 in the crowd of 1000). "All of
+    it" is two layers, one of them masked, the feet on the ground and a hand at a goal:
+
+    | Bodies | Animation, CPU | Skinning, GPU | All of the GPU |
+    |---|---|---|---|
+    | none | 0.07 ms | 0 | 0.9 ms |
+    | 1, a clip | 0.1 ms | 0.04 ms | 0.9 ms |
+    | 1, all of it | 0.1 to 0.2 ms | 0.04 ms | 0.9 ms |
+    | 100, a clip | 0.3 ms | 2.1 to 2.3 ms | 6.4 to 7.1 ms |
+    | 100, all of it | 0.45 to 0.5 ms | 2.1 to 2.4 ms | 6.7 to 7.5 ms |
+    | 100, less far away | 0.45 to 0.5 ms | 1.7 to 1.9 ms | 6.4 to 7.1 ms |
+    | 1000, all of it | 2.4 ms | 1.07 ms | 2.7 ms |
+    | 1000, less far away | 1.1 to 1.3 ms | 0.23 ms | 1.8 ms |
+
+    A hundred bodies up to 49 m away are mostly too near to save much. What is dear with
+    many of them is not the pose: each one is drawn by itself in the depth, the shadows and
+    the picture, so a frame of the 1000 takes the CPU 10 to 19 ms. That is the next thing
+    to do for a crowd.
 
     Checked (`tests/skinning.rs`, `zenith-animation/tests/drawn.rs`), on an arm
     of two bones with a rigid part on its tip, written by hand: bones that all

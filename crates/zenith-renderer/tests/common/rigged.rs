@@ -262,3 +262,93 @@ pub fn arm_with(lods: bool) -> Vec<u8> {
 		animations.join(",")
 	))
 }
+
+/// A figure of square sticks from each joint to the one above it, about
+/// `vertices` of them (below 65536), in meters. A joint is its name, the number
+/// of the one above it and its place relative to that one; none is turned at
+/// rest. The bones of the skin are the joints, in their order. No clips.
+pub fn figure(joints: &[(String, Option<usize>, [f32; 3])], vertices: usize) -> Vec<u8> {
+	const THICK: f32 = 0.035;
+	let mut places: Vec<[f32; 3]> = Vec::new();
+	for (_, parent, place) in joints {
+		let above = parent.map_or([0.0; 3], |parent| places[parent]);
+		places.push(std::array::from_fn(|at| above[at] + place[at]));
+	}
+	let sticks = joints.iter().filter(|(_, parent, _)| parent.is_some()).count();
+	// Eight vertices a ring, and as many for the two ends.
+	let rings = (vertices / sticks.max(1) / 8).max(3) - 1;
+	let (mut positions, mut normals, mut indices) = (Vec::new(), Vec::new(), Vec::new());
+	let (mut bones, mut weights) = (Vec::new(), Vec::new());
+	for (_, parent, way) in joints {
+		let Some(parent) = *parent else {
+			continue;
+		};
+		let length = way.iter().map(|way| way * way).sum::<f32>().sqrt().max(1e-6);
+		// The column goes up along the axis the stick is longest on.
+		let axis = (0..3)
+			.max_by(|a, b| way[*a].abs().total_cmp(&way[*b].abs()))
+			.unwrap_or(1);
+		let heights: Vec<f32> = (0..rings).map(|ring| ring as f32 / (rings - 1) as f32).collect();
+		let (stick, sides, order) = column(&heights, THICK.min(length * 0.4));
+		let first = (positions.len() / 3) as u16;
+		// The two axes across it, so that the column is not mirrored.
+		let (across, over) = ((axis + 2) % 3, (axis + 1) % 3);
+		let back = way[axis] < 0.0;
+		for (vertex, normal) in stick.as_chunks::<3>().0.iter().zip(sides.as_chunks::<3>().0) {
+			let mut position: [f32; 3] = std::array::from_fn(|at| way[at].mul_add(vertex[1], places[parent][at]));
+			position[across] += vertex[0];
+			position[over] += vertex[2];
+			positions.extend(position);
+			let mut turned = [0.0; 3];
+			turned[across] = normal[0];
+			turned[over] = normal[2];
+			turned[axis] = if back { -normal[1] } else { normal[1] };
+			normals.extend(turned);
+			bones.extend([parent as u8, 0, 0, 0]);
+			weights.extend([1.0_f32, 0.0, 0.0, 0.0]);
+		}
+		for corners in order.as_chunks::<3>().0 {
+			// `x`, `y`, `z` to `across`, `axis`, `over` is a mirror, and so is
+			// a stick that goes back.
+			let [a, b, c] = corners.map(|corner| first + corner);
+			indices.extend(if back { [a, b, c] } else { [a, c, b] });
+		}
+	}
+	let mut glb = Glb::default();
+	let count = positions.len() / 3;
+	let position = glb.floats("VEC3", &positions);
+	let normal = glb.floats("VEC3", &normals);
+	let bone = glb.add(5121, "VEC4", count, &bones, "");
+	let weight = glb.floats("VEC4", &weights);
+	let index = glb.indices(&indices);
+	let mut inverse = Vec::new();
+	for [x, y, z] in &places {
+		inverse.extend([
+			1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -x, -y, -z, 1.0,
+		]);
+	}
+	let inverse = glb.floats("MAT4", &inverse);
+	let nodes: Vec<String> = joints
+		.iter()
+		.enumerate()
+		.map(|(at, (name, _, place))| {
+			let children: Vec<String> = (0..joints.len())
+				.filter(|child| joints[*child].1 == Some(at))
+				.map(|child| child.to_string())
+				.collect();
+			let children = if children.is_empty() {
+				String::new()
+			} else {
+				format!(r#","children":[{}]"#, children.join(","))
+			};
+			format!(r#"{{"name":"{name}","translation":{place:?}{children}}}"#)
+		})
+		.collect();
+	let numbers: Vec<String> = (0..joints.len()).map(|at| at.to_string()).collect();
+	glb.finish(&format!(
+		r#""scene":0,"scenes":[{{"nodes":[0,{skin}]}}],"nodes":[{nodes},{{"name":"Figure","mesh":0,"skin":0}}],"meshes":[{{"name":"Figure","primitives":[{{"attributes":{{"POSITION":{position},"NORMAL":{normal},"JOINTS_0":{bone},"WEIGHTS_0":{weight}}},"indices":{index}}}]}}],"skins":[{{"joints":[{joints}],"inverseBindMatrices":{inverse}}}]"#,
+		skin = joints.len(),
+		nodes = nodes.join(","),
+		joints = numbers.join(","),
+	))
+}
