@@ -84,6 +84,8 @@ pub struct GoalState {
 	/// Where an [`Aim`] points, in radians.
 	yaw: Spring,
 	pitch: Spring,
+	/// The target and how much of the goal is met, in this frame.
+	pub met: Option<(Vec3, f32)>,
 }
 
 impl GoalState {

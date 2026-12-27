@@ -117,6 +117,14 @@ pub struct FootingState {
 	floor: Option<f64>,
 }
 
+impl FootingState {
+	/// The ground under each foot, and whether the foot stands on its place.
+	pub fn stand(&self) -> [(Vec3, bool); 2] {
+		self.feet
+			.map(|foot| (foot.normal.unwrap_or(Vec3::Y), foot.locked.is_some()))
+	}
+}
+
 /// Lower than this over the floor a foot of a clip stands on it, in meters.
 const STANDS: f64 = 0.04;
 /// Higher than this it is on its way, and does not lie on the ground.

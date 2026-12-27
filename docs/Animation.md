@@ -270,6 +270,16 @@ at rest. The camera that sees a body best counts. A body behind the camera is as
 one in front of it: its shadow may be in sight. `AnimationLod::off()` does all the work for
 each body, for a film.
 
+## Seeing what it does
+
+`AnimationDebug(Show { .. })` draws over all bodies, the component `ShowAnimation(Show { .. })`
+over one: the bones, the axes of the joints (x red, y green, z blue), their names, the goals
+(the greener, the more of it is met) with the feet (a red ring while a foot stands locked),
+and as text the layers with their state and weight, their clips with time and share, and
+what is saved because the body is far away. The lines go through `DebugDraw`, so the graph of
+the view needs the node `zenith.lines`, as both built-in ones have it. The same text without a
+picture is `AnimatorState::describe()`.
+
 ## What of ozz is there
 
 | Of ozz-animation (C++) | Here | Test |

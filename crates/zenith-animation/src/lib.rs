@@ -23,6 +23,7 @@ mod attach;
 mod clip;
 mod components;
 mod curves;
+mod debug;
 mod footing;
 pub mod graph;
 mod ik;
@@ -48,6 +49,7 @@ use bevy_ecs::{
 use bevy_tasks::{ComputeTaskPool, TaskPool};
 pub use components::{Aim, Animator, ChainJoint, ClipEvent, Goal, GoalKind, Ik, Layer, Target};
 pub use curves::{TrackValue, UserTrack};
+pub use debug::{AnimationDebug, Show, ShowAnimation};
 pub use footing::{Footing, Ground, GroundHit, GroundRay};
 pub use graph::AnimatorGraph;
 pub use locomotion::{Drive, Locomotion, LocomotionState, parameter};
@@ -84,6 +86,7 @@ pub fn insert_resources(world: &mut World) {
 	world.init_resource::<AnimationClock>();
 	world.init_resource::<AnimationEvents>();
 	world.init_resource::<AnimationLod>();
+	world.init_resource::<AnimationDebug>();
 }
 
 /// Gives `world` what the systems need. It outlives `clear_world`.
@@ -92,6 +95,7 @@ pub fn install(world: &mut zenith_world::World) {
 	world.keep_resource::<AnimationClock>();
 	world.keep_resource::<AnimationEvents>();
 	world.keep_resource::<AnimationLod>();
+	world.keep_resource::<AnimationDebug>();
 	insert_resources(world.world_mut());
 }
 
@@ -114,6 +118,7 @@ pub fn add_systems(schedule: &mut Schedule) {
 			player::tell,
 			player::pose,
 			attach::attach,
+			debug::show,
 		)
 			.chain()
 			.in_set(AnimationSet),

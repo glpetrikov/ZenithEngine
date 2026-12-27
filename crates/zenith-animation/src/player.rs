@@ -180,6 +180,55 @@ impl AnimatorState {
 		}
 	}
 
+	/// The target of the goal `at` in the space of the model, and how much of
+	/// it is met.
+	pub(crate) fn goal(&self, at: usize) -> Option<(Vec3, f32)> {
+		self.goals.get(at)?.met
+	}
+
+	/// The ankles, the ground under them and whether they stand.
+	pub(crate) fn feet(&self) -> Option<[(&str, (Vec3, bool)); 2]> {
+		let rig = self.rig.as_ref()?;
+		let [left, right] = self.feet?.map(|foot| rig.rig.joints[foot].name.as_str());
+		let [on_left, on_right] = self.footing.stand();
+		Some([(left, on_left), (right, on_right)])
+	}
+
+	/// What is played, for a person to read: a line for each layer with its
+	/// state and its weight, and under it one for each clip with its time and
+	/// its share.
+	pub fn describe(&self) -> Vec<String> {
+		let mut lines = Vec::new();
+		for (at, layer) in self.layers.iter().enumerate() {
+			let run = self.graph.as_ref().and_then(|run| {
+				let (desc, now) = (run.graph.layers.get(at)?, run.layers.get(at)?);
+				let state = desc.states.get(now.state).map_or("", |state| state.name.as_str());
+				Some(format!("{}: {state} {:.1}s", desc.name, now.time))
+			});
+			let name = run.unwrap_or_else(|| format!("Layer {at} "));
+			lines.push(format!("{name} {:.0}%", layer.weight() * 100.0));
+			for (playing, share) in layer.playing.iter().zip(layer.shares()) {
+				for (clip, part) in playing.motion.clips().iter().zip(&playing.parts) {
+					let share = share * part.weight * 100.0;
+					if share >= 0.5 && !clip.clip.is_empty() {
+						lines.push(format!("  {} {:.2}s {share:.0}%", clip.clip, part.time));
+					}
+				}
+			}
+		}
+		let detail = self.work.detail;
+		if detail.every > 1 || !detail.small_joints || !detail.ik {
+			let without = match (detail.small_joints, detail.ik) {
+				(false, false) => " no fingers, no ik",
+				(false, true) => " no fingers",
+				(true, false) => " no ik",
+				(true, true) => "",
+			};
+			lines.push(format!("Pose 1/{}{without}", detail.every));
+		}
+		lines
+	}
+
 	/// The middle of the body in the space of the model, and how far it
 	/// reaches.
 	pub(crate) fn ball(&self) -> Option<(Vec3, f32)> {
@@ -983,7 +1032,8 @@ fn bend(
 		let target = target.filter(|target| target.is_finite());
 		let weight = goal.weight * state.by_track(goal.weight_track.as_ref());
 		let state = &mut state.goals[at];
-		if let Some((target, weight)) = state.follow(target, weight, goal.fade, step) {
+		state.met = state.follow(target, weight, goal.fade, step);
+		if let Some((target, weight)) = state.met {
 			ik::meet(&mut bent, state, &goal.joint, &goal.kind, target, weight, step)?;
 		}
 	}
