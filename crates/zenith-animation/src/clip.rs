@@ -1,12 +1,12 @@
 //! From a clip of a model to what is played.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::OnceLock};
 
 use glam::{Mat4, Quat, Vec3};
 use zenith_error::ZResult;
 use zenith_renderer::assets::import::rig::{Clip, Key, Rig, Trs, sample};
 
-use crate::ozz::{Animation, Keys, Pose, Sampler};
+use crate::ozz::{Animation, Keys, Pose, Sampler, Skeleton};
 
 /// How often a motion that is taken out of a clip is read, in seconds.
 const STEP: f32 = 1.0 / 30.0;
@@ -66,46 +66,61 @@ pub struct Baked {
 	/// By the number of the target.
 	pub morphs: HashMap<usize, Vec<Key<f32>>>,
 	motion: Vec<Key<Motion>>,
+	/// When the feet come down, by the two joints that are the feet.
+	steps: OnceLock<([usize; 2], Vec<f32>)>,
 }
 
 impl Baked {
 	/// `clip` of `source` for the joints of `rig`. They are matched by name if
 	/// the two are not the same model; joints only one of them has stay at
 	/// rest.
-	pub fn new(rig: &Rig, source: &Rig, clip: &Clip, variant: Variant) -> ZResult<Self> {
+	///
+	/// An additive one is how it differs from the first pose of `from`, a clip
+	/// of `source` too, or from its own.
+	pub fn new(rig: &Rig, source: &Rig, clip: &Clip, variant: Variant, from: Option<&Clip>) -> ZResult<Self> {
 		let same = std::ptr::eq(rig, source);
 		let joints: HashMap<&str, usize> = names(rig.joints.iter().map(|joint| joint.name.as_str()));
 		let targets: HashMap<&str, usize> = names(rig.morphs.iter().map(|morph| morph.name.as_str()));
 		let additive = variant == Variant::Additive;
 
-		let mut tracks: Vec<Keys> = rig
-			.joints
-			.iter()
-			.map(|joint| at_rest(if additive { Trs::IDENTITY } else { joint.rest }))
-			.collect();
-		for track in &clip.tracks {
-			let joint = if same {
-				Some(track.joint)
-			} else {
-				source
-					.joints
-					.get(track.joint)
-					.and_then(|joint| joints.get(joint.name.as_str()).copied())
+		let joint_of = |joint: usize| {
+			if same {
+				return Some(joint);
+			}
+			let name = source.joints.get(joint)?.name.as_str();
+			joints.get(name).copied()
+		};
+		let keys_of = |clip: &Clip| {
+			let mut tracks: Vec<Keys> = rig.joints.iter().map(|joint| at_rest(joint.rest)).collect();
+			for track in &clip.tracks {
+				let Some(keys) = joint_of(track.joint).and_then(|joint| tracks.get_mut(joint)) else {
+					continue;
+				};
+				if !track.translation.is_empty() {
+					keys.translation.clone_from(&track.translation);
+				}
+				if !track.rotation.is_empty() {
+					keys.rotation.clone_from(&track.rotation);
+				}
+				if !track.scale.is_empty() {
+					keys.scale.clone_from(&track.scale);
+				}
+			}
+			tracks
+		};
+		let mut tracks = keys_of(clip);
+		if additive {
+			let first = |keys: &Keys| Trs {
+				translation: keys.translation.first().map_or(Vec3::ZERO, |(_, value)| *value),
+				rotation: keys.rotation.first().map_or(Quat::IDENTITY, |(_, value)| *value),
+				scale: keys.scale.first().map_or(Vec3::ONE, |(_, value)| *value),
 			};
-			let Some(keys) = joint.and_then(|joint| tracks.get_mut(joint)) else {
-				continue;
-			};
-			if !track.translation.is_empty() {
-				keys.translation.clone_from(&track.translation);
-			}
-			if !track.rotation.is_empty() {
-				keys.rotation.clone_from(&track.rotation);
-			}
-			if !track.scale.is_empty() {
-				keys.scale.clone_from(&track.scale);
-			}
-			if additive {
-				from_the_first(keys);
+			let from: Vec<Trs> = from.map_or_else(
+				|| tracks.iter().map(first).collect(),
+				|from| keys_of(from).iter().map(first).collect(),
+			);
+			for (keys, from) in tracks.iter_mut().zip(&from) {
+				take_off(keys, from);
 			}
 		}
 
@@ -147,6 +162,7 @@ impl Baked {
 			carriers,
 			morphs,
 			motion,
+			steps: OnceLock::new(),
 		})
 	}
 
@@ -160,6 +176,74 @@ impl Baked {
 			}
 		}
 		Ok(())
+	}
+
+	/// The way and the turn over the ground from the start to the end.
+	pub fn whole_motion(&self) -> Motion {
+		self.motion.last().map_or_else(Motion::default, |(_, last)| *last)
+	}
+
+	/// When `feet` (the left ankle and the right one) come down in the clip, in
+	/// seconds, the left one first. Nothing if they do not step.
+	///
+	/// A foot comes down where it is the furthest ahead of the other. Where
+	/// ahead is says the way of the clip, or, if it has none, the foot that is
+	/// on the ground: it goes back under the body.
+	pub fn steps(&self, skeleton: &Skeleton, root: &Mat4, feet: [usize; 2]) -> Vec<f32> {
+		let (known, steps) = self.steps.get_or_init(|| (feet, self.find_steps(skeleton, root, feet)));
+		if *known == feet {
+			steps.clone()
+		} else {
+			self.find_steps(skeleton, root, feet)
+		}
+	}
+
+	fn find_steps(&self, skeleton: &Skeleton, root: &Mat4, feet: [usize; 2]) -> Vec<f32> {
+		const COUNT: u16 = 128;
+		/// A foot that gets less far ahead of the other does not step.
+		const SHORTEST: f32 = 0.03;
+		let mut sampler = Sampler::new(skeleton.joints());
+		let (mut pose, mut joints) = (Pose::default(), Vec::new());
+		let mut apart: Vec<Vec3> = Vec::with_capacity(COUNT.into());
+		let mut higher: Vec<f32> = Vec::with_capacity(COUNT.into());
+		let time = |at: u16| self.duration * f32::from(at) / f32::from(COUNT);
+		for at in 0..COUNT {
+			let sampled = self
+				.sample(&mut sampler, time(at), &mut pose)
+				.and_then(|()| skeleton.to_model(&pose, root, &mut joints));
+			let (Ok(()), Some(left), Some(right)) = (sampled, joints.get(feet[0]), joints.get(feet[1])) else {
+				return Vec::new();
+			};
+			let between = (left.w_axis - right.w_axis).truncate();
+			apart.push(Vec3::new(between.x, 0.0, between.z));
+			higher.push(between.y);
+		}
+		let way = self.whole_motion().place;
+		let ahead = if way.length() > 0.05 {
+			way
+		} else {
+			let count = apart.len();
+			(0..count)
+				.map(|at| {
+					let moved = apart[(at + 1) % count] - apart[at];
+					// The lower one goes back. The higher the other is, the
+					// more it says.
+					moved * higher[at]
+				})
+				.sum()
+		};
+		let Some(ahead) = ahead.try_normalize() else {
+			return Vec::new();
+		};
+		let far = |at: &u16| apart.get(usize::from(*at)).map_or(0.0, |apart| apart.dot(ahead));
+		let left = (0..COUNT).max_by(|a, b| far(a).total_cmp(&far(b)));
+		let right = (0..COUNT).min_by(|a, b| far(a).total_cmp(&far(b)));
+		match (left, right) {
+			(Some(left), Some(right)) if far(&left) > SHORTEST && far(&right) < -SHORTEST => {
+				vec![time(left), time(right)]
+			}
+			_ => Vec::new(),
+		}
 	}
 
 	/// The step over the ground from `from` to `to`, `loops` times over the end
@@ -194,23 +278,19 @@ fn at_rest(rest: Trs) -> Keys {
 	}
 }
 
-/// Makes `keys` what is different from their first ones, in the way ozz adds
-/// it: the turn is applied before that of the joint.
-fn from_the_first(keys: &mut Keys) {
-	if let Some((_, first)) = keys.translation.first().copied() {
-		keys.translation.iter_mut().for_each(|(_, value)| *value -= first);
-	}
-	if let Some((_, first)) = keys.rotation.first().copied() {
-		let back = first.inverse();
-		keys.rotation
-			.iter_mut()
-			.for_each(|(_, value)| *value = (back * *value).normalize());
-	}
-	if let Some((_, first)) = keys.scale.first().copied() {
-		// What is flat at the start cannot be made larger by a factor.
-		let safe = Vec3::select(first.cmpeq(Vec3::ZERO), Vec3::ONE, first);
-		keys.scale.iter_mut().for_each(|(_, value)| *value /= safe);
-	}
+/// Makes `keys` what is different from `from`, in the way ozz adds it: the turn
+/// is applied before that of the joint.
+fn take_off(keys: &mut Keys, from: &Trs) {
+	let back = from.rotation.inverse();
+	// What is flat at the start cannot be made larger by a factor.
+	let safe = Vec3::select(from.scale.cmpeq(Vec3::ZERO), Vec3::ONE, from.scale);
+	keys.translation
+		.iter_mut()
+		.for_each(|(_, value)| *value -= from.translation);
+	keys.rotation
+		.iter_mut()
+		.for_each(|(_, value)| *value = (back * *value).normalize());
+	keys.scale.iter_mut().for_each(|(_, value)| *value /= safe);
 }
 
 /// The joints that move from their place with nothing above them that does:
@@ -303,10 +383,7 @@ pub mod tests {
 	use zenith_renderer::assets::import::mesh::{self, ModelImport};
 
 	use super::*;
-	use crate::{
-		ozz::{Layer, Skeleton},
-		rigged,
-	};
+	use crate::{ozz::Layer, rigged};
 
 	pub fn arm() -> ZResult<Rig> {
 		mesh::rig(&rigged::arm(), &ModelImport::for_format("glb"))?.ok_or_else(|| ZenithError::Other("a rig".into()))
@@ -333,11 +410,11 @@ pub mod tests {
 	fn a_walk_goes_to_the_entity_and_the_rest_stays() -> ZResult<()> {
 		let rig = arm()?;
 		let walk = clip(&rig, "Walk")?;
-		let plain = Baked::new(&rig, &rig, walk, Variant::Plain)?;
+		let plain = Baked::new(&rig, &rig, walk, Variant::Plain, None)?;
 		let place = |joints: &[Mat4]| joints[2].w_axis.truncate();
 		assert!((place(&joints(&rig, &plain, 0.75)?) - Vec3::new(1.5, 1.0, 0.0)).length() < 1e-3);
 
-		let still = Baked::new(&rig, &rig, walk, Variant::InPlace)?;
+		let still = Baked::new(&rig, &rig, walk, Variant::InPlace, None)?;
 		assert!((place(&joints(&rig, &still, 0.75)?) - Vec3::Y).length() < 1e-3);
 		// The nod of the upper half is still there.
 		let tip = joints(&rig, &still, 1.0)?[2].y_axis.truncate().normalize();
@@ -375,7 +452,7 @@ pub mod tests {
 			.enumerate()
 			.map(|(at, turn)| (time(at), Quat::from_rotation_y(*turn)))
 			.collect();
-		let baked = Baked::new(&rig, &rig, clip(&rig, "Walk")?, Variant::InPlace)?;
+		let baked = Baked::new(&rig, &rig, clip(&rig, "Walk")?, Variant::InPlace, None)?;
 		let step = baked.travel(0.0, 1.0, 0);
 		assert!((step.place - Vec3::new(1.0, 0.0, 1.0)).length() < 1e-3, "{step:?}");
 		assert!((step.yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-3, "{step:?}");
@@ -390,7 +467,7 @@ pub mod tests {
 	fn a_clip_can_be_added_to_another_pose() -> ZResult<()> {
 		let rig = arm()?;
 		let skeleton = Skeleton::new(&rig.joints)?;
-		let baked = Baked::new(&rig, &rig, clip(&rig, "Bend")?, Variant::Additive)?;
+		let baked = Baked::new(&rig, &rig, clip(&rig, "Bend")?, Variant::Additive, None)?;
 		let mut sampler = Sampler::new(rig.joints.len());
 		let (mut added, mut mixed, mut out) = (Pose::default(), Pose::default(), Vec::new());
 		baked.sample(&mut sampler, 1.0, &mut added)?;
@@ -427,7 +504,7 @@ pub mod tests {
 				rest: Trs::IDENTITY,
 			},
 		);
-		let baked = Baked::new(&rig, &source, clip(&source, "Bend")?, Variant::Plain)?;
+		let baked = Baked::new(&rig, &source, clip(&source, "Bend")?, Variant::Plain, None)?;
 		let tip = joints(&rig, &baked, 1.0)?[3].y_axis.truncate().normalize();
 		assert!((tip + Vec3::X).length() < 1e-3, "{tip}");
 		Ok(())
@@ -437,7 +514,7 @@ pub mod tests {
 	fn a_long_walk_goes_in_small_steps() -> ZResult<()> {
 		let mut rig = arm()?;
 		rig.clips[1].tracks[0].translation = vec![(0.0, Vec3::X * 60.0), (1.0, Vec3::X * 61.0)];
-		let baked = Baked::new(&rig, &rig, clip(&rig, "Walk")?, Variant::Plain)?;
+		let baked = Baked::new(&rig, &rig, clip(&rig, "Walk")?, Variant::Plain, None)?;
 		let at = |time| Ok::<f32, ZenithError>(joints(&rig, &baked, time)?[0].w_axis.x);
 		let step = at(0.505)? - at(0.5)?;
 		assert!((step - 0.005).abs() < 1e-4, "{step}");

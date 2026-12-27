@@ -2,10 +2,17 @@
 //! [`Ik`]. They are saved; [`crate::AnimatorState`] and [`crate::Skeleton`],
 //! which the systems add, are not.
 
+use std::collections::BTreeMap;
+
 use bevy_ecs::component::Component;
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
 use zenith_renderer::assets::AssetId;
+
+use crate::{
+	mask::MaskJoint,
+	motion::{ClipRef, Motion},
+};
 
 /// Plays the clips of the model of its entity.
 ///
@@ -26,6 +33,12 @@ pub struct Animator {
 	pub layers: Vec<Layer>,
 	/// What is told when a clip gets to a moment ([`crate::AnimationEvents`]).
 	pub events: Vec<ClipEvent>,
+	/// The numbers the motions follow, by name; one that is not here is 0.
+	pub parameters: BTreeMap<String, f32>,
+	/// The joints of the left ankle and of the right one. `None`: they are
+	/// found by their names.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub feet: Option<[String; 2]>,
 }
 
 impl Default for Animator {
@@ -36,6 +49,8 @@ impl Default for Animator {
 			root_motion: false,
 			layers: Vec::new(),
 			events: Vec::new(),
+			parameters: BTreeMap::new(),
+			feet: None,
 		}
 	}
 }
@@ -44,10 +59,7 @@ impl Animator {
 	/// Plays `clip` over and over.
 	pub fn new(clip: impl Into<String>) -> Self {
 		Self {
-			layers: vec![Layer {
-				clip: clip.into(),
-				..Layer::default()
-			}],
+			layers: vec![Layer::new(clip)],
 			..Self::default()
 		}
 	}
@@ -59,11 +71,26 @@ impl Animator {
 		}
 		if let Some(layer) = self.layers.first_mut() {
 			layer.clip = clip.into();
+			layer.motion = None;
+		}
+	}
+
+	/// The parameter `name`.
+	pub fn get(&self, name: &str) -> f32 {
+		self.parameters.get(name).copied().unwrap_or(0.0)
+	}
+
+	pub fn set(&mut self, name: &str, value: f32) {
+		if let Some(known) = self.parameters.get_mut(name) {
+			*known = value;
+		} else {
+			self.parameters.insert(name.to_string(), value);
 		}
 	}
 }
 
 /// A clip of an [`Animator`], and how it is mixed with those under it.
+#[allow(clippy::struct_excessive_bools)] // switches that do not hang together
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct Layer {
@@ -72,8 +99,14 @@ pub struct Layer {
 	/// The model the clip is in, if it is not that of the entity. Its joints
 	/// and morph targets are matched by name.
 	pub source: Option<AssetId>,
+	/// Clips that are mixed by parameters, instead of `clip`.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub motion: Option<Motion>,
 	/// 0 to 1.
 	pub weight: f32,
+	/// How long it takes to go over to another `weight`, in seconds. 0 is for a
+	/// game that moves the weight itself.
+	pub weight_fade: f32,
 	pub speed: f32,
 	/// `false`: it stops at its last pose.
 	pub looping: bool,
@@ -81,9 +114,16 @@ pub struct Layer {
 	/// pose is added to what is under it (a breath, a hit, a lean).
 	pub additive: bool,
 	/// The joints it moves, each with all that hangs on it. Empty: all.
-	pub mask: Vec<String>,
+	pub mask: Vec<MaskJoint>,
+	/// The turns of the joints in the mask are those of the clip in the space
+	/// of the model, not relative to the joints under them: a chest that aims
+	/// does not swing with the hips that walk.
+	pub model_space: bool,
 	/// How long it takes to go over to another clip, in seconds.
 	pub fade: f32,
+	/// Another clip starts as far as the one before it was, not at its start: a
+	/// run goes on with the foot the walk had down.
+	pub in_step: bool,
 }
 
 impl Default for Layer {
@@ -91,12 +131,48 @@ impl Default for Layer {
 		Self {
 			clip: String::new(),
 			source: None,
+			motion: None,
 			weight: 1.0,
+			weight_fade: 0.2,
 			speed: 1.0,
 			looping: true,
 			additive: false,
 			mask: Vec::new(),
+			model_space: false,
 			fade: 0.2,
+			in_step: false,
+		}
+	}
+}
+
+impl Layer {
+	/// Plays `clip` over and over.
+	pub fn new(clip: impl Into<String>) -> Self {
+		Self {
+			clip: clip.into(),
+			..Self::default()
+		}
+	}
+
+	/// What it plays.
+	pub fn plays(&self) -> Motion {
+		self.motion.clone().unwrap_or_else(|| {
+			Motion::Clip(ClipRef {
+				clip: self.clip.clone(),
+				source: self.source,
+				..ClipRef::default()
+			})
+		})
+	}
+
+	/// Whether [`plays`](Self::plays) is `motion`.
+	pub fn is_playing(&self, motion: &Motion) -> bool {
+		match (&self.motion, motion) {
+			(Some(own), motion) => own == motion,
+			(None, Motion::Clip(clip)) => {
+				clip.clip == self.clip && (clip.source == self.source || clip.clip.is_empty()) && clip.is_plain()
+			}
+			(None, _) => false,
 		}
 	}
 }
@@ -131,14 +207,42 @@ pub struct Goal {
 	/// 0: as in the clip, 1: all the way.
 	#[serde(default = "one")]
 	pub weight: f32,
+	/// How long it takes to go over to another weight, in seconds, and to let
+	/// go of a target that is not there any more.
+	#[serde(default)]
+	pub fade: f32,
 }
 
 const fn one() -> f32 {
 	1.0
 }
 
+impl Goal {
+	/// The body turns to `target`, so that `joint` (the head, or the chest with
+	/// a weapon) faces it: `chain` are the joints that turn, each with its
+	/// share.
+	pub fn aim<'a>(joint: impl Into<String>, chain: impl IntoIterator<Item = (&'a str, f32)>, target: Target) -> Self {
+		Self {
+			joint: joint.into(),
+			kind: GoalKind::Aim(Aim {
+				chain: chain
+					.into_iter()
+					.map(|(joint, share)| ChainJoint {
+						joint: joint.into(),
+						share,
+					})
+					.collect(),
+				..Aim::default()
+			}),
+			target,
+			weight: 1.0,
+			fade: 0.3,
+		}
+	}
+}
+
 /// What a joint does for its [`Goal`].
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub enum GoalKind {
 	/// It is brought to the target by the two joints above it.
@@ -158,6 +262,50 @@ pub enum GoalKind {
 		forward: [f32; 3],
 		up: [f32; 3],
 	},
+	/// It turns to the target with a chain of joints under it, no further than
+	/// a body can and not at once.
+	Aim(Aim),
+}
+
+/// How the body turns to a target ([`GoalKind::Aim`]).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct Aim {
+	/// The joints that turn, from the hips up: spine, neck, head. Empty: the
+	/// joint of the goal alone.
+	pub chain: Vec<ChainJoint>,
+	/// Where the joint of the goal faces when the model is at rest, in the
+	/// space of the model.
+	pub facing: [f32; 3],
+	/// How far it turns to a side and up or down, in degrees from `facing`. A
+	/// target further away is looked at as far as it goes.
+	pub yaw: f32,
+	pub pitch: f32,
+	/// In how many seconds it gets to a target that jumps.
+	pub time: f32,
+}
+
+impl Default for Aim {
+	fn default() -> Self {
+		Self {
+			chain: Vec::new(),
+			facing: [0.0, 0.0, 1.0],
+			yaw: 90.0,
+			pitch: 60.0,
+			time: 0.3,
+		}
+	}
+}
+
+/// A joint of an [`Aim`], and which part of the turn it does.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct ChainJoint {
+	pub joint: String,
+	/// Next to those of the other joints: 1, 1 and 2 are a quarter, a quarter
+	/// and a half.
+	#[serde(default = "one")]
+	pub share: f32,
 }
 
 /// Where a [`Goal`] is.
@@ -187,6 +335,20 @@ mod tests {
 	}
 
 	#[test]
+	fn a_layer_knows_what_it_plays() {
+		let mut layer = Layer::new("Walk");
+		assert!(layer.is_playing(&layer.plays()));
+		assert!(!layer.is_playing(&"Run".into()));
+		let clip = ClipRef {
+			from: Some("Idle".into()),
+			..ClipRef::from("Walk")
+		};
+		assert!(!layer.is_playing(&Motion::Clip(clip.clone())));
+		layer.motion = Some(Motion::Clip(clip));
+		assert!(layer.is_playing(&layer.plays()));
+	}
+
+	#[test]
 	fn goals_are_saved_and_loaded() -> Result<(), serde_json::Error> {
 		let ik = Ik {
 			goals: vec![
@@ -198,6 +360,7 @@ mod tests {
 					},
 					target: Target::Named("Door".into()),
 					weight: 0.5,
+					fade: 0.0,
 				},
 				Goal {
 					joint: "Head".into(),
@@ -207,10 +370,16 @@ mod tests {
 					},
 					target: Target::Place(DVec3::new(1.0, 2.0, 3.0)),
 					weight: 1.0,
+					fade: 0.0,
 				},
+				Goal::aim("Head", [("Spine", 1.0), ("Head", 2.0)], Target::Named("Ball".into())),
 			],
 		};
 		assert_eq!(serde_json::from_str::<Ik>(&serde_json::to_string(&ik)?)?, ik);
+		// What was saved before a goal had a fade.
+		let old = r#"{ "Goals": [{ "Joint": "Head", "Target": { "Named": "Ball" },
+			"Kind": { "Look": { "Forward": [0, 0, 1], "Up": [0, 1, 0] } } }] }"#;
+		assert!(serde_json::from_str::<Ik>(old)?.goals[0].fade <= 0.0);
 		Ok(())
 	}
 }

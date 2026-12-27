@@ -106,6 +106,11 @@ impl Skeleton {
 		})
 	}
 
+	/// How many joints it has.
+	pub const fn joints(&self) -> usize {
+		self.joints
+	}
+
 	/// The pose of the joints at rest.
 	pub fn rest(&self) -> Pose {
 		Pose(self.inner.joint_rest_poses().to_vec())
@@ -113,20 +118,26 @@ impl Skeleton {
 
 	/// The joints of `pose` in the space of the model, times `root`.
 	pub fn to_model(&self, pose: &Pose, root: &Mat4, out: &mut Vec<Mat4>) -> ZResult<()> {
-		let mut matrices = vec![OzzMat4::IDENTITY; self.joints];
+		out.resize(self.joints, Mat4::IDENTITY);
+		self.run_to_model(pose, root, out, None)
+	}
+
+	/// The same for `joint` and what hangs on it alone: the others in `out` are
+	/// right already.
+	pub fn to_model_from(&self, pose: &Pose, joint: usize, root: &Mat4, out: &mut [Mat4]) -> ZResult<()> {
+		self.run_to_model(pose, root, out, Some(joint))
+	}
+
+	fn run_to_model(&self, pose: &Pose, root: &Mat4, out: &mut [Mat4], from: Option<usize>) -> ZResult<()> {
 		let mut job = ozz::LocalToModelJobRef::default();
 		job.set_skeleton(&self.inner);
 		job.set_input(&pose.0);
-		job.set_root(&OzzMat4::from_cols_array(&root.to_cols_array()));
-		job.set_output(&mut matrices);
-		job.run().map_err(|error| failed("the joints of a pose", error))?;
-		out.clear();
-		out.extend(
-			matrices
-				.iter()
-				.map(|matrix| Mat4::from_cols_array(&matrix.to_cols_array())),
-		);
-		Ok(())
+		job.set_root(&ozz_matrix(root));
+		if let Some(from) = from.and_then(|from| i32::try_from(from).ok()) {
+			job.set_from(from);
+		}
+		job.set_output(as_ozz(out));
+		job.run().map_err(|error| failed("the joints of a pose", error))
 	}
 
 	/// `layers`, and `added` on top of their mix. The weights of the layers of
@@ -149,6 +160,25 @@ impl Skeleton {
 pub struct Pose(Vec<ozz::SoaTransform>);
 
 impl Pose {
+	/// How `joint` stands, relative to its parent.
+	pub fn local(&self, joint: usize) -> Trs {
+		self.0.get(joint / 4).map_or(Trs::IDENTITY, |four| Trs {
+			translation: Vec3::from_array(four.translation.vec3(joint % 4).to_array()),
+			rotation: Quat::from_array(four.rotation.quat(joint % 4).to_array()),
+			scale: Vec3::from_array(four.scale.vec3(joint % 4).to_array()),
+		})
+	}
+
+	pub fn set_local(&mut self, joint: usize, trs: &Trs) {
+		if let Some(four) = self.0.get_mut(joint / 4) {
+			let at = joint % 4;
+			four.translation
+				.set_vec3(at, OzzVec3::from_array(trs.translation.to_array()));
+			four.rotation.set_quat(at, OzzQuat::from_array(trs.rotation.to_array()));
+			four.scale.set_vec3(at, OzzVec3::from_array(trs.scale.to_array()));
+		}
+	}
+
 	pub fn set_translation(&mut self, joint: usize, translation: Vec3) {
 		if let Some(four) = self.0.get_mut(joint / 4) {
 			four.translation
@@ -435,6 +465,31 @@ fn packed(value: Quat) -> [u16; 3] {
 	[bits as u16, (bits >> 16) as u16, (bits >> 32) as u16]
 }
 
+/// Steps over the ground (a way and a turn about the vertical, each with its
+/// weight) as one. The length of the way is mixed apart from its direction:
+/// between a walk forward and one to the side a person is not slower.
+pub fn mix_motions(motions: &[(f32, Vec3, f32)]) -> (Vec3, f32) {
+	let mut job = ozz::MotionBlendingJob::default();
+	job.layers_mut()
+		.extend(motions.iter().map(|(weight, place, yaw)| ozz::MotionBlendingLayer {
+			weight: *weight,
+			delta: ozz_glam_ext::Transform3A {
+				translation: ozz_vector(*place),
+				rotation: OzzQuat::from_rotation_y(*yaw),
+				scale: OzzVec3A::ONE,
+			},
+		}));
+	// It cannot fail: any layers will do.
+	if job.run().is_err() {
+		return (Vec3::ZERO, 0.0);
+	}
+	let out = job.output();
+	(
+		Vec3::from_array(out.translation.to_array()),
+		2.0 * out.rotation.y.atan2(out.rotation.w),
+	)
+}
+
 /// Three joints that reach for something: a shoulder, an elbow and a hand. The
 /// matrices, the target and the pole are in the space of the model.
 pub struct Reach {
@@ -447,6 +502,26 @@ pub struct Reach {
 	/// From which part of its length on the chain is slowed down.
 	pub soften: f32,
 	pub weight: f32,
+}
+
+/// The same matrices for the library: two versions of one crate, both have
+/// sixteen numbers in a row.
+const fn as_ozz(matrices: &mut [Mat4]) -> &mut [OzzMat4] {
+	const {
+		assert!(
+			size_of::<Mat4>() == size_of::<OzzMat4>(),
+			"they are one after the other"
+		);
+		assert!(align_of::<Mat4>() == align_of::<OzzMat4>(), "they can start anywhere");
+		assert!(
+			size_of::<Mat4>() == 16 * size_of::<f32>(),
+			"nothing is between the numbers"
+		);
+	}
+	// SAFETY: both are four columns of four `f32` without anything between them
+	// (their size says so), every pattern of bits is one of either, and the
+	// slice is borrowed for as long as the other one was.
+	unsafe { std::slice::from_raw_parts_mut(matrices.as_mut_ptr().cast(), matrices.len()) }
 }
 
 const fn ozz_matrix(matrix: &Mat4) -> OzzMat4 {
@@ -559,12 +634,7 @@ mod tests {
 	}
 
 	fn local(pose: &Pose, joint: usize) -> Trs {
-		let four = &pose.0[joint / 4];
-		Trs {
-			translation: Vec3::from_array(four.translation.vec3(joint % 4).to_array()),
-			rotation: Quat::from_array(four.rotation.quat(joint % 4).to_array()),
-			scale: Vec3::from_array(four.scale.vec3(joint % 4).to_array()),
-		}
+		pose.local(joint)
 	}
 
 	/// `joints` tracks of `keys` keys at uneven times.

@@ -3,12 +3,14 @@
 use std::{collections::HashMap, sync::Arc};
 
 use bevy_ecs::resource::Resource;
+use glam::Mat4;
 use zenith_error::ZResult;
 use zenith_filesystem::Project;
 use zenith_renderer::assets::{AssetId, AssetRegistry, import::rig::Rig, load};
 
 use crate::{
 	clip::{Baked, Variant},
+	motion::ClipRef,
 	ozz::Skeleton,
 };
 
@@ -16,19 +18,79 @@ use crate::{
 pub struct LoadedRig {
 	pub rig: Rig,
 	pub skeleton: Skeleton,
+	/// The joints in the space of the model, when no clip moves them.
+	pub rest: Vec<Mat4>,
+	names: HashMap<String, usize>,
+	/// The left ankle and the right one, as their names tell.
+	feet: Option<[usize; 2]>,
 }
 
 impl LoadedRig {
 	fn new(rig: Rig) -> ZResult<Self> {
 		Ok(Self {
 			skeleton: Skeleton::new(&rig.joints)?,
+			rest: rig.rest(),
+			names: rig
+				.joints
+				.iter()
+				.enumerate()
+				.map(|(at, joint)| (joint.name.clone(), at))
+				.collect(),
+			feet: Some([foot(&rig, Side::Left), foot(&rig, Side::Right)])
+				.and_then(|[left, right]| Some([left?, right?])),
 			rig,
 		})
 	}
 
 	pub fn joint(&self, name: &str) -> Option<usize> {
-		self.rig.joints.iter().position(|joint| joint.name == name)
+		self.names.get(name).copied()
 	}
+
+	/// The joints of the two ankles: those of `names`, or those that are called
+	/// so.
+	pub fn feet(&self, names: Option<&[String; 2]>) -> Option<[usize; 2]> {
+		match names {
+			Some([left, right]) => Some([self.joint(left)?, self.joint(right)?]),
+			None => self.feet,
+		}
+	}
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Side {
+	Left,
+	Right,
+}
+
+/// Which side of the body a joint is on, by its name: `LeftFoot`, `foot_l`,
+/// `Bip01 L Foot`.
+fn side_of(name: &str) -> Option<Side> {
+	let name = name.to_ascii_lowercase();
+	let is = |word: &str, letter: &str| {
+		name.contains(word)
+			|| name
+				.split(|of: char| !of.is_ascii_alphanumeric())
+				.any(|part| part == letter)
+	};
+	match (is("left", "l"), is("right", "r")) {
+		(true, false) => Some(Side::Left),
+		(false, true) => Some(Side::Right),
+		_ => None,
+	}
+}
+
+/// The ankle of `side`: the first joint from the root down that is called a
+/// foot and is not a helper of one.
+fn foot(rig: &Rig, side: Side) -> Option<usize> {
+	rig.joints.iter().position(|joint| {
+		let name = joint.name.to_ascii_lowercase();
+		(name.contains("foot") || name.contains("ankle"))
+			&& !["ik", "roll", "pole", "ctrl", "control", "end"].iter().any(|helper| {
+				name.split(|of: char| !of.is_ascii_alphanumeric())
+					.any(|part| part == *helper)
+			})
+			&& side_of(&joint.name) == Some(side)
+	})
 }
 
 /// Where the rigs are read from.
@@ -46,6 +108,8 @@ struct ClipKey {
 	/// The model the clip is in.
 	source: AssetId,
 	clip: String,
+	/// The clip whose first pose is taken off, for one that is added.
+	from: Option<String>,
 	variant: Variant,
 }
 
@@ -118,44 +182,94 @@ impl RigCache {
 		loaded
 	}
 
-	/// The clip `clip` of the model `source` for the skeleton of `model`.
-	pub fn clip(
-		&mut self,
-		assets: Assets<'_>,
-		model: AssetId,
-		source: AssetId,
-		clip: &str,
-		variant: Variant,
-	) -> Option<Arc<Baked>> {
+	/// `clip` for the skeleton of `model`. `None`: it has no name, or it is not
+	/// there.
+	pub fn clip(&mut self, assets: Assets<'_>, model: AssetId, clip: &ClipRef, variant: Variant) -> Option<Arc<Baked>> {
+		if clip.clip.is_empty() {
+			return None;
+		}
+		let source = clip.source.unwrap_or(model);
 		let key = ClipKey {
 			model,
 			source,
-			clip: clip.to_string(),
+			clip: clip.clip.clone(),
+			from: clip.from.clone().filter(|_| variant == Variant::Additive),
 			variant,
 		};
 		if let Some(known) = self.clips.get(&key) {
 			return known.clone();
 		}
 		let rig = self.rig(assets, model)?;
-		let from = if source == model {
+		let source_rig = if source == model {
 			Some(Arc::clone(&rig))
 		} else {
 			self.rig(assets, source)
 		};
-		let baked = from.and_then(|from| {
-			let Some(found) = from.rig.clips.iter().find(|of| of.name == clip) else {
-				let known: Vec<&str> = from.rig.clips.iter().map(|clip| clip.name.as_str()).collect();
-				zenith_log::warn!("The model {source} has no clip \"{clip}\", only {known:?}");
-				return None;
-			};
-			Baked::new(&rig.rig, &from.rig, found, variant)
-				.map(Arc::new)
-				.map_err(|error| {
-					zenith_log::warn!("The clip \"{clip}\" of the model {source} cannot be played: {error}");
-				})
-				.ok()
-		});
+		let baked = source_rig.and_then(|source_rig| bake(&rig, &source_rig, &key));
 		self.clips.insert(key, baked.clone());
 		baked
+	}
+}
+
+fn bake(rig: &LoadedRig, source: &LoadedRig, key: &ClipKey) -> Option<Arc<Baked>> {
+	let find = |name: &str| {
+		let found = source.rig.clips.iter().find(|clip| clip.name == name);
+		if found.is_none() {
+			let known: Vec<&str> = source.rig.clips.iter().map(|clip| clip.name.as_str()).collect();
+			zenith_log::warn!("The model {} has no clip \"{name}\", only {known:?}", key.source);
+		}
+		found
+	};
+	let clip = find(&key.clip)?;
+	let from = key.from.as_deref().and_then(find);
+	Baked::new(&rig.rig, &source.rig, clip, key.variant, from)
+		.map(Arc::new)
+		.map_err(|error| {
+			zenith_log::warn!(
+				"The clip \"{}\" of the model {} cannot be played: {error}",
+				key.clip,
+				key.source
+			);
+		})
+		.ok()
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn the_side_of_a_joint_is_in_its_name() {
+		for name in [
+			"LeftFoot",
+			"mixamorig:LeftFoot",
+			"foot_l",
+			"Bip01 L Foot",
+			"l_ankle",
+			"foot.L",
+		] {
+			assert!(side_of(name) == Some(Side::Left), "{name}");
+		}
+		for name in ["RightFoot", "foot_r", "ankle.R"] {
+			assert!(side_of(name) == Some(Side::Right), "{name}");
+		}
+		for name in ["Hips", "Collar", "ball"] {
+			assert!(side_of(name).is_none(), "{name}");
+		}
+	}
+
+	#[test]
+	fn the_feet_are_found() -> ZResult<()> {
+		let rig = LoadedRig::new(crate::person::rig())?;
+		assert_eq!(
+			rig.feet(None),
+			Some(["LeftFoot", "RightFoot"].map(crate::person::number))
+		);
+		let names = ["LeftHand".to_string(), "RightHand".to_string()];
+		assert_eq!(
+			rig.feet(Some(&names)),
+			Some(["LeftHand", "RightHand"].map(crate::person::number))
+		);
+		Ok(())
 	}
 }

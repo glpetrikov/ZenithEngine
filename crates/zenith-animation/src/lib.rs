@@ -21,15 +21,24 @@
 
 mod clip;
 mod components;
+mod ik;
+mod layers;
+mod mask;
+mod motion;
 mod ozz;
 mod player;
+mod playing;
 mod rigs;
+mod spring;
 
 use bevy_ecs::{
 	schedule::{IntoScheduleConfigs, Schedule, SystemSet, common_conditions::resource_exists},
 	world::World,
 };
-pub use components::{Animator, ClipEvent, Goal, GoalKind, Ik, Layer, Target};
+use bevy_tasks::{ComputeTaskPool, TaskPool};
+pub use components::{Aim, Animator, ChainJoint, ClipEvent, Goal, GoalKind, Ik, Layer, Target};
+pub use mask::MaskJoint;
+pub use motion::{ClipRef, Line, LinePoint, Motion, Plane, PlanePoint};
 pub use player::{AnimationClock, AnimationEvent, AnimationEvents, AnimatorState, Skeleton};
 pub use rigs::RigCache;
 use zenith_registry::ComponentRegistry;
@@ -49,6 +58,8 @@ pub fn register_components(registry: &mut ComponentRegistry) {
 
 /// The resources of the systems.
 pub fn insert_resources(world: &mut World) {
+	// The poses are made on all threads.
+	ComputeTaskPool::get_or_init(TaskPool::default);
 	world.init_resource::<RigCache>();
 	world.init_resource::<AnimationClock>();
 	world.init_resource::<AnimationEvents>();
@@ -71,12 +82,23 @@ pub fn add_systems(schedule: &mut Schedule) {
 			.run_if(resource_exists::<RigCache>),
 	);
 	schedule.add_systems(
-		(player::follow, player::play, player::pose)
+		(
+			player::follow,
+			player::tick,
+			player::choose,
+			player::go_on,
+			player::tell,
+			player::pose,
+		)
 			.chain()
 			.in_set(AnimationSet),
 	);
 }
 
+/// A person of bones alone, and its clips.
+#[cfg(test)]
+#[path = "../tests/common/person.rs"]
+mod person;
 /// The model of the tests, which the renderer has too.
 #[cfg(test)]
 #[path = "../../zenith-renderer/tests/common/rigged.rs"]

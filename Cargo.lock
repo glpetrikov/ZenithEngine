@@ -12774,8 +12774,10 @@ name = "zenith-animation"
 version = "0.1.0"
 dependencies = [
  "bevy_ecs",
+ "bevy_tasks",
  "glam 0.33.12",
  "glam 0.34.3",
+ "glam-ext",
  "half",
  "image",
  "ozz-animation-rs",

@@ -1,5 +1,7 @@
 //! The systems on a world without a GPU.
 
+mod body;
+
 use bevy_ecs::{entity::Entity, schedule::ScheduleLabel};
 use glam::{DVec3, Mat4, Quat, Vec3};
 use zenith_components::{Name, Time, Transform};
@@ -13,6 +15,7 @@ use super::*;
 use crate::clip::tests::arm;
 
 const ARM: AssetId = AssetId::from_bytes([1; 16]);
+const PERSON: AssetId = AssetId::from_bytes([2; 16]);
 
 #[derive(ScheduleLabel, Debug, Clone, PartialEq, Eq, Hash)]
 struct Frame;
@@ -25,16 +28,22 @@ struct Stage {
 
 impl Stage {
 	fn new(animator: Animator) -> ZResult<Self> {
+		Self::with(ARM, arm()?, animator)
+	}
+
+	/// The person of the tests, on its way along +z.
+	fn person(animator: Animator) -> ZResult<Self> {
+		Self::with(PERSON, crate::person::rig(), animator)
+	}
+
+	fn with(id: AssetId, rig: zenith_renderer::assets::import::rig::Rig, animator: Animator) -> ZResult<Self> {
 		let mut world = World::new();
 		world.init_resource::<Time>();
 		insert_resources(&mut world);
-		world.resource_mut::<RigCache>().insert(ARM, arm()?)?;
+		world.resource_mut::<RigCache>().insert(id, rig)?;
 		let mut schedule = Schedule::new(Frame);
 		add_systems(&mut schedule);
-		let model = Model {
-			mesh: ARM,
-			material: ARM,
-		};
+		let model = Model { mesh: id, material: id };
 		let entity = world.spawn((model, animator, Transform::default())).id();
 		let mut stage = Self {
 			world,
@@ -60,6 +69,17 @@ impl Stage {
 		self.world
 			.get::<T>(self.entity)
 			.ok_or_else(|| ZenithError::Other(format!("no {}", std::any::type_name::<T>())))
+	}
+
+	/// The joint `name` in the space of the model.
+	fn joint(&self, name: &str) -> ZResult<Mat4> {
+		self.get::<Skeleton>()?
+			.joint(name)
+			.ok_or_else(|| ZenithError::Other(format!("no {name}")))
+	}
+
+	fn place(&self, name: &str) -> ZResult<Vec3> {
+		Ok(self.joint(name)?.w_axis.truncate())
 	}
 
 	/// Where the upper half of the arm points.
@@ -271,6 +291,7 @@ fn a_joint_reaches_for_an_entity_and_looks_at_it() -> ZResult<()> {
 			},
 			target: Target::Named("Ball".into()),
 			weight: 1.0,
+			fade: 0.0,
 		}],
 	});
 	stage.frame(0.4);

@@ -1,7 +1,11 @@
-//! The systems: the time of the clips goes on, their poses are mixed
-//! ([`play`]), bent to the goals and given to the renderer ([`pose`]).
+//! The systems: what is played is chosen ([`choose`]), the time goes on and the
+//! poses are mixed ([`go_on`]), and they are bent to the goals and given to the
+//! renderer ([`pose`]).
+//!
+//! The last two work on many entities at once, on all threads. What they share
+//! is only read; the one that reads files is alone.
 
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use bevy_ecs::{
 	change_detection::{DetectChanges, Ref},
@@ -11,19 +15,23 @@ use bevy_ecs::{
 	resource::Resource,
 	system::{Commands, Query, Res, ResMut},
 };
-use glam::{Mat4, Quat, Vec3};
+use glam::{DVec3, Mat4, Quat};
 use zenith_components::{IsActive, Name, Time, Transform};
 use zenith_renderer::{
 	ProjectRes,
-	assets::{AssetId, AssetRegistry, import::rig::sample},
+	assets::{AssetId, AssetRegistry},
 	components::{Model, Pose as ModelPose},
 	places::{Placed, Places},
 };
 
 use crate::{
-	clip::{Baked, Motion, Variant},
-	components::{Animator, GoalKind, Ik, Layer, Target},
-	ozz::{self, Look, Pose, Reach, Sampler},
+	clip::{Motion as Moved, Variant},
+	components::{Animator, Ik, Layer, Target},
+	ik::{self, Bent, GoalState},
+	layers::{self, Cover, LayerState},
+	motion::Motion,
+	ozz::Pose,
+	playing::{Part, Passed, Playing},
 	rigs::{Assets, LoadedRig, RigCache},
 };
 
@@ -44,67 +52,10 @@ pub struct AnimationEvents(pub Vec<AnimationEvent>);
 
 /// The time the animation is at.
 #[derive(Resource, Default)]
-pub struct AnimationClock(Option<f64>);
-
-/// A clip that is played, or fades out under a newer one.
-struct Playing {
-	clip: String,
-	source: AssetId,
-	variant: Variant,
-	/// `None`: nothing is played, or the clip is not there.
-	baked: Option<Arc<Baked>>,
-	sampler: Sampler,
-	pose: Pose,
-	/// In seconds from the start of the clip.
-	time: f32,
-	/// How long it is there, and how long it takes to be there fully.
-	age: f32,
-	fade: f32,
-	speed: f32,
-	looping: bool,
-}
-
-impl Playing {
-	/// How much of it covers the clips before it, 0 to 1.
-	fn presence(&self) -> f32 {
-		if self.fade <= 0.0 || self.age >= self.fade {
-			return 1.0;
-		}
-		let part = (self.age / self.fade).clamp(0.0, 1.0);
-		part * part * 2.0f32.mul_add(-part, 3.0)
-	}
-}
-
-#[derive(Default)]
-struct LayerState {
-	/// The newest is the last.
-	playing: Vec<Playing>,
-	/// The mask of the layer, and the weight it gives each joint.
-	mask: Vec<String>,
-	joints: Vec<f32>,
-}
-
-impl LayerState {
-	/// How much each of the clips has in the layer; the sum is 1.
-	fn shares(&self) -> Vec<f32> {
-		let mut left = 1.0;
-		let mut shares: Vec<f32> = self
-			.playing
-			.iter()
-			.rev()
-			.map(|playing| {
-				let share = left * playing.presence();
-				left -= share;
-				share
-			})
-			.collect();
-		// Nothing is under the oldest.
-		if let Some(oldest) = shares.last_mut() {
-			*oldest += left;
-		}
-		shares.reverse();
-		shares
-	}
+pub struct AnimationClock {
+	now: Option<f64>,
+	/// How long the frame is, in seconds.
+	step: f32,
 }
 
 /// Where the clips of an [`Animator`] are. The systems add it.
@@ -114,50 +65,54 @@ pub struct AnimatorState {
 	generation: u64,
 	rig: Option<Arc<LoadedRig>>,
 	layers: Vec<LayerState>,
+	goals: Vec<GoalState>,
 	mixed: Pose,
 	morphs: Vec<f32>,
+	/// The clip and the name of what happened in this frame.
+	happened: Vec<(String, String)>,
 	/// The pose was mixed anew and the renderer does not have it yet.
 	fresh: bool,
-	/// The time was set from outside.
+	/// Something was set from outside: the pose is not that of the last frame,
+	/// though no time goes by.
 	moved: bool,
 }
 
 impl AnimatorState {
-	/// Where the clip of `layer` is, in seconds from its start.
+	/// Where the clip of `layer` is, in seconds from its start. In a mix it is
+	/// the clip that has the most.
 	pub fn time(&self, layer: usize) -> Option<f32> {
-		self.newest(layer).map(|playing| playing.time)
+		let playing = self.newest(layer)?;
+		Some(playing.parts.get(playing.leading()?)?.time)
 	}
 
 	/// How long the clip of `layer` is, in seconds.
 	pub fn duration(&self, layer: usize) -> Option<f32> {
-		self.newest(layer)?.baked.as_ref().map(|baked| baked.duration)
+		let playing = self.newest(layer)?;
+		let part = playing.parts.get(playing.leading()?)?;
+		part.baked.as_ref().map(|baked| baked.duration)
 	}
 
 	/// The clip of `layer` does not loop and is at its end.
 	pub fn is_finished(&self, layer: usize) -> bool {
-		self.newest(layer).is_some_and(|playing| {
-			let duration = playing.baked.as_ref().map_or(0.0, |baked| baked.duration);
-			!playing.looping
-				&& if playing.speed < 0.0 {
-					playing.time <= 0.0
-				} else {
-					playing.time >= duration
-				}
-		})
+		self.newest(layer).is_some_and(Playing::is_finished)
+	}
+
+	/// How much `layer` covers now, 0 to 1: it follows [`Layer::weight`].
+	pub fn weight(&self, layer: usize) -> f32 {
+		self.layers.get(layer).map_or(0.0, LayerState::weight)
 	}
 
 	/// Goes to `time` in the clip of `layer`. No events are told and no way is
 	/// gone.
 	pub fn seek(&mut self, layer: usize, time: f32) {
 		if let Some(playing) = self.layers.get_mut(layer).and_then(|layer| layer.playing.last_mut()) {
-			let duration = playing.baked.as_ref().map_or(0.0, |baked| baked.duration);
-			playing.time = time.clamp(0.0, duration);
+			playing.seek(time);
 			self.moved = true;
 		}
 	}
 
 	fn newest(&self, layer: usize) -> Option<&Playing> {
-		self.layers.get(layer)?.playing.last()
+		self.layers.get(layer)?.newest()
 	}
 }
 
@@ -216,33 +171,29 @@ fn active(is_active: Option<&IsActive>) -> bool {
 	is_active.is_none_or(IsActive::is_active)
 }
 
-/// The time goes on and the poses of the clips are mixed.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::type_complexity)] // a system
-pub fn play(
-	time: Option<Res<Time>>,
-	project: Option<Res<ProjectRes>>,
-	registry: Option<Res<AssetRegistry>>,
-	mut cache: ResMut<RigCache>,
-	mut clock: ResMut<AnimationClock>,
-	mut events: ResMut<AnimationEvents>,
-	mut animated: Query<(
-		Entity,
-		&Model,
-		Ref<Animator>,
-		&mut AnimatorState,
-		Option<&mut Transform>,
-		Option<&IsActive>,
-	)>,
-) {
+/// A frame begins: how long is it?
+#[allow(clippy::needless_pass_by_value)] // a system
+pub fn tick(time: Option<Res<Time>>, mut clock: ResMut<AnimationClock>, mut events: ResMut<AnimationEvents>) {
 	events.0.clear();
 	// A frame can be drawn without the game going on, and the game can take
 	// two steps for one frame: only the clock of the world counts.
 	let now = time.map_or(0.0, |time| time.elapsed);
 	#[allow(clippy::cast_possible_truncation)] // the time of a frame
 	let step = clock
-		.0
+		.now
 		.replace(now)
 		.map_or(0.0, |before| (now - before).max(0.0) as f32);
+	clock.step = step;
+}
+
+/// The clips the animators name are found, and those that are new start.
+#[allow(clippy::needless_pass_by_value)] // a system
+pub fn choose(
+	project: Option<Res<ProjectRes>>,
+	registry: Option<Res<AssetRegistry>>,
+	mut cache: ResMut<RigCache>,
+	mut animated: Query<(&Model, Ref<Animator>, &mut AnimatorState, Option<&IsActive>)>,
+) {
 	if project
 		.as_ref()
 		.is_some_and(|project| project.is_changed() && !project.is_added())
@@ -253,220 +204,230 @@ pub fn play(
 		project: project.as_ref().map(|project| &*project.0),
 		registry: registry.as_deref(),
 	};
-
-	for (entity, model, animator, mut state, transform, is_active) in &mut animated {
+	for (model, animator, mut state, is_active) in &mut animated {
 		if !active(is_active) {
 			continue;
 		}
+		let bound = state.model == Some(model.mesh) && state.generation == cache.generation;
+		if bound && !animator.is_changed() {
+			continue;
+		}
 		let state = &mut *state;
-		if state.model != Some(model.mesh) || state.generation != cache.generation {
-			// The clips stay where they are when a model is read again.
-			if state.model != Some(model.mesh) {
-				state.layers.clear();
-			}
-			state.rig = cache.rig(assets, model.mesh);
-			// It is not there yet: another try with the next frame.
-			state.model = (state.rig.is_some() || assets.project.is_some()).then_some(model.mesh);
-			state.generation = cache.generation;
-			for layer in &mut state.layers {
-				layer.mask.clear();
-				layer.joints.clear();
-				for playing in &mut layer.playing {
-					playing.baked = cache.clip(assets, model.mesh, playing.source, &playing.clip, playing.variant);
-					playing.sampler = Sampler::new(state.rig.as_ref().map_or(0, |rig| rig.rig.joints.len()));
-				}
-			}
-			state.moved = true;
+		if !bound {
+			bind(state, model.mesh, &mut cache, assets);
 		}
 		let Some(rig) = state.rig.clone() else {
 			continue;
 		};
-		let step = if animator.playing { step * animator.speed } else { 0.0 };
-		let still = step.abs() <= 0.0 && !animator.is_changed() && !state.moved;
-		if still {
-			continue;
-		}
-
-		choose_clips(&animator, state, &rig, |source, clip, variant| {
-			cache.clip(assets, model.mesh, source.unwrap_or(model.mesh), clip, variant)
-		});
-		let motion = go_on(entity, &animator, state, step, &mut events.0);
-		if let Some(mut transform) = transform
-			&& motion != Motion::default()
-		{
-			let way = transform.scale * motion.place.as_dvec3();
-			let way = transform.orientation.as_dquat() * way;
-			transform.position += way;
-			transform.orientation = (transform.orientation * Quat::from_rotation_y(motion.yaw)).normalize();
-		}
-		if let Err(error) = mix(&animator, state, &rig) {
-			zenith_log::warn!("{entity} is not animated any more: {error}");
-			state.rig = None;
-			continue;
-		}
-		state.fresh = true;
-		state.moved = false;
+		choose_clips(&animator, state, &rig, model.mesh, &mut cache, assets);
+		state.moved = true;
 	}
 }
 
-/// The layers of `state` become those of `animator`: a clip that is new there
+/// `state` is for the rig of `model` from now on.
+fn bind(state: &mut AnimatorState, model: AssetId, cache: &mut RigCache, assets: Assets<'_>) {
+	// The clips stay where they are when a model is read again.
+	if state.model != Some(model) {
+		state.layers.clear();
+		state.goals.clear();
+	}
+	state.rig = cache.rig(assets, model);
+	// It is not there yet: another try with the next frame.
+	state.model = (state.rig.is_some() || assets.project.is_some()).then_some(model);
+	state.generation = cache.generation;
+	let Some(rig) = &state.rig else {
+		return;
+	};
+	for layer in &mut state.layers {
+		layer.remask(rig);
+		for playing in &mut layer.playing {
+			let motion = Arc::clone(&playing.motion);
+			let clips = motion.clips();
+			let variant = playing.variant;
+			playing.rebind(rig.rig.joints.len(), |at| {
+				cache.clip(assets, model, clips.get(at)?, variant)
+			});
+		}
+	}
+}
+
+/// The layers of `state` become those of `animator`: a motion that is new there
 /// starts to fade in.
 fn choose_clips(
 	animator: &Animator,
 	state: &mut AnimatorState,
 	rig: &LoadedRig,
-	mut find: impl FnMut(Option<AssetId>, &str, Variant) -> Option<Arc<Baked>>,
+	model: AssetId,
+	cache: &mut RigCache,
+	assets: Assets<'_>,
 ) {
+	let feet = rig.feet(animator.feet.as_ref());
 	state.layers.resize_with(animator.layers.len(), LayerState::default);
 	for (layer, of) in state.layers.iter_mut().zip(&animator.layers) {
-		if layer.mask != of.mask || layer.joints.is_empty() {
-			layer.joints = masked(rig, &of.mask);
-			layer.mask.clone_from(&of.mask);
-		}
+		layer.cover_as(
+			rig,
+			&Cover {
+				weight: of.weight,
+				weight_fade: of.weight_fade,
+				additive: of.additive,
+				model_space: of.model_space,
+				mask: of.mask.clone(),
+			},
+		);
 		let variant = match (of.additive, animator.root_motion) {
 			(true, _) => Variant::Additive,
 			(false, true) => Variant::InPlace,
 			(false, false) => Variant::Plain,
 		};
-		let source = of.source.or(state.model);
 		if let Some(newest) = layer.playing.last_mut()
-			&& newest.clip == of.clip
-			&& (Some(newest.source) == source || newest.clip.is_empty())
+			&& of.is_playing(&newest.motion)
 		{
 			newest.speed = of.speed;
-			newest.looping = of.looping;
+			newest.set_looping(of.looping);
 			if newest.variant != variant {
 				newest.variant = variant;
-				newest.baked = (!of.clip.is_empty())
-					.then(|| find(of.source, &of.clip, variant))
-					.flatten();
+				let motion = Arc::clone(&newest.motion);
+				let clips = motion.clips();
+				newest.rebind(rig.rig.joints.len(), |at| {
+					cache.clip(assets, model, clips.get(at)?, variant)
+				});
 			}
 			continue;
 		}
-		let Some(source) = source else {
-			continue;
-		};
-		let baked = (!of.clip.is_empty())
-			.then(|| find(of.source, &of.clip, variant))
-			.flatten();
-		layer.playing.push(Playing {
-			time: match &baked {
-				Some(baked) if animator.speed * of.speed < 0.0 => baked.duration,
-				_ => 0.0,
-			},
-			clip: of.clip.clone(),
-			source,
-			variant,
-			baked,
-			sampler: Sampler::new(rig.rig.joints.len()),
-			pose: Pose::default(),
-			age: 0.0,
-			// The first one is there at once.
-			fade: if layer.playing.is_empty() { 0.0 } else { of.fade },
-			speed: of.speed,
-			looping: of.looping,
+		let mut playing = begin(of.plays(), variant, of, rig, model, feet, cache, assets);
+		playing.speed = of.speed;
+		if let Some(before) = layer.newest().filter(|before| of.in_step && !before.is_empty()) {
+			playing.in_step_with(before);
+		} else if animator.speed * of.speed < 0.0 {
+			playing.seek_ratio(1.0);
+		}
+		layer.start(playing, of.fade);
+	}
+}
+
+/// `motion`, ready to be played from its start.
+#[allow(clippy::too_many_arguments)]
+fn begin(
+	motion: Motion,
+	variant: Variant,
+	of: &Layer,
+	rig: &LoadedRig,
+	model: AssetId,
+	feet: Option<[usize; 2]>,
+	cache: &mut RigCache,
+	assets: Assets<'_>,
+) -> Playing {
+	// Only what is mixed with others has to know its steps.
+	let steps = of.in_step || !matches!(motion, Motion::Clip(_));
+	let parts = motion
+		.clips()
+		.into_iter()
+		.map(|clip| {
+			let baked = cache.clip(assets, model, clip, variant);
+			let found = match (&baked, feet) {
+				(Some(baked), Some(feet)) if steps && clip.steps.is_empty() && variant != Variant::Additive => {
+					baked.steps(&rig.skeleton, &rig.rig.root, feet)
+				}
+				_ => clip.steps.clone(),
+			};
+			Part::new(baked, clip.speed, &found, rig.rig.joints.len())
+		})
+		.collect();
+	Playing::new(Arc::new(motion), variant, parts, of.looping)
+}
+
+/// The time goes on and the poses of the clips are mixed.
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // a system
+pub fn go_on(
+	clock: Res<AnimationClock>,
+	mut animated: Query<(
+		Entity,
+		&Animator,
+		&mut AnimatorState,
+		Option<&mut Transform>,
+		Option<&IsActive>,
+	)>,
+) {
+	let step = clock.step;
+	animated
+		.par_iter_mut()
+		.for_each(|(entity, animator, mut state, transform, is_active)| {
+			if !active(is_active) {
+				return;
+			}
+			let state = &mut *state;
+			let Some(rig) = state.rig.clone() else {
+				return;
+			};
+			let step = if animator.playing { step * animator.speed } else { 0.0 };
+			if step.abs() <= 0.0 && !state.moved {
+				return;
+			}
+			let moved = advance(animator, state, step);
+			if let Some(mut transform) = transform
+				&& moved != Moved::default()
+			{
+				let way = transform.scale * moved.place.as_dvec3();
+				let way = transform.orientation.as_dquat() * way;
+				transform.position += way;
+				transform.orientation = (transform.orientation * Quat::from_rotation_y(moved.yaw)).normalize();
+			}
+			if let Err(error) = mix(state, &rig) {
+				zenith_log::warn!("{entity} is not animated any more: {error}");
+				state.rig = None;
+				return;
+			}
+			state.fresh = true;
+			state.moved = false;
 		});
-	}
-}
-
-/// The weight of each joint for a mask; nothing for all of them.
-fn masked(rig: &LoadedRig, mask: &[String]) -> Vec<f32> {
-	if mask.is_empty() {
-		return Vec::new();
-	}
-	let mut weights: Vec<f32> = Vec::with_capacity(rig.rig.joints.len());
-	for joint in &rig.rig.joints {
-		let above = joint
-			.parent
-			.and_then(|parent| weights.get(parent))
-			.is_some_and(|weight| *weight > 0.0);
-		weights.push(if above || mask.contains(&joint.name) { 1.0 } else { 0.0 });
-	}
-	weights
-}
-
-/// `time` after `step` seconds, and how often it went over the end of the clip
-/// (under 0: over the start).
-fn after(time: f32, step: f32, duration: f32, looping: bool) -> (f32, i32) {
-	let next = time + step;
-	if duration <= 0.0 {
-		return (0.0, 0);
-	}
-	if !looping {
-		return (next.clamp(0.0, duration), 0);
-	}
-	#[allow(clippy::cast_possible_truncation)] // as many loops as fit in a frame
-	let loops = (next / duration).floor() as i32;
-	(next.rem_euclid(duration).min(duration), loops)
 }
 
 /// The clips go on by `step` seconds. Returns the way the entity goes.
-fn go_on(
-	entity: Entity,
-	animator: &Animator,
-	state: &mut AnimatorState,
-	step: f32,
-	events: &mut Vec<AnimationEvent>,
-) -> Motion {
-	let mut motion = Motion::default();
-	for (layer, of) in state.layers.iter_mut().zip(&animator.layers) {
-		for playing in &mut layer.playing {
-			playing.age += step.abs();
-		}
-		// What is covered fully is gone.
-		if let Some(top) = layer.playing.iter().rposition(|playing| playing.presence() >= 1.0) {
-			layer.playing.drain(..top);
-		}
-		let shares = layer.shares();
-		let mut of_layer = Motion::default();
-		let newest = layer.playing.len().saturating_sub(1);
-		for (at, (playing, share)) in layer.playing.iter_mut().zip(shares).enumerate() {
-			let Some(baked) = &playing.baked else {
-				continue;
-			};
-			let before = playing.time;
-			let (time, loops) = after(before, step * playing.speed, baked.duration, playing.looping);
-			playing.time = time;
-			if playing.variant == Variant::InPlace {
-				let way = baked.travel(before, time, loops);
-				of_layer.place += way.place * share;
-				of_layer.yaw = way.yaw.mul_add(share, of_layer.yaw);
-			}
-			if at == newest {
-				let told = animator.events.iter().filter(|event| {
-					event.clip == playing.clip && is_passed(event.time, before, time, loops, step * playing.speed)
-				});
-				events.extend(told.map(|event| AnimationEvent {
-					entity,
-					clip: event.clip.clone(),
-					name: event.name.clone(),
-				}));
-			}
-		}
+fn advance(animator: &Animator, state: &mut AnimatorState, step: f32) -> Moved {
+	let mut moved = Moved::default();
+	let happened = &mut state.happened;
+	for layer in &mut state.layers {
+		let of_layer = layer.go_on(
+			step,
+			|name| animator.get(name),
+			|clip, passed, at_end| {
+				let told = animator
+					.events
+					.iter()
+					.filter(|event| event.clip == clip.clip && is_passed(event.time, passed, at_end));
+				happened.extend(told.map(|event| (event.clip.clone(), event.name.clone())));
+			},
+		);
 		// A layer for a part of the body does not carry it away.
-		if !of.additive && layer.joints.is_empty() && layer.playing.iter().any(|playing| playing.baked.is_some()) {
-			let weight = of.weight.clamp(0.0, 1.0);
-			motion = Motion {
-				place: motion.place.lerp(of_layer.place, weight),
-				yaw: (of_layer.yaw - motion.yaw).mul_add(weight, motion.yaw),
+		if layer.carries() {
+			let weight = layer.weight();
+			moved = Moved {
+				place: moved.place.lerp(of_layer.place, weight),
+				yaw: (of_layer.yaw - moved.yaw).mul_add(weight, moved.yaw),
 			};
 		}
 	}
-	motion
+	moved
 }
 
-/// Whether a clip that went from `before` to `now` went over `moment`: from
-/// the first (with it) to the second (without it).
-fn is_passed(moment: f32, before: f32, now: f32, loops: i32, step: f32) -> bool {
+/// Whether a clip went over `moment`: from where it was (with it) to where it
+/// is (without it, but at the end of a clip that stops there).
+fn is_passed(moment: f32, passed: Passed, at_end: bool) -> bool {
+	let Passed {
+		before,
+		now,
+		loops,
+		step,
+	} = passed;
 	if step > 0.0 {
 		match loops {
-			0 => moment >= before && moment < now,
+			0 => moment >= before && (moment < now || at_end && before < now && moment <= now),
 			1 => moment >= before || moment < now,
 			_ => true,
 		}
 	} else if step < 0.0 {
 		match loops {
-			0 => moment <= before && moment > now,
+			0 => moment <= before && (moment > now || at_end && before > now && moment >= now),
 			-1 => moment <= before || moment > now,
 			_ => true,
 		}
@@ -476,106 +437,40 @@ fn is_passed(moment: f32, before: f32, now: f32, loops: i32, step: f32) -> bool 
 }
 
 /// Reads the poses of the clips and mixes them.
-fn mix(animator: &Animator, state: &mut AnimatorState, rig: &LoadedRig) -> zenith_error::ZResult<()> {
-	for playing in state.layers.iter_mut().flat_map(|layer| &mut layer.playing) {
-		if let Some(baked) = &playing.baked {
-			baked.sample(&mut playing.sampler, playing.time, &mut playing.pose)?;
-		}
+fn mix(state: &mut AnimatorState, rig: &LoadedRig) -> zenith_error::ZResult<()> {
+	for layer in &mut state.layers {
+		layer.sample()?;
 	}
-
-	let joints = rig.rig.joints.len();
-	// How much of each joint the layers above leave over.
-	let mut left = vec![1.0_f32; joints];
-	let mut covering: Vec<ozz::Layer<'_>> = Vec::new();
-	let mut added: Vec<ozz::Layer<'_>> = Vec::new();
-	// All joints have the same weights: the library has a faster way.
-	let even = state.layers.iter().all(|layer| layer.joints.is_empty());
-	for (layer, of) in state.layers.iter().zip(&animator.layers).rev() {
-		let weight = of.weight.clamp(0.0, 1.0);
-		let shares = layer.shares();
-		let mut covered = 0.0;
-		for (playing, share) in layer.playing.iter().zip(shares) {
-			if playing.baked.is_none() || share * weight <= 0.0 {
-				continue;
-			}
-			let of_joint = |joint: usize| layer.joints.get(joint).copied().unwrap_or(1.0);
-			if of.additive {
-				added.push(ozz::Layer {
-					pose: &playing.pose,
-					weight: share * weight,
-					joints: (!layer.joints.is_empty()).then(|| layer.joints.clone()),
-				});
-				continue;
-			}
-			covered += share;
-			covering.push(if even {
-				ozz::Layer {
-					pose: &playing.pose,
-					weight: share * weight * left.first().copied().unwrap_or(1.0),
-					joints: None,
-				}
-			} else {
-				ozz::Layer {
-					pose: &playing.pose,
-					weight: share * weight,
-					joints: Some(left.iter().enumerate().map(|(at, left)| left * of_joint(at)).collect()),
-				}
-			});
-		}
-		if !of.additive {
-			for (at, left) in left.iter_mut().enumerate() {
-				*left *= (covered * weight).mul_add(-layer.joints.get(at).copied().unwrap_or(1.0), 1.0);
-			}
-		}
-	}
-	// What is added is added from the first layer up.
-	added.reverse();
-	rig.skeleton.blend(&covering, &added, &mut state.mixed)?;
-
+	layers::mix(rig, &state.layers, &mut state.mixed)?;
 	state.morphs.clear();
 	for (target, morph) in rig.rig.morphs.iter().enumerate() {
-		let mut value = morph.rest;
-		for (layer, of) in state.layers.iter().zip(&animator.layers) {
-			value = mix_morph(layer, of, target, value, morph.rest);
-		}
+		let value = state
+			.layers
+			.iter()
+			.fold(morph.rest, |below, layer| layer.morph(target, below, morph.rest));
 		state.morphs.push(value);
 	}
 	Ok(())
 }
 
-/// How much the morph target `target` is on with `layer` over `below`.
-fn mix_morph(layer: &LayerState, of: &Layer, target: usize, below: f32, rest: f32) -> f32 {
-	let tracks: Vec<_> = layer
-		.playing
-		.iter()
-		.map(|playing| playing.baked.as_ref().and_then(|baked| baked.morphs.get(&target)))
-		.collect();
-	if tracks.iter().all(Option::is_none) {
-		return below;
-	}
-	let weight = of.weight.clamp(0.0, 1.0);
-	let mut value = 0.0;
-	for ((playing, share), track) in layer.playing.iter().zip(layer.shares()).zip(tracks) {
-		let line = |a: f32, b: f32, t: f32| (b - a).mul_add(t, a);
-		let now = track.and_then(|keys| sample(keys, playing.time, line));
-		let first = track.and_then(|keys| keys.first()).map_or(0.0, |(_, value)| *value);
-		let now = if of.additive {
-			now.map_or(0.0, |now| now - first)
-		} else {
-			now.unwrap_or(rest)
-		};
-		value = share.mul_add(now, value);
-	}
-	if of.additive {
-		value.mul_add(weight, below)
-	} else {
-		(value - below).mul_add(weight, below)
+/// What happened on all threads is told in one place.
+pub fn tell(mut events: ResMut<AnimationEvents>, mut animated: Query<(Entity, &mut AnimatorState)>) {
+	for (entity, mut state) in &mut animated {
+		if !state.happened.is_empty() {
+			events.0.extend(
+				state
+					.happened
+					.drain(..)
+					.map(|(clip, name)| AnimationEvent { entity, clip, name }),
+			);
+		}
 	}
 }
 
 /// The mixed poses are bent to the goals and go to the renderer.
-#[allow(clippy::needless_pass_by_value)] // a system
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // a system
 pub fn pose(
+	clock: Res<AnimationClock>,
 	mut animated: Query<(
 		&mut AnimatorState,
 		&mut Skeleton,
@@ -584,133 +479,118 @@ pub fn pose(
 		Placed,
 		Option<&IsActive>,
 	)>,
+	goals: Query<&Ik, With<AnimatorState>>,
 	named: Query<(Entity, &Name, Placed, Option<&IsActive>)>,
 	places: Places,
 ) {
-	for (mut state, mut skeleton, mut out, ik, placed, is_active) in &mut animated {
-		if !active(is_active) {
-			continue;
-		}
-		let Some(rig) = state.rig.clone() else {
-			// The model is drawn as it is.
-			if !out.bones.is_empty() || !out.morphs.is_empty() {
-				*out = ModelPose::default();
-				*skeleton = Skeleton::default();
+	let step = clock.step;
+	let targets = targets(&goals, &named, &places);
+	animated
+		.par_iter_mut()
+		.for_each(|(mut state, mut skeleton, mut out, ik, placed, is_active)| {
+			if !active(is_active) {
+				return;
 			}
-			continue;
-		};
-		let goals = ik.map_or(&[][..], |ik| &ik.goals);
-		if !state.fresh && goals.is_empty() {
-			continue;
-		}
-		state.fresh = false;
-
-		let mut joints = Vec::new();
-		let mut local = None;
-		let mut bent = rig.skeleton.to_model(&state.mixed, &rig.rig.root, &mut joints);
-		if !goals.is_empty() {
-			let place = places.of(placed);
-			let back = place.linear.inverse();
-			let pose = local.insert(state.mixed.clone());
-			for goal in goals {
-				let target = match &goal.target {
-					Target::Place(target) => *target,
-					Target::Named(name) => {
-						let target = named
-							.iter()
-							.filter(|(_, of, _, is_active)| of.name == *name && active(*is_active))
-							.min_by_key(|(entity, ..)| *entity);
-						let Some((_, _, target, _)) = target else {
-							continue;
-						};
-						places.of(target).position
-					}
-				};
-				let target = (back * (target - place.position)).as_vec3();
-				if target.is_finite()
-					&& bend(
-						&rig,
-						pose,
-						&joints,
-						&goal.joint,
-						goal.kind,
-						target,
-						goal.weight.clamp(0.0, 1.0),
-					) {
-					bent = bent.and_then(|()| rig.skeleton.to_model(pose, &rig.rig.root, &mut joints));
+			let state = &mut *state;
+			let Some(rig) = state.rig.clone() else {
+				// The model is drawn as it is.
+				if !out.bones.is_empty() || !out.morphs.is_empty() {
+					*out = ModelPose::default();
+					*skeleton = Skeleton::default();
 				}
-			}
-		}
-		if let Err(error) = bent {
-			zenith_log::warn!("A pose cannot be made: {error}");
-			continue;
-		}
-
-		// The renderer sees that nothing moved by the pose being the same one.
-		if out.bones.len() != rig.rig.bones.len()
-			|| skeleton.joints != joints
-			|| *out.morphs != *state.morphs
-			|| !skeleton.rig.as_ref().is_some_and(|before| Arc::ptr_eq(before, &rig))
-		{
-			*out = ModelPose {
-				bones: rig.rig.bones.iter().map(|bone| bone.matrix(&joints)).collect(),
-				morphs: state.morphs.as_slice().into(),
+				return;
 			};
-			skeleton.joints = joints;
-			skeleton.rig = Some(rig);
-		}
-	}
+			let goals = ik.map_or(&[][..], |ik| &ik.goals);
+			if !state.fresh && goals.is_empty() {
+				return;
+			}
+			state.fresh = false;
+
+			let joints = match bend(state, &rig, goals, &targets, placed, &places, step) {
+				Ok(joints) => joints,
+				Err(error) => {
+					zenith_log::warn!("A pose cannot be made: {error}");
+					return;
+				}
+			};
+			// The renderer sees that nothing moved by the pose being the same
+			// one.
+			if out.bones.len() != rig.rig.bones.len()
+				|| skeleton.joints != joints
+				|| *out.morphs != *state.morphs
+				|| !skeleton.rig.as_ref().is_some_and(|before| Arc::ptr_eq(before, &rig))
+			{
+				*out = ModelPose {
+					bones: rig.rig.bones.iter().map(|bone| bone.matrix(&joints)).collect(),
+					morphs: state.morphs.as_slice().into(),
+				};
+				skeleton.joints = joints;
+				skeleton.rig = Some(rig);
+			}
+		});
 }
 
-/// Turns the joints of `pose` for a goal. `false`: nothing to turn.
-fn bend(
-	rig: &LoadedRig,
-	pose: &mut Pose,
-	joints: &[Mat4],
-	joint: &str,
-	kind: GoalKind,
-	target: Vec3,
-	weight: f32,
-) -> bool {
-	let Some(end) = rig.joint(joint) else {
-		return false;
-	};
-	let at = |joint: usize| joints.get(joint).copied().unwrap_or_default();
-	match kind {
-		GoalKind::Reach { pole, soften } => {
-			let Some((middle, start)) = rig.rig.joints[end]
-				.parent
-				.and_then(|middle| Some((middle, rig.rig.joints[middle].parent?)))
-			else {
-				return false;
-			};
-			let turns = ozz::reach(&Reach {
-				start: at(start),
-				middle: at(middle),
-				end: at(end),
-				target,
-				pole: Vec3::from_array(pole),
-				soften,
-				weight,
-			});
-			let Some((of_start, of_middle)) = turns else {
-				return false;
-			};
-			pose.turn(start, of_start);
-			pose.turn(middle, of_middle);
-		}
-		GoalKind::Look { forward, up } => {
-			let Some(turn) = ozz::look(&Look {
-				joint: at(end),
-				target,
-				forward: Vec3::from_array(forward),
-				up: Vec3::from_array(up),
-				weight,
-			}) else {
-				return false;
-			};
-			pose.turn(end, turn);
+/// Where the entities are that goals name, by their name.
+fn targets(
+	goals: &Query<&Ik, With<AnimatorState>>,
+	named: &Query<(Entity, &Name, Placed, Option<&IsActive>)>,
+	places: &Places,
+) -> HashMap<String, DVec3> {
+	let mut wanted: HashMap<&str, Option<(Entity, DVec3)>> = HashMap::new();
+	for goal in goals.iter().flat_map(|ik| &ik.goals) {
+		if let Target::Named(name) = &goal.target {
+			wanted.insert(name, None);
 		}
 	}
-	true
+	if wanted.is_empty() {
+		return HashMap::new();
+	}
+	for (entity, name, placed, is_active) in named {
+		if let Some(found) = wanted.get_mut(name.name.as_str())
+			&& active(is_active)
+			&& found.is_none_or(|(first, _)| entity < first)
+		{
+			*found = Some((entity, places.of(placed).position));
+		}
+	}
+	wanted
+		.into_iter()
+		.filter_map(|(name, found)| Some((name.to_string(), found?.1)))
+		.collect()
+}
+
+/// The mixed pose of `state`, bent to `goals`: the joints in the space of the
+/// model.
+fn bend(
+	state: &mut AnimatorState,
+	rig: &LoadedRig,
+	goals: &[crate::Goal],
+	targets: &HashMap<String, DVec3>,
+	placed: <Placed as bevy_ecs::query::QueryData>::Item<'_, '_>,
+	places: &Places,
+	step: f32,
+) -> zenith_error::ZResult<Vec<Mat4>> {
+	if goals.is_empty() {
+		state.goals.clear();
+		let mut joints = Vec::new();
+		rig.skeleton.to_model(&state.mixed, &rig.rig.root, &mut joints)?;
+		return Ok(joints);
+	}
+	let mut bent = Bent::new(rig, state.mixed.clone())?;
+	let place = places.of(placed);
+	let back = place.linear.inverse();
+	state.goals.resize(goals.len(), GoalState::default());
+	for (goal, state) in goals.iter().zip(&mut state.goals) {
+		let target = match &goal.target {
+			Target::Place(target) => Some(*target),
+			Target::Named(name) => targets.get(name).copied(),
+		};
+		let target = target
+			.map(|target| (back * (target - place.position)).as_vec3())
+			.filter(|target| target.is_finite());
+		if let Some((target, weight)) = state.follow(target, goal.weight, goal.fade, step) {
+			ik::meet(&mut bent, state, &goal.joint, &goal.kind, target, weight, step)?;
+		}
+	}
+	Ok(bent.joints)
 }

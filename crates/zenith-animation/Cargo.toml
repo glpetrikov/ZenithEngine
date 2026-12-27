@@ -10,6 +10,8 @@ categories.workspace = true
 
 [dependencies]
 bevy_ecs = { workspace = true }
+# The threads bevy_ecs works on, which have to be there before it does.
+bevy_tasks = "0.20.1"
 glam = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 half = "2.7.1"
@@ -20,6 +22,7 @@ half = "2.7.1"
 ozz-animation-rs = { version = "0.12.0", git = "https://github.com/SlimeYummy/ozz-animation-rs", rev = "cbb96dc3fac8ff5cc034325d18cd4fcf12aae133", default-features = false }
 # The `glam` of ozz, which is older than ours.
 ozz_glam = { package = "glam", version = "0.33" }
+ozz_glam_ext = { package = "glam-ext", version = "0.4" }
 
 zenith_components = { version = "0.1.0", path = "../zenith_components" }
 zenith_error = { version = "0.1.0", path = "../zenith_error" }
@@ -32,10 +35,10 @@ zenith_world = { version = "0.1.0", path = "../zenith_world" }
 zenith-renderer = { version = "0.1.0", path = "../zenith-renderer" }
 
 [dev-dependencies]
+serde_json = "1.0.151"
 # The tests that draw share the helpers of the renderer's.
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 pollster = "1.0.1"
-serde_json = "1.0.151"
 tempfile = "3"
 zenith_filesystem = { version = "0.1.0", path = "../zenith_filesystem" }
 
