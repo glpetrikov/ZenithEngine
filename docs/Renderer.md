@@ -80,15 +80,40 @@ final grade) is part of the plan.
   `half_size`, `probes`. A changed room is photographed again when `Refresh` gets
   another number. The views of a probe are drawn by `probe_graph.json`. What light
   goes through looks at the probes itself (not at the screen), with no link in the graph.
-- **Lens flare (stage 42).** `lens_flare` draws what the sun does between the lenses:
-  polygons in the shape of the aperture, two red rings, pieces of a rainbow and a glow, on
-  the line from the sun through the middle. It fades when something is before the sun and
-  when the sun leaves the picture. Put it after `bloom`, with `depth` linked; after
-  `local_exposure` link `exposure` as well. Params: `intensity` (0 is off), `ghosts`,
-  `rings`, `rainbows`, `glow` (how bright each is), `blades` (7), `rotation`, `size`,
-  `fade` (how softly it goes out behind an edge). Only the sun has it (the
-  directional light that casts the shadow, or the first): for lamps there are the ghosts
-  of `bloom` (`flare_intensity`, off by default). It is in no built-in graph; the house has it.
+- **Lens flare (stage 42).** `lens_flare` draws what the sun does between the lenses. Put
+  it after `bloom`, with `depth` linked; after `local_exposure` link `exposure` as well.
+  Params: `intensity` (0 is off), `size`, `fade` (how softly it goes out behind an edge),
+  `clouds` (0 to 1), `dirt` (0 is a clean lens), `dirt_size` (how far from the sun it is
+  lit), `dirt_picture` (an image asset; empty is the dirt of the engine) and `elements`,
+  the list the flare is made of. Without it there is a standard one. The editor does not
+  edit lists yet: write it in the file of the graph.
+
+  ```json
+  "elements": [
+    { "type": "spot", "size": 0.5, "softness": 0.6, "color": [1, 0.7, 0.4, 1], "brightness": 8 },
+    { "type": "polygon", "place": 1.3, "size": 0.05, "sides": 6, "softness": 0.4 }
+  ]
+  ```
+
+  | Field | What it is |
+  | --- | --- |
+  | `type` | `polygon`, `circle`, `spot` (no edge), `ring`, `streak`, `picture` |
+  | `place` | on the line: 0 the sun, 1 the middle of the picture, 2 across from the sun |
+  | `aside` | how far beside the line |
+  | `size` | the radius (of a streak half of its length), as a share of the height |
+  | `color`, `brightness` | 1 is white paper in the light of the sun |
+  | `softness` | 0 to 1, how much of it is a soft edge |
+  | `sides`, `rotation` | of a polygon; the rotation in degrees, of anything but a ring |
+  | `hollow` | 0 to 1, how much darker the middle of a polygon or a circle is |
+  | `width` | how thick a ring or a streak is, as a share of its size |
+  | `picture` | the path of an image asset; its bright parts give light |
+
+  It goes out behind walls and at the edge of the picture by itself. For clouds, fog and
+  glass put in two `sun_probe`: one that reads the `color` of `sky`, linked to `sun_in_sky`,
+  and one after the fog (or `resolved_color` of `resolve`), linked to `sun_seen`. With
+  `sun_in_sky` a sky with no sun drawn in it has no flare. Only the sun has it (the
+  directional light that casts the shadow, or the first): for lamps there are the ghosts of
+  `bloom` (`flare_intensity`, off by default). It is in no built-in graph; the house has it.
 - **The shadow of glass (stage 42).** `shadow` in the `transmission` of a material, 0 to
   1, says how dark it is: 0 (the default) for a pane, 1 for a ball or a bottle, whose
   shadow is dark but for a light spot where the surface faces the light. It needs a

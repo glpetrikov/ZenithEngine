@@ -356,7 +356,7 @@ pub enum PassCategory {
 }
 
 /// The type of a parameter: what the editor shows a widget for.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ParamType {
 	Bool,
 	Int,
@@ -368,6 +368,9 @@ pub enum ParamType {
 	Color,
 	Enum(Vec<Name>),
 	String,
+	/// A list of things that each have these parameters: in the file an array
+	/// of objects.
+	List(Vec<ParamDesc>),
 }
 
 /// An `f32` as the `f64` with the same shortest decimal form, so that
@@ -388,6 +391,7 @@ pub enum ParamValue {
 	Color([f32; 4]),
 	Enum(String),
 	String(String),
+	List(Vec<ParamMap>),
 }
 
 impl ParamValue {
@@ -415,6 +419,7 @@ impl ParamValue {
 					.then(|| Self::Enum(value.to_owned()))?
 			}
 			ParamType::String => Self::String(json.as_str()?.to_owned()),
+			ParamType::List(fields) => list_from_json(fields, json, "", &mut Vec::new())?,
 		})
 	}
 
@@ -428,8 +433,30 @@ impl ParamValue {
 			Self::Vec3(values) => values.iter().map(|&v| short_f64(v)).collect(),
 			Self::Vec4(values) | Self::Color(values) => values.iter().map(|&v| short_f64(v)).collect(),
 			Self::Enum(value) | Self::String(value) => Value::String(value.clone()),
+			Self::List(items) => {
+				let object = |item: &ParamMap| {
+					let fields = item.values.iter();
+					Value::Object(fields.map(|(name, value)| (name.clone(), value.to_json())).collect())
+				};
+				items.iter().map(object).collect()
+			}
 		}
 	}
+}
+
+/// The items of a list; what is wrong in one is put into `warnings`, and is its
+/// default. `None`: `json` is not an array of objects.
+fn list_from_json(fields: &[ParamDesc], json: &Value, name: &str, warnings: &mut Vec<String>) -> Option<ParamValue> {
+	let items = json.as_array()?.iter().enumerate();
+	let items = items.map(|(i, item)| {
+		Some(ParamMap::of(
+			fields,
+			item.as_object()?,
+			&format!("{name}[{i}]"),
+			warnings,
+		))
+	});
+	Some(ParamValue::List(items.collect::<Option<_>>()?))
 }
 
 /// A parameter of a pass.
@@ -490,6 +517,14 @@ impl ParamDesc {
 
 	pub fn string(name: impl Into<Name>, default: impl Into<String>) -> Self {
 		Self::new(name, ParamType::String, ParamValue::String(default.into()))
+	}
+
+	/// A list of things with the parameters `fields`; `default` is written as
+	/// in the file of a graph.
+	pub fn list(name: impl Into<Name>, fields: Vec<Self>, default: &Value) -> Self {
+		let ty = ParamType::List(fields);
+		let default = ParamValue::from_json(&ty, default).unwrap_or_else(|| ParamValue::List(Vec::new()));
+		Self::new(name, ty, default)
 	}
 
 	/// One of `variants`; `default` must be one of them.
@@ -567,16 +602,36 @@ impl ParamMap {
 	/// parameter the pass does not have) is said in the returned warnings.
 	pub fn resolve(desc: &PassDesc, json: &serde_json::Map<String, Value>) -> (Self, Vec<String>) {
 		let mut warnings = Vec::new();
+		let values = Self::of(&desc.params, json, &desc.type_name, &mut warnings);
+		(values, warnings)
+	}
+
+	/// The values of `json` for `params`; `owner` is who has them, for the
+	/// warnings.
+	fn of(
+		params: &[ParamDesc],
+		json: &serde_json::Map<String, Value>,
+		owner: &str,
+		warnings: &mut Vec<String>,
+	) -> Self {
 		let mut values = BTreeMap::new();
-		for param in &desc.params {
+		for param in params {
 			let value = json.get(param.name.as_ref()).map_or_else(
 				|| param.default.clone(),
 				|json| {
-					let value = ParamValue::from_json(&param.ty, json).map(|value| param.clamp(value));
+					let value = if let ParamType::List(fields) = &param.ty {
+						list_from_json(fields, json, &param.name, warnings)
+					} else {
+						ParamValue::from_json(&param.ty, json).map(|value| param.clamp(value))
+					};
 					value.unwrap_or_else(|| {
+						let wanted = match &param.ty {
+							ParamType::List(_) => "list of objects".to_owned(),
+							ty => format!("{ty:?}"),
+						};
 						warnings.push(format!(
-							"the parameter {:?} is {json}, not a {:?}: the default is used",
-							param.name, param.ty
+							"{owner}: the parameter {:?} is {json}, not a {wanted}: the default is used",
+							param.name
 						));
 						param.default.clone()
 					})
@@ -585,11 +640,11 @@ impl ParamMap {
 			values.insert(param.name.to_string(), value);
 		}
 		for name in json.keys() {
-			if desc.param_named(name).is_none() {
-				warnings.push(format!("{} has no parameter {name:?}", desc.type_name));
+			if !params.iter().any(|param| param.name == *name) {
+				warnings.push(format!("{owner} has no parameter {name:?}"));
 			}
 		}
-		(Self { values }, warnings)
+		Self { values }
 	}
 
 	pub fn get(&self, name: &str) -> Option<&ParamValue> {
@@ -633,6 +688,14 @@ impl ParamMap {
 	}
 
 	/// An `Enum` or a `String`.
+	/// The things in a list.
+	pub fn list(&self, name: &str) -> Option<&[Self]> {
+		match self.get(name)? {
+			ParamValue::List(items) => Some(items),
+			_ => None,
+		}
+	}
+
 	pub fn str(&self, name: &str) -> Option<&str> {
 		match self.get(name)? {
 			ParamValue::Enum(value) | ParamValue::String(value) => Some(value),
@@ -867,6 +930,41 @@ mod tests {
 		assert_eq!(params.str("operator"), Some("aces"));
 		assert_eq!(params.vec4("tint"), Some([1.0; 4]));
 		assert_eq!(warnings.len(), 3, "{warnings:?}");
+	}
+
+	#[test]
+	fn a_list_has_things_with_parameters_of_their_own() {
+		let fields = vec![
+			ParamDesc::float("size", 1.0).range(0.0, 2.0),
+			ParamDesc::enumeration("type", &["circle", "ring"], "circle"),
+		];
+		let desc = PassDesc::new("test.shapes", "Shapes", PassCategory::Post).param(ParamDesc::list(
+			"shapes",
+			fields,
+			&json!([{ "type": "ring" }]),
+		));
+		let read = |json: Value| ParamMap::resolve(&desc, &object(&json));
+		let (params, warnings) = read(json!({}));
+		assert_eq!(warnings, Vec::<String>::new());
+		let shapes = params.list("shapes").unwrap_or_default();
+		assert_eq!(shapes.len(), 1);
+		assert_eq!(shapes[0].str("type"), Some("ring"));
+
+		let (params, warnings) = read(json!({ "shapes": [{ "size": 5 }, { "type": "star", "far": 1 }] }));
+		let shapes = params.list("shapes").unwrap_or_default();
+		assert_eq!(shapes.len(), 2);
+		assert_eq!(shapes[0].float("size"), Some(2.0), "clamped");
+		assert_eq!(shapes[1].str("type"), Some("circle"), "the default");
+		assert_eq!(warnings.len(), 2, "{warnings:?}");
+		assert!(warnings.iter().all(|text| text.contains("shapes[1]")), "{warnings:?}");
+		// As the file has it, and back.
+		let value = params.get("shapes").cloned().unwrap_or(ParamValue::Bool(false));
+		let ty = &desc.params[0].ty;
+		assert_eq!(ParamValue::from_json(ty, &value.to_json()), Some(value));
+
+		let (params, warnings) = read(json!({ "shapes": 3 }));
+		assert_eq!(params.list("shapes").map(<[_]>::len), Some(1), "the default");
+		assert_eq!(warnings.len(), 1);
 	}
 
 	#[test]

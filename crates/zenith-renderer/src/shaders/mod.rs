@@ -103,6 +103,7 @@ pub const FILM: &str = "Zenith/film";
 /// Bloom and lens effects.
 pub const BLOOM: &str = "Zenith/bloom";
 pub const LENS_FLARE: &str = "Zenith/lens_flare";
+pub const SUN_PROBE: &str = "Zenith/sun_probe";
 /// Automatic exposure (compute).
 pub const AUTO_EXPOSURE: &str = "Zenith/auto_exposure";
 /// The debug picture of the grid of lights.
@@ -139,7 +140,7 @@ pub const COMPRESS_SOURCE: &str = include_str!("compress.wesl");
 pub const MAGENTA: &str = "Zenith/magenta";
 
 /// The engine's copies, by name.
-pub const ENGINE: [(&str, &str); 57] = [
+pub const ENGINE: [(&str, &str); 58] = [
 	(COMMON, include_str!("common.wesl")),
 	(BRDF, include_str!("brdf.wesl")),
 	(SURFACE, include_str!("surface.wesl")),
@@ -171,6 +172,7 @@ pub const ENGINE: [(&str, &str); 57] = [
 	(AUTO_EXPOSURE, include_str!("auto_exposure.wesl")),
 	(BLOOM, include_str!("bloom.wesl")),
 	(LENS_FLARE, include_str!("lens_flare.wesl")),
+	(SUN_PROBE, include_str!("sun_probe.wesl")),
 	(FXAA, include_str!("fxaa.wesl")),
 	(SMAA, include_str!("smaa.wesl")),
 	(CMAA2, include_str!("cmaa2.wesl")),

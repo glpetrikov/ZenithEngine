@@ -1339,16 +1339,32 @@ only be turned on by editing JSON.
 
 42. **Lens flares, and what was seen beside them.** *Done.* The ghosts of `zenith.bloom`
     were there, but switched off (`flare_intensity` 0), and they are blurred copies of what
-    is bright, not polygons. The new node `zenith.lens_flare` draws the flare of the sun:
-    nine polygons with as many sides as the aperture has blades (7), two red rings in
-    pieces, four short rainbows and a glow; no rays. A list of shapes in `lens_flare.rs`, each
-    a square over the picture; how bright it is comes from the light of the sun. The vertex
-    shader looks at 64 places of the depth in a small disc around the sun, so the flare goes
-    out softly behind a wall and at the edge of the picture; with no sun in the picture the
-    node does nothing. Checked: `tests/lens_flare.rs` (the line, the wall, the edge, 5 to 8
-    blades, the colors) and by eye in the yard of the house (`pictures/house/42-flare.png`).
-    Limits: clouds, fog and glass before the sun do not dim it; the sun just outside of the
-    picture makes none; what it costs was not measured.
+    is bright, not polygons. The new node `zenith.lens_flare` draws the flare of the sun out
+    of a list in the graph, the parameter `elements`: polygons, circles, soft spots, rings,
+    streaks and pictures of your own, each with its place on the line from the sun through
+    the middle, size, color, brightness and softness. For it the parameters of a node can be
+    lists (`ParamDesc::list`). The first flare was a fixed one with hard edges, red rings and
+    rainbows, and looked like stickers; the one a node has by default is soft and faint, in
+    layers, with a dense sun, a haze and a thin streak.
+    - *The dirt on the lens.* A gray picture that `lens_dirt.rs` draws, or one of your own;
+      the color is that of the sun, and it shows only around it. It is made as the dirt masks
+      of other engines are: out of focus, as the lens is far nearer than the scene. Four
+      layers: a film, dense dust, soft specks, large faint discs, each spread evenly.
+    - *What dims it.* The vertex shader looks at 64 places of the depth around the sun, so it
+      goes out softly behind a wall and at the edge of the picture. Clouds, fog and glass are
+      not in the depth: `zenith.sun_probe` measures the disc of the sun in a picture, once in
+      the bare sky (the disc is 25 000 times as bright as white paper in the house, a cloud 1
+      to 10 times) and once after the glass and the fog. The flare gets as much darker as the
+      disc did between the two, for each color: behind red glass it is red.
+    - Checked: `tests/lens_flare.rs` (the line, the wall, the edge, every type, a picture, the
+      dirt, clouds, fog, colored glass, real panes under a real sky) and by eye in the house
+      (the yard, a thick fog, through the window; `pictures/house/42-flare.png`,
+      `42-flare-wall.png`).
+    - Limits: only the sun has a flare and lights the dirt, not the lamps; the editor shows the
+      list by its name only, so it is written in the file of the graph; the sun just outside
+      of the picture makes none; what it costs was not measured.
+    - *Perhaps later:* scratches on the lens, thin slanting ones in bunches, as a layer of the
+      dirt. They were tried and taken out: the dirt looked uneven with them.
     - **42.1 The vulnerabilities.** *Done.* GitHub listed 21, all in the lock file of the
       script tools of `Sandbox/Test`: 19 of `tar`, 2 of `minimatch`. Newer versions of
       `jco` and `weval` do without `tar` and take a repaired `minimatch`, so only
