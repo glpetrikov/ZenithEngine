@@ -6,12 +6,12 @@
 //! exposure is the `ev100` of the tonemap. A world without any light and
 //! without an environment is not measured.
 
-use web_time::Instant;
 use wgpu::util::DeviceExt;
 use zenith_error::{ZResult, ZenithError};
 
 use crate::{
 	cache::{ComputeKey, ComputePipelineId, LayoutId},
+	clock::FrameClock,
 	extract::{ExtractedLights, ExtractedViews},
 	graph::{
 		ExecContext, InitContext, InputDesc, OutputDesc, ParamDesc, ParamMap, PassAction, PassCategory, PassDesc,
@@ -47,7 +47,8 @@ pub struct ExposureData(pub wgpu::Buffer);
 #[derive(Default)]
 struct ViewExposure {
 	buffers: Option<(wgpu::Buffer, wgpu::Buffer, wgpu::Buffer)>,
-	last: Option<Instant>,
+	/// When the last frame was, by the `FrameClock`.
+	last: Option<f64>,
 }
 
 pub struct AutoExposure {
@@ -202,11 +203,9 @@ impl RenderPass for AutoExposure {
 			return PassAction::Skip;
 		};
 		let device = ctx.device;
-		let now = Instant::now();
+		let now = FrameClock::now(world);
 		let state = ctx.view_state::<ViewExposure>();
-		let dt = state
-			.last
-			.map_or(0.0, |last| now.duration_since(last).as_secs_f32().min(0.5));
+		let dt = state.last.map_or(0.0, |last| ((now - last) as f32).clamp(0.0, 0.5));
 		state.last = Some(now);
 		let (params, histogram, exposure) = state
 			.buffers

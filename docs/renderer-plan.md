@@ -1023,8 +1023,8 @@ the order.
 
 **The order of what is left [decided up to 34.1; the rest proposed]:**
 17 (done), 25.1 (anisotropic filtering, done), 33 (the sample scene, done), 27 and 26
-(done, before 19, as the room needed them most), 19 (done), 20 (done), 28 (done), 25.2 (done, before 19), 29 and 31 (done), then 36
-(what a film needs), 32, 35 (the effects) and 34.1 (the shadows of glass) **[decided]**,
+(done, before 19, as the room needed them most), 19 (done), 20 (done), 28 (done), 25.2 (done, before 19), 29, 31 and 36
+(done, what a film needs), then 32, 35 (the effects) and 34.1 (the shadows of glass) **[decided]**,
 30, and only then 21 (it is expensive, and only machines with ray tracing show it), 34.2
 (the traced caustics, which need 21) and 24. Stage 22 goes with the scripting. The stages of
 the editor, E1 to E4 in [Editor.md](Editor.md), go beside them; E1 (Details)
@@ -1277,8 +1277,9 @@ only be turned on by editing JSON.
     The time of an effect is asked for, not counted by itself: it can be put at any
     second (from the seed, by going there in fixed steps). Stage 36 needs it, and so does
     the timeline that comes later in the editor, on which an effect is a track.
-36. **Frames into files.** *Not started.* A film out of the engine, the same each time.
-    In five pieces:
+36. **Frames into files.** *Done* (`crates/zenith-film`, `src/passes/film.rs`,
+    `src/clock.rs`, `zenith-cli film`; how to use it is in [Film.md](Film.md)). A film out
+    of the engine, the same each time. In five pieces:
     - **36.1 A clock of its own.** A fixed step (24 frames a second, or any other) that
       does not know how long a frame took to draw. Everything that moves goes by it:
       `Time`, the animation, the effects, the wind, the exposure, the jitter of TAA.
@@ -1305,6 +1306,35 @@ only be turned on by editing JSON.
     What is recorded is a list of shots (a camera, from when to when, a cut between them),
     in a data file. The timeline of the editor will write the same list and turn the same
     clock, so neither the recorder nor the effects have to change for it.
+
+    *How it is built.*
+    - The exposure and the focus went by the clock on the wall; now by `FrameClock`, which a
+      film moves in fixed steps. The assets a frame needs are loaded before it.
+    - The node `zenith.film` is put in front of the tone mapping of the graph of a camera,
+      and TAA, the upscaler and the motion blur are taken out where a frame has more than
+      one sample. It moves the camera inside the pixel and adds the pictures up as 32-bit
+      floats.
+    - A tile is not cut out of the picture: it has the whole view with fewer pixels, and
+      looks at another pixel in each square of them. So the bloom, the vignette and the
+      exposure are the same in all tiles and there is no seam to hide.
+    - Before a cut the next camera is drawn already, unseen, so its exposure and its
+      history are there. At the start the time stands while it settles.
+    - The bounced light on a still wall wandered: the probes send few rays a picture, as a
+      game has no time for more. In a film they get six times as many and a longer memory,
+      and a camera is warmed up for 480 pictures.
+
+    Checked (`tests/film.rs`, and the house): with frames made slow on purpose every bit is
+    the same; two runs of the program give the same PNG and EXR byte by byte; tiles 2 and 4
+    a side are 0.5 and 0.7 of 255 off one piece, with no stripes; 64 samples are 0.03 off
+    1024, 8 are 0.16 and one is 0.86; the first frame after a cut is under 0.1 off a camera
+    that was there longer (0.4 without the warm-up). The house at 1280 x 720 with 16 samples
+    takes about 0.3 s a frame on the RTX 3050 Ti (PNG only), and 19 s to begin. In its still
+    room (640 x 360, 16 samples) frames 20 apart are 0.6 of 255 off each other, 2 to 2.7
+    before the probes got more rays.
+    *Limits*: the command line does not run the scripts of a game; the picture in tiles has
+    to fit the memory of the GPU as a whole (16 bytes a pixel); no sound, no video file.
+    Small highlights still flicker a little with 16 samples. In the live view the bounced
+    light wanders as before.
 
 **The limit of 16 textures.** A stage of a shader may read 16 textures, and the
 material (8) and the scene (8) take all of them since stage 26: the bounced light and

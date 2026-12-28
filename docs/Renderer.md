@@ -159,6 +159,11 @@ final grade) is part of the plan.
   `entity_id` (the first sample of each, not a mean; `entity_id` is `Rg16Uint`).
   `RenderStats` says how many models a view has, how many are in view, how many
   the GPU drew, and how many casters the shadow map has.
+- **Films (stage 36).** `zenith-cli film` and `crates/zenith-film` turn a world into
+  PNG and EXR files with a clock of their own; see [Film.md](Film.md). The node `film` in
+  front of the tone mapping makes a frame out of many pictures; a graph does not need
+  it, the recorder puts it in. `Renderer::without_window` opens the GPU for a host that
+  has none.
 - **Picking.** `pick::PickRequest` and `pick::PickResult` resources and the node
   `zenith.pick` (in the editor graph, after `resolve`): the entity under a pixel of
   a view, read from `entity_id` without waiting for the GPU.
@@ -239,8 +244,8 @@ fog and decals (done), 20 line rendering and debug views (done), 21 Software/Har
 ones. What is missing next to HDRP is in the stages after them: 25 sharp and small
 textures (done), 26 reflections (done), 27 bounced light without ray tracing (done), 28 skeletal
 animation (on `ozz-animation-rs`, done but for a character in the sample scene), 29 area lights and physical units (done), 30 skin, hair and leaves, 31 an
-upscaler, 32 volumes and loading, 33 the sample scene, 34 caustics, 35 effects
-(particles on the GPU, wind), 36 frames into files. The number is not the
+upscaler (done), 32 volumes and loading, 33 the sample scene, 34 caustics, 35 effects
+(particles on the GPU, wind), 36 frames into files (done). The number is not the
 order: anisotropic filtering (25.1, done) and the sample scene come right after
 17, and 21 and 24 last; see section 16 of the plan. The editor stages are in
 [Editor.md](Editor.md).

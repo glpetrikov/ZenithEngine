@@ -1,0 +1,34 @@
+[package]
+name = "zenith-film"
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+version.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+bevy_ecs = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1.0.151"
+half = "2.7.1"
+# The files: PNG for what is seen, EXR for what is graded later. Without its
+# threads, so the bytes of a file are the same each time.
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+exr = { version = "1.74", default-features = false }
+
+zenith_components = { version = "0.1.0", path = "../zenith_components" }
+zenith_error = { version = "0.1.0", path = "../zenith_error" }
+zenith_filesystem = { version = "0.1.0", path = "../zenith_filesystem" }
+zenith_world = { version = "0.1.0", path = "../zenith_world" }
+zenith-animation = { version = "0.1.0", path = "../zenith-animation" }
+zenith-renderer = { version = "0.1.0", path = "../zenith-renderer" }
+
+[dev-dependencies]
+glam = { workspace = true }
+pollster = "1.0.1"
+tempfile = "3"
+
+[lints]
+workspace = true

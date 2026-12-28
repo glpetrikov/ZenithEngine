@@ -90,6 +90,33 @@ impl Renderer {
 		})
 	}
 
+	/// Opens the GPU without a window, for a host that only draws into
+	/// textures of its own (a film, a server that makes pictures).
+	///
+	/// ## Errors
+	/// `RequestAdapterError` if there is no GPU, `RequestDeviceError` if it
+	/// refuses to open.
+	pub async fn without_window(settings: &RenderSettings) -> ZResult<Self> {
+		let instance = wgpu::Instance::new(instance_descriptor(settings));
+		let adapter = instance
+			.request_adapter(&wgpu::RequestAdapterOptions {
+				power_preference: settings.power_preference(),
+				compatible_surface: None,
+				force_fallback_adapter: settings.fallback_adapter,
+				apply_limit_buckets: true,
+			})
+			.await
+			.map_err(|e| ZenithError::RequestAdapterError(e.to_string()))?;
+		log_adapter(&adapter.get_info());
+		let (device, queue) = request_device(&adapter, settings).await?;
+		Ok(Self {
+			instance: Some(instance),
+			adapter: Some(adapter),
+			settings: settings.clone(),
+			..Self::from_device(device, queue, wgpu::TextureFormat::Rgba8UnormSrgb)
+		})
+	}
+
 	/// A renderer on a device made elsewhere (the editor shares its own with
 	/// the UI; a test has one without a window). It has no surface: it draws
 	/// into textures, and `output_format` is the format of those. The settings

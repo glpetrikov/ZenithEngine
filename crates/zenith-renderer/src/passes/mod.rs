@@ -20,6 +20,7 @@ pub mod depth_of_field;
 pub mod depth_prepass;
 pub mod editor;
 pub mod environment_light;
+pub mod film;
 pub mod fog;
 pub mod fullscreen;
 pub mod fxaa;
@@ -106,6 +107,7 @@ pub fn register(passes: &mut PassRegistry) {
 	passes.register::<taa::Taa>();
 	passes.register::<upscale::Upscale>();
 	passes.register::<motion::Motion>();
+	passes.register::<film::Film>();
 	passes.register::<output::Output>();
 	passes.register::<lines::Lines>();
 	passes.register::<debug_view::DebugTap>();

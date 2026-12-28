@@ -11,7 +11,7 @@ use crate::{
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// The `index`-th number of the Halton sequence of `base`, in 0..1.
-fn halton(mut index: u32, base: u32) -> f32 {
+pub(super) fn halton(mut index: u32, base: u32) -> f32 {
 	let mut result = 0.0;
 	let mut fraction = 1.0 / base as f32;
 	while index > 0 {
@@ -46,6 +46,13 @@ impl Jitter {
 		let index = self.frame % count.max(1) + 1;
 		self.frame = self.frame.wrapping_add(1);
 		let pixels = [(halton(index, 2) - 0.5) * strength, (halton(index, 3) - 0.5) * strength];
+		self.go_to(ctx, (width, height), pixels, bias);
+		pixels
+	}
+
+	/// The same by `pixels`.
+	#[allow(clippy::cast_precision_loss)] // sizes of a picture are small
+	pub(super) fn go_to(&mut self, ctx: &PrepareContext<'_>, (width, height): (u32, u32), pixels: [f32; 2], bias: f32) {
 		// A pixel is 2 / size in clip space, and y goes up.
 		let jitter = [pixels[0] * 2.0 / width as f32, -pixels[1] * 2.0 / height as f32];
 		let last = std::mem::replace(&mut self.last, jitter);
@@ -57,7 +64,6 @@ impl Jitter {
 			let uniform = view.uniform.jittered(jitter, last).with_texture_bias(bias);
 			ctx.queue.write_buffer(&view.buffer, 0, bytemuck::bytes_of(&uniform));
 		}
-		pixels
 	}
 }
 

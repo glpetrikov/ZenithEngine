@@ -1,14 +1,18 @@
-//! Tools for a project, from the command line. For now: its assets.
+//! Tools for a project, from the command line: its assets, and films of its
+//! worlds.
 //!
 //! ```text
 //! zenith-cli [-p <project>] import <source> [--to <Assets://folder>] [--usage <color|normal|hdr|data>]
 //! zenith-cli [-p <project>] export <Assets://path> [<to>]
 //! zenith-cli [-p <project>] assets
 //! zenith-cli [-p <project>] new-id <Assets://path>
+//! zenith-cli [-p <project>] film <file> [--size 1920x1080] [--samples 64] [--out <folder>]
 //! ```
 //!
 //! Without `-p`, the project is the folder the command is run in, or the
 //! nearest folder above it that is a project.
+
+mod film;
 
 use std::path::{Path, PathBuf};
 
@@ -66,6 +70,11 @@ enum Command {
 		/// The asset, as `Assets://...`.
 		path: String,
 	},
+	/// Films a world into pictures, without a window.
+	///
+	/// The same film gives the same files each time, however long a frame
+	/// takes. Ends with an error if something is missing: a camera, a model.
+	Film(film::FilmArgs),
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -116,6 +125,7 @@ fn run(cli: Cli) -> ZResult<()> {
 		Command::Import { source, to, usage } => import(&project, &source, &ZPath::new(&to)?, usage),
 		Command::Export { asset, to } => export(&project, &ZPath::new(&asset)?, to),
 		Command::Assets => list(&project),
+		Command::Film(args) => film::film(project, &args),
 		Command::NewId { path } => {
 			let mut registry = AssetRegistry::scan(&project)?;
 			let id = ops::give_new_id(&project, &mut registry, &ZPath::new(&path)?)?;

@@ -15,6 +15,7 @@
 
 pub mod assets;
 pub mod cache;
+pub mod clock;
 pub mod components;
 pub mod debug_draw;
 pub mod debug_view;
@@ -101,6 +102,9 @@ pub fn add_systems(schedule: &mut Schedule) {
 			.run_if(resource_exists::<Renderer>),
 	);
 	schedule.add_systems((
+		clock::go_on
+			.in_set(RenderSet::Assets)
+			.run_if(resource_exists::<clock::FrameClock>),
 		cache::evict::begin_frame
 			.in_set(RenderSet::Assets)
 			.run_if(resource_exists::<GpuCache>),
@@ -160,6 +164,7 @@ pub fn insert_resources(world: &mut World, renderer: Renderer, settings: RenderS
 
 /// The resources the systems of a frame expect to be there.
 fn init_frame_resources(world: &mut World) {
+	world.init_resource::<clock::FrameClock>();
 	world.init_resource::<extract::ExtractedViews>();
 	world.init_resource::<extract::ViewFocus>();
 	world.init_resource::<reflection::ReflectionProbes>();
@@ -197,6 +202,7 @@ fn keep_resources(world: &mut zenith_world::World) {
 	world.keep_resource::<RenderSettings>();
 	world.keep_resource::<ClearColor>();
 	world.keep_resource::<GpuCache>();
+	world.keep_resource::<clock::FrameClock>();
 	// What the frame holds is made again every frame, but the systems expect
 	// it to be there, and the views of the host and the targets are not the
 	// world's.

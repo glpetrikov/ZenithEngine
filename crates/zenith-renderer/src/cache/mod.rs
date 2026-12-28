@@ -462,6 +462,20 @@ impl GpuCache {
 			.or_else(|| self.materials.get(&id).map(Entry::state))
 	}
 
+	/// The assets that could not be loaded, in a fixed order.
+	pub fn failed(&self) -> Vec<AssetId> {
+		fn of<T>(table: &Table<T>) -> impl Iterator<Item = AssetId> + '_ {
+			let failed = table.iter().filter(|(_, entry)| matches!(entry.slot, Slot::Failed));
+			failed.map(|(id, _)| *id)
+		}
+		let mut failed: Vec<AssetId> = of(&self.meshes)
+			.chain(of(&self.textures))
+			.chain(of(&self.materials))
+			.collect();
+		failed.sort_unstable();
+		failed
+	}
+
 	/// The model `id` to draw: the cube if it failed, `None` while it loads
 	/// or if it was never asked for.
 	pub fn mesh(&self, id: AssetId) -> Option<&GpuMesh> {

@@ -15,6 +15,7 @@ use zenith_filesystem::{Project, ZPath};
 use zenith_renderer::{
 	DebugShow, DebugViews, GpuCache, ProjectRes, RenderSettings, Renderer,
 	assets::{AssetId, AssetRegistry, builtin, json::MaterialData},
+	clock::FrameClock,
 	components::{Camera, CameraTarget, Decal, DirectionalLight, Environment, Model},
 	debug_view::DebugView,
 	extract::{ExtraViews, ViewSource},
@@ -204,6 +205,9 @@ fn write_house_pictures() {
 	std::fs::create_dir_all(folder).expect("the folder");
 	let timings = GpuTimings::default();
 	scene.world.world_mut().insert_resource(timings.clone());
+	// A tenth of a second a frame: 240 frames are 4 seconds for a fast GPU, and
+	// the exposure would still be on its way.
+	scene.world.world_mut().resource_mut::<FrameClock>().step = Some(0.1);
 	let editor = std::env::var("HOUSE_GRAPH").is_ok_and(|graph| graph == "editor");
 	let only = std::env::var("HOUSE_CAMERA").ok();
 	let plain = std::env::var("HOUSE_COMPRESSION").is_ok_and(|compression| compression == "off");

@@ -96,6 +96,8 @@ pub const TEMPORAL: &str = "Zenith/temporal";
 pub const UPSCALE: &str = "Zenith/upscale";
 /// What makes the middle of a picture gray, in one pixel.
 pub const BRIGHTNESS: &str = "Zenith/brightness";
+/// `zenith.film`: the mean of the pictures of a frame.
+pub const FILM: &str = "Zenith/film";
 /// Bloom and lens effects.
 pub const BLOOM: &str = "Zenith/bloom";
 /// Automatic exposure (compute).
@@ -134,7 +136,7 @@ pub const COMPRESS_SOURCE: &str = include_str!("compress.wesl");
 pub const MAGENTA: &str = "Zenith/magenta";
 
 /// The engine's copies, by name.
-pub const ENGINE: [(&str, &str); 54] = [
+pub const ENGINE: [(&str, &str); 55] = [
 	(COMMON, include_str!("common.wesl")),
 	(BRDF, include_str!("brdf.wesl")),
 	(SURFACE, include_str!("surface.wesl")),
@@ -171,6 +173,7 @@ pub const ENGINE: [(&str, &str); 54] = [
 	(TEMPORAL, include_str!("temporal.wesl")),
 	(UPSCALE, include_str!("upscale.wesl")),
 	(BRIGHTNESS, include_str!("brightness.wesl")),
+	(FILM, include_str!("film.wesl")),
 	(AO, include_str!("ao.wesl")),
 	(COLOR_GRADE, include_str!("color_grade.wesl")),
 	(MOTION_BLUR, include_str!("motion_blur.wesl")),

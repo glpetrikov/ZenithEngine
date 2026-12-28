@@ -15,7 +15,6 @@
 use std::f32::consts::PI;
 
 use glam::Vec2;
-use web_time::Instant;
 use wgpu::util::DeviceExt;
 use zenith_error::{ZResult, ZenithError};
 
@@ -24,6 +23,7 @@ use super::{
 	inputs::CameraData,
 };
 use crate::{
+	clock::FrameClock,
 	components::{BlurQuality, Lens},
 	extract::{ExtractedFocus, ViewFocus},
 	graph::{
@@ -50,7 +50,7 @@ struct DofView {
 	/// The distance in focus, of this frame and of the one before, by turns.
 	focus: [Scratch; 2],
 	turn: usize,
-	last: Option<Instant>,
+	last: Option<f64>,
 	setup: Scratch,
 	tiles: Scratch,
 	reach: Scratch,
@@ -191,9 +191,9 @@ impl RenderPass for DepthOfFieldPass {
 		}
 
 		let device = ctx.device;
-		let now = Instant::now();
+		let now = FrameClock::now(ctx.world);
 		let view = ctx.view_state::<DofView>();
-		let passed = view.last.map(|last| now.duration_since(last).as_secs_f32());
+		let passed = view.last.map(|last| (now - last) as f32);
 		view.last = Some(now);
 		view.turn = 1 - view.turn;
 		let turn = view.turn;

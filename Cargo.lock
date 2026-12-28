@@ -12803,7 +12803,9 @@ name = "zenith-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "pollster 1.0.3",
  "tempfile",
+ "zenith-film",
  "zenith-renderer",
  "zenith_error",
  "zenith_filesystem",
@@ -12815,6 +12817,27 @@ version = "0.1.0"
 dependencies = [
  "glam 0.34.3",
  "mimalloc",
+]
+
+[[package]]
+name = "zenith-film"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "exr",
+ "glam 0.34.3",
+ "half",
+ "image",
+ "pollster 1.0.3",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "zenith-animation",
+ "zenith-renderer",
+ "zenith_components",
+ "zenith_error",
+ "zenith_filesystem",
+ "zenith_world",
 ]
 
 [[package]]
