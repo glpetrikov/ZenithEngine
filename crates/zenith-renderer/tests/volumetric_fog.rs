@@ -2,6 +2,7 @@
 
 // A test fails by panicking.
 #![allow(clippy::expect_used, clippy::panic, clippy::cast_precision_loss)]
+#![allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // pixels
 
 mod common;
 
@@ -11,7 +12,7 @@ use zenith_components::Transform;
 use zenith_filesystem::ZPath;
 use zenith_renderer::{
 	assets::{AssetId, json::MaterialData},
-	components::{DirectionalLight, LampUnit, SpotLight},
+	components::{DirectionalLight, LampUnit, PointLight, SpotLight},
 	graph::{GraphDesc, NodeId, SlotRef},
 	units::NITS,
 };
@@ -254,6 +255,49 @@ fn the_cone_of_a_lamp_is_seen_in_the_fog_and_ends_at_what_stands_in_it() {
 	assert!(cone > 0.05, "the cone is seen: {cone}");
 	assert!(beside < cone * 0.05, "beside it is dark: {beside} against {cone}");
 	assert!(below < cone * 0.05, "under the board is dark: {below} against {cone}");
+}
+
+/// The cells are wide, and the light has no end at a lamp: its glow was a
+/// square, with straight edges where the cells are.
+#[test]
+fn the_glow_around_a_lamp_is_round() {
+	let Some(mut scene) = scene() else {
+		return;
+	};
+	scene.world.world_mut().spawn((
+		PointLight {
+			intensity: 2.0 * NITS,
+			unit: LampUnit::Candela,
+			range: 12.0,
+			..PointLight::default()
+		},
+		Transform::default(),
+	));
+	edit_graph(&mut scene, |desc| {
+		let fog = with_fog(desc, &[("density", 0.05), ("distance", 16.0)]);
+		set_param(desc, fog, "cell_pixels", 12);
+	});
+	scene.render_frames(FRAMES);
+	let image = scene.image();
+	keep("fog-glow", std::slice::from_ref(&image));
+	let mut inner = f32::INFINITY;
+	for radius in [10.0_f32, 18.0, 28.0, 40.0] {
+		let ring: Vec<f32> = (0..32)
+			.map(|step| {
+				let angle = step as f32 * std::f32::consts::TAU / 32.0;
+				let at = |way: f32| radius.mul_add(way, MIDDLE as f32).round() as u32;
+				light_at(&image, at(angle.cos()), at(angle.sin()))
+			})
+			.collect();
+		let (least, most) = ring
+			.iter()
+			.fold((f32::INFINITY, 0.0_f32), |(a, b), light| (a.min(*light), b.max(*light)));
+		eprintln!("{radius} pixels from the lamp: {least} to {most}");
+		assert!(least > 0.01, "there is a glow");
+		assert!(most < least * 1.15, "{radius} pixels away it is {least} to {most}");
+		assert!(most < inner, "it gets darker outward");
+		inner = least;
+	}
 }
 
 #[test]

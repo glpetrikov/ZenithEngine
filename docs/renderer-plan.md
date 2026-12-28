@@ -1336,6 +1336,16 @@ only be turned on by editing JSON.
     Small highlights still flicker a little with 16 samples. In the live view the bounced
     light wanders as before.
 
+42. **Lens flares, and what was seen beside them.**
+    - **42.2 The square behind the street lamp.** *Done, before 42.* With the bloom, the
+      depth of field and the upscaler taken out one by one it stayed; without
+      `zenith.volumetric_fog` it was gone. The light of a lamp in the fog grows without an
+      end toward the lamp, a cell of the fog is 12 pixels wide, and between the cells the
+      picture was drawn with straight lines: a few cells shone as a square. Now the peak is
+      no narrower than a cell, and the volume is read with a cubic curve (four looks for
+      one). Checked: on a ring around a lamp the glow differs by less than 4 percent (25
+      before, `the_glow_around_a_lamp_is_round`).
+
 **The limit of 16 textures.** A stage of a shader may read 16 textures, and the
 material (8) and the scene (8) take all of them since stage 26: the bounced light and
 the reflections are each one texture for `zenith.opaque`, made by a pass before it, so

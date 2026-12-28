@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/volumetric_fog 2
+// zenith-shader: Zenith/volumetric_fog 3
 // Fog that is lit: the sun and the lamps are seen in it, with the shadows of what
 // stands in their way.
 //
@@ -130,8 +130,9 @@ fn sun_light(world: vec3<f32>, view_z: f32) -> f32 {
 	return 1.0;
 }
 
-// The light of a lamp that goes on to the eye from a point of the air.
-fn lamp_light(light: GpuLight, world: vec3<f32>, ray: vec3<f32>) -> vec3<f32> {
+// The light of a lamp that goes on to the eye from a point of the air, in a cell that is
+// `wide` meters wide.
+fn lamp_light(light: GpuLight, world: vec3<f32>, ray: vec3<f32>, wide: f32) -> vec3<f32> {
 	if (light.params.z <= 0.0) {
 		return vec3<f32>(0.0);
 	}
@@ -139,6 +140,9 @@ fn lamp_light(light: GpuLight, world: vec3<f32>, ray: vec3<f32>) -> vec3<f32> {
 	let distance = length(offset);
 	let to_light = offset / max(distance, 1e-4);
 	var strength = lamp_strength(light, to_light, distance);
+	// The light grows without an end toward a lamp, and the cells cannot show a peak that is
+	// narrower than they are: one of them would shine as a square.
+	strength *= distance * distance / (distance * distance + wide * wide);
 	if (strength <= 0.0) {
 		return vec3<f32>(0.0);
 	}
@@ -159,11 +163,11 @@ fn lamp_light(light: GpuLight, world: vec3<f32>, ray: vec3<f32>) -> vec3<f32> {
 }
 
 // All the lamps that reach a point of the air.
-fn lamps(uv: vec2<f32>, view_z: f32, world: vec3<f32>, ray: vec3<f32>) -> vec3<f32> {
+fn lamps(uv: vec2<f32>, view_z: f32, world: vec3<f32>, ray: vec3<f32>, wide: f32) -> vec3<f32> {
 	var sum = vec3<f32>(0.0);
 	if (fog.cluster.z < 0.5) {
 		for (var i = 0u; i < lights.counts.y; i++) {
-			sum += lamp_light(point_lights[i], world, ray);
+			sum += lamp_light(point_lights[i], world, ray, wide);
 		}
 		return sum;
 	}
@@ -184,7 +188,7 @@ fn lamps(uv: vec2<f32>, view_z: f32, world: vec3<f32>, ray: vec3<f32>) -> vec3<f
 		while (bits != 0u) {
 			let index = word * 32u + countTrailingZeros(bits);
 			bits &= bits - 1u;
-			sum += lamp_light(point_lights[index], world, ray);
+			sum += lamp_light(point_lights[index], world, ray, wide);
 		}
 	}
 	return sum;
@@ -198,6 +202,8 @@ struct Look {
 	// From the eye to it.
 	ray: vec3<f32>,
 	noise: vec3<f32>,
+	// The width of the cell there, in meters.
+	wide: f32,
 }
 
 fn look_into(id: vec3<u32>) -> Look {
@@ -223,6 +229,7 @@ fn look_into(id: vec3<u32>) -> Look {
 	}
 	out.world = place_at(ndc, out.view_z);
 	out.ray = normalize(place_at(ndc, out.view_z + 1.0) - out.world);
+	out.wide = length(place_at(ndc + vec2<f32>(2.0 / fog.cells.x, 0.0), out.view_z) - out.world);
 	return out;
 }
 
@@ -247,7 +254,7 @@ fn keep(id: vec3<u32>, look: Look, around: vec3<f32>) {
 		}
 		light += sun.color.rgb * (strength * lit);
 	}
-	light += lamps(look.uv, look.view_z, look.world, look.ray);
+	light += lamps(look.uv, look.view_z, look.world, look.ray, look.wide);
 	var cell = vec4<f32>(min(light * fog.color.rgb * thick, vec3<f32>(60000.0)), thick);
 
 	if (fog.moved.w > 0.0) {
@@ -336,6 +343,28 @@ fn vs_main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
 	return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
 }
 
+// The volume at a place, smooth across the screen: a cubic B-spline out of four looks.
+// Straight lines between the cells show their squares where the light is steep.
+fn smooth_volume(at: vec3<f32>) -> vec4<f32> {
+	let size = vec2<f32>(textureDimensions(volume).xy);
+	let p = at.xy * size - 0.5;
+	let low = floor(p);
+	let f = p - low;
+	let g = 1.0 - f;
+	let w0 = g * g * g / 6.0;
+	let w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
+	let w3 = f * f * f / 6.0;
+	let w2 = 1.0 - w0 - w1 - w3;
+	let first = w0 + w1;
+	let second = w2 + w3;
+	let a = (low - 0.5 + w1 / first) / size;
+	let b = (low + 1.5 + w3 / second) / size;
+	return (textureSampleLevel(volume, linear_sampler, vec3<f32>(a, at.z), 0.0) * first.x
+		+ textureSampleLevel(volume, linear_sampler, vec3<f32>(b.x, a.y, at.z), 0.0) * second.x) * first.y
+		+ (textureSampleLevel(volume, linear_sampler, vec3<f32>(a.x, b.y, at.z), 0.0) * first.x
+		+ textureSampleLevel(volume, linear_sampler, vec3<f32>(b, at.z), 0.0) * second.x) * second.y;
+}
+
 @fragment
 fn apply(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
 	let pixel = vec2<i32>(at.xy);
@@ -363,7 +392,7 @@ fn apply(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
 	}
 	let share = slice_share(min(z, reach.y), reach) * reach.w;
 	// A cell holds the light up to its far end.
-	let through = textureSampleLevel(volume, linear_sampler, vec3<f32>(uv, (share - 0.5) / reach.w), 0.0);
+	let through = smooth_volume(vec3<f32>(uv, (share - 0.5) / reach.w));
 	var fogged = mix(vec4<f32>(0.0, 0.0, 0.0, 1.0), through, clamp(share, 0.0, 1.0));
 
 	// Past the last slice.
