@@ -80,6 +80,15 @@ final grade) is part of the plan.
   `half_size`, `probes`. A changed room is photographed again when `Refresh` gets
   another number. The views of a probe are drawn by `probe_graph.json`. What light
   goes through looks at the probes itself (not at the screen), with no link in the graph.
+- **Lens flare (stage 42).** `lens_flare` draws what the sun does between the lenses:
+  polygons in the shape of the aperture, two red rings, pieces of a rainbow and a glow, on
+  the line from the sun through the middle. It fades when something is before the sun and
+  when the sun leaves the picture. Put it after `bloom`, with `depth` linked; after
+  `local_exposure` link `exposure` as well. Params: `intensity` (0 is off), `ghosts`,
+  `rings`, `rainbows`, `glow` (how bright each is), `blades` (7), `rotation`, `size`,
+  `fade` (how softly it goes out behind an edge). Only the sun has it (the
+  directional light that casts the shadow, or the first): for lamps there are the ghosts
+  of `bloom` (`flare_intensity`, off by default). It is in no built-in graph; the house has it.
 - **The shadow of glass (stage 42).** `shadow` in the `transmission` of a material, 0 to
   1, says how dark it is: 0 (the default) for a pane, 1 for a ball or a bottle, whose
   shadow is dark but for a light spot where the surface faces the light. It needs a

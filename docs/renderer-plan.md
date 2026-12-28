@@ -1337,7 +1337,18 @@ only be turned on by editing JSON.
     Small highlights still flicker a little with 16 samples. In the live view the bounced
     light wanders as before.
 
-42. **Lens flares, and what was seen beside them.**
+42. **Lens flares, and what was seen beside them.** *Done.* The ghosts of `zenith.bloom`
+    were there, but switched off (`flare_intensity` 0), and they are blurred copies of what
+    is bright, not polygons. The new node `zenith.lens_flare` draws the flare of the sun:
+    nine polygons with as many sides as the aperture has blades (7), two red rings in
+    pieces, four short rainbows and a glow; no rays. A list of shapes in `lens_flare.rs`, each
+    a square over the picture; how bright it is comes from the light of the sun. The vertex
+    shader looks at 64 places of the depth in a small disc around the sun, so the flare goes
+    out softly behind a wall and at the edge of the picture; with no sun in the picture the
+    node does nothing. Checked: `tests/lens_flare.rs` (the line, the wall, the edge, 5 to 8
+    blades, the colors) and by eye in the yard of the house (`pictures/house/42-flare.png`).
+    Limits: clouds, fog and glass before the sun do not dim it; the sun just outside of the
+    picture makes none; what it costs was not measured.
     - **42.2 The square behind the street lamp.** *Done, before 42.* With the bloom, the
       depth of field and the upscaler taken out one by one it stayed; without
       `zenith.volumetric_fog` it was gone. The light of a lamp in the fog grows without an

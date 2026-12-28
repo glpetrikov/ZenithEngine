@@ -352,6 +352,20 @@
       }
     },
     {
+      "id": 40,
+      "pass": "zenith.lens_flare",
+      "params": {
+        "intensity": 1.0,
+        "blades": 7
+      },
+      "editor": {
+        "pos": [
+          1780.0,
+          180.0
+        ]
+      }
+    },
+    {
       "id": 30,
       "pass": "zenith.color_grade",
       "params": {
@@ -884,6 +898,36 @@
     {
       "from": [
         29,
+        "hdr"
+      ],
+      "to": [
+        40,
+        "hdr"
+      ]
+    },
+    {
+      "from": [
+        27,
+        "full_depth"
+      ],
+      "to": [
+        40,
+        "depth"
+      ]
+    },
+    {
+      "from": [
+        28,
+        "exposure"
+      ],
+      "to": [
+        40,
+        "exposure"
+      ]
+    },
+    {
+      "from": [
+        40,
         "hdr"
       ],
       "to": [

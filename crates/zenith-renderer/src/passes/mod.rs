@@ -26,6 +26,7 @@ pub mod fullscreen;
 pub mod fxaa;
 pub mod inputs;
 pub mod last_frame;
+pub mod lens_flare;
 pub mod light_cull;
 pub mod light_heatmap;
 pub mod light_probes;
@@ -95,6 +96,7 @@ pub fn register(passes: &mut PassRegistry) {
 	passes.register::<local_exposure::LocalExposure>();
 	passes.register::<ao::Ao>();
 	passes.register::<bloom::Bloom>();
+	passes.register::<lens_flare::LensFlare>();
 	passes.register::<bokeh::Bokeh>();
 	passes.register::<depth_of_field::DepthOfFieldPass>();
 	passes.register::<motion_blur::MotionBlur>();
