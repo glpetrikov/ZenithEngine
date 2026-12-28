@@ -21,6 +21,7 @@ use super::{
 	environment_light::EnvironmentLightData,
 	inputs::{CameraData, EnvironmentData, IndirectDraws, LightsData, MeshesData},
 	light_shadows::LightShadowInfo,
+	reflections::{ProbeUniform, mirrors},
 	scene_color::{GlassDepth, SceneColorData},
 	shadow::ShadowInfo,
 	shadow_tiles::ShadowTile,
@@ -30,13 +31,17 @@ use crate::{
 	cache::{GpuMesh, GpuSubMesh, LayoutId, PipelineId, PipelineKey, SamplerKey, ShaderId},
 	graph::{ExecContext, InitContext, PassAction, PrepareContext},
 	prepare::{CameraUniform, Fade, GpuLight, InstanceData, LightsUniform},
+	reflection::{MOST, ReflectionProbes},
 	shaders,
 };
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 /// The layout of group 0 of the passes that draw meshes.
-pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 18] {
+///
+/// `in_front`: that of what light goes through, which looks at the reflection
+/// probes itself.
+pub fn scene_layout_entries(in_front: bool) -> Vec<wgpu::BindGroupLayoutEntry> {
 	let uniform = |binding, size: usize| wgpu::BindGroupLayoutEntry {
 		binding,
 		visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -67,7 +72,7 @@ pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 18] {
 		},
 		count: None,
 	};
-	[
+	let mut entries = vec![
 		uniform(0, size_of::<CameraUniform>()),
 		uniform(1, size_of::<LightsUniform>()),
 		uniform(2, size_of::<SceneUniform>()),
@@ -137,8 +142,18 @@ pub fn scene_layout_entries() -> [wgpu::BindGroupLayoutEntry; 18] {
 		color(16),
 		// The table of the area lights: a buffer, as there is no texture left.
 		storage(17, shaders::AREA_LIGHT_TABLE.len() as u64),
-	]
+	];
+	if in_front {
+		if let wgpu::BindingType::Texture { view_dimension, .. } = &mut entries[16].ty {
+			*view_dimension = wgpu::TextureViewDimension::D2Array;
+		}
+		entries.push(uniform(18, PROBES_SIZE));
+	}
+	entries
 }
+
+/// The boxes of the reflection probes.
+const PROBES_SIZE: usize = size_of::<[ProbeUniform; MOST]>();
 
 /// Nine colors: the harmonics of [`EnvironmentLightData`].
 const HARMONICS_SIZE: u64 = 9 * 16;
@@ -157,7 +172,8 @@ pub struct SceneUniform {
 	/// The flat ambient light.
 	pub ambient: [f32; 4],
 	/// The near plane, the slices per unit of ln(distance), 1 if there is a
-	/// grid of lights, 1 if there are reflections.
+	/// grid of lights, 1 if there are reflections (for what light goes through:
+	/// how many reflection probes there are).
 	pub cluster: [f32; 4],
 	/// The size of the texture drawn into, 1 if there are contact shadows, 1 if
 	/// there is bounced light.
@@ -190,13 +206,19 @@ struct Defaults {
 	lobes: wgpu::Buffer,
 }
 
-/// What a view keeps between frames: its own scene buffer.
+/// What a view keeps between frames: its own scene buffer, and that of the
+/// reflection probes.
 #[derive(Default)]
-struct ViewScene(Option<wgpu::Buffer>);
+struct ViewScene {
+	scene: Option<wgpu::Buffer>,
+	probes: Option<wgpu::Buffer>,
+}
 
 /// Group 0, made again every frame for every view.
 #[derive(Default)]
 pub struct SceneBindings {
+	/// See [`scene_layout_entries`].
+	in_front: bool,
 	layout: Option<LayoutId>,
 	defaults: Option<Defaults>,
 	pub group: Option<wgpu::BindGroup>,
@@ -225,7 +247,7 @@ impl SceneBindings {
 	}
 
 	pub fn init(&mut self, ctx: &mut InitContext<'_>) {
-		self.layout = Some(ctx.cache.layout(&scene_layout_entries()));
+		self.layout = Some(ctx.cache.layout(&scene_layout_entries(self.in_front)));
 		// A new texture reads as zeros: a black environment.
 		let environment = ctx.device.create_texture(&one_pixel(
 			wgpu::TextureFormat::Rgba16Float,
@@ -349,11 +371,20 @@ impl SceneBindings {
 		let has_contact = if contact.is_some() { 1.0 } else { 0.0 };
 		let contact = contact.unwrap_or_else(|| defaults.environment.clone());
 		let bounced = ctx.texture("bounced_light").cloned();
-		let mirrored = ctx.texture("reflections").cloned();
-		if mirrored.is_some() {
+		let mut probes = [ProbeUniform::default(); MOST];
+		let mirrored = if self.in_front {
+			let found = ctx.world.get_resource::<ReflectionProbes>();
+			let (pictures, boxes, count) =
+				mirrors(found, ctx.device, camera.position).unwrap_or_else(|| (defaults.no_layers.clone(), probes, 0));
+			probes = boxes;
+			scene.cluster[3] = count as f32;
+			pictures
+		} else if let Some(mirrored) = ctx.texture("reflections") {
 			scene.cluster[3] = 1.0;
-		}
-		let mirrored = mirrored.unwrap_or_else(|| defaults.environment.clone());
+			mirrored.clone()
+		} else {
+			defaults.environment.clone()
+		};
 		let has_bounced = if bounced.is_some() { 1.0 } else { 0.0 };
 		let bounced = bounced.unwrap_or_else(|| defaults.bounced.clone());
 		scene.render = [render.0 as f32, render.1 as f32, has_contact, has_bounced];
@@ -392,19 +423,28 @@ impl SceneBindings {
 			defaults.no_layers.clone()
 		};
 		let device = ctx.device;
-		let scene_buffer = ctx
-			.view_state::<ViewScene>()
-			.0
-			.get_or_insert_with(|| {
-				device.create_buffer(&wgpu::BufferDescriptor {
-					label: Some("Zenith Scene"),
-					size: size_of::<SceneUniform>() as u64,
-					usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-					mapped_at_creation: false,
-				})
+		let kept = ctx.view_state::<ViewScene>();
+		let uniform = |label, size: usize| {
+			device.create_buffer(&wgpu::BufferDescriptor {
+				label: Some(label),
+				size: size as u64,
+				usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+				mapped_at_creation: false,
 			})
+		};
+		let scene_buffer = kept
+			.scene
+			.get_or_insert_with(|| uniform("Zenith Scene", size_of::<SceneUniform>()))
 			.clone();
+		let probe_buffer = self.in_front.then(|| {
+			kept.probes
+				.get_or_insert_with(|| uniform("Zenith Mirrored Probes", PROBES_SIZE))
+				.clone()
+		});
 		ctx.queue.write_buffer(&scene_buffer, 0, bytemuck::bytes_of(&scene));
+		if let Some(buffer) = &probe_buffer {
+			ctx.queue.write_buffer(buffer, 0, bytemuck::cast_slice(&probes));
+		}
 
 		let env_sampler = ctx.cache.sampler(&SamplerKey {
 			address_mode: wgpu::AddressMode::Repeat,
@@ -424,37 +464,36 @@ impl SceneBindings {
 			),
 		};
 		let env_view = env_view.as_ref().unwrap_or(&defaults.environment);
-		self.group = Some(
-			ctx.bind_group(
-				&layout,
-				&[
-					entry(0, camera.buffer.as_entire_binding()),
-					entry(1, lights.as_entire_binding()),
-					entry(2, scene_buffer.as_entire_binding()),
-					entry(3, wgpu::BindingResource::TextureView(env_view)),
-					entry(4, wgpu::BindingResource::Sampler(&env_sampler)),
-					entry(5, wgpu::BindingResource::TextureView(&shadow_view)),
-					entry(6, wgpu::BindingResource::Sampler(&shadow_sampler)),
-					entry(7, point_lights.as_entire_binding()),
-					entry(8, grid.as_entire_binding()),
-					entry(9, wgpu::BindingResource::TextureView(&atlas_view)),
-					entry(10, tiles.as_entire_binding()),
-					entry(
-						11,
-						sky_light
-							.as_ref()
-							.map_or(&defaults.no_harmonics, |light| &light.harmonics)
-							.as_entire_binding(),
-					),
-					entry(12, wgpu::BindingResource::TextureView(&contact)),
-					entry(13, wgpu::BindingResource::TextureView(&open)),
-					entry(14, wgpu::BindingResource::TextureView(&layers)),
-					entry(15, wgpu::BindingResource::TextureView(&bounced)),
-					entry(16, wgpu::BindingResource::TextureView(&mirrored)),
-					entry(17, defaults.lobes.as_entire_binding()),
-				],
+		let mut entries = vec![
+			entry(0, camera.buffer.as_entire_binding()),
+			entry(1, lights.as_entire_binding()),
+			entry(2, scene_buffer.as_entire_binding()),
+			entry(3, wgpu::BindingResource::TextureView(env_view)),
+			entry(4, wgpu::BindingResource::Sampler(&env_sampler)),
+			entry(5, wgpu::BindingResource::TextureView(&shadow_view)),
+			entry(6, wgpu::BindingResource::Sampler(&shadow_sampler)),
+			entry(7, point_lights.as_entire_binding()),
+			entry(8, grid.as_entire_binding()),
+			entry(9, wgpu::BindingResource::TextureView(&atlas_view)),
+			entry(10, tiles.as_entire_binding()),
+			entry(
+				11,
+				sky_light
+					.as_ref()
+					.map_or(&defaults.no_harmonics, |light| &light.harmonics)
+					.as_entire_binding(),
 			),
-		);
+			entry(12, wgpu::BindingResource::TextureView(&contact)),
+			entry(13, wgpu::BindingResource::TextureView(&open)),
+			entry(14, wgpu::BindingResource::TextureView(&layers)),
+			entry(15, wgpu::BindingResource::TextureView(&bounced)),
+			entry(16, wgpu::BindingResource::TextureView(&mirrored)),
+			entry(17, defaults.lobes.as_entire_binding()),
+		];
+		if let Some(buffer) = &probe_buffer {
+			entries.push(entry(18, buffer.as_entire_binding()));
+		}
+		self.group = Some(ctx.bind_group(&layout, &entries));
 		true
 	}
 }
@@ -504,6 +543,10 @@ impl MeshDraw {
 	pub fn new(blended: bool) -> Self {
 		Self {
 			blended,
+			scene: SceneBindings {
+				in_front: blended,
+				..SceneBindings::default()
+			},
 			..Self::default()
 		}
 	}
@@ -564,6 +607,9 @@ impl MeshDraw {
 					let (name, mut features) = (shader_name(&material.shader), material.features.clone());
 					if fades {
 						features.push(("fade", true));
+					}
+					if self.blended {
+						features.push(("in_front", true));
 					}
 					let shader = ctx
 						.cache

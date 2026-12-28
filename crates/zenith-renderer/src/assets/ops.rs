@@ -1789,7 +1789,8 @@ mod tests {
 				strength: 0.75,
 				thickness: 0.5,
 				attenuation_color: [0.25, 1.0, 0.5],
-				attenuation_distance: 2.0
+				attenuation_distance: 2.0,
+				shadow: 0.0
 			})
 		);
 		let (_, _, pane) = import_surface(

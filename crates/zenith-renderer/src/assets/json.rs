@@ -303,8 +303,7 @@ impl Default for Cloth {
 /// `ior` of the material, blurred by its roughness and tinted by its base
 /// color.
 ///
-/// Only opaque things are seen through it, not another glass, and it casts no
-/// shadow.
+/// Only opaque things are seen through it, not another glass.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Transmission {
@@ -318,6 +317,12 @@ pub struct Transmission {
 	pub attenuation_color: [f32; 3],
 	/// In meters. 0: nothing is taken, however thick it is.
 	pub attenuation_distance: f32,
+	/// How dark its shadow is, 0 to 1. 0: none, right for a pane, which lets
+	/// the light go straight on. A ball, a drop or a bottle bends the light
+	/// away: the shadow is dark, but for a spot in the middle, where the
+	/// surface looks to the light. It needs the `glass` input of the nodes that
+	/// draw the shadows.
+	pub shadow: f32,
 }
 
 impl Default for Transmission {
@@ -327,6 +332,7 @@ impl Default for Transmission {
 			thickness: 0.0,
 			attenuation_color: [1.0; 3],
 			attenuation_distance: 0.0,
+			shadow: 0.0,
 		}
 	}
 }

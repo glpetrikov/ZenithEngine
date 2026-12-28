@@ -43,10 +43,10 @@ const HDR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// How often the rays are blurred, each time twice as wide.
 const BLURS: usize = 3;
 
-/// `Probe` of `reflections.wesl`.
+/// `Probe` of `mirror_probes.wesl`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
-struct ProbeUniform {
+pub(super) struct ProbeUniform {
 	place: [f32; 4],
 	axes: [[f32; 4]; 3],
 	middle: [f32; 4],
@@ -189,6 +189,26 @@ fn pictures(device: &wgpu::Device, (width, height): (u32, u32), layers: u32, lev
 		usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
 		view_formats: &[],
 	})
+}
+
+/// What a shader needs to look at the probes that have a picture, from
+/// `camera`: the pictures, the boxes and how many there are. `None`: there is
+/// no probe.
+pub(super) fn mirrors(
+	probes: Option<&ReflectionProbes>,
+	device: &wgpu::Device,
+	camera: DVec3,
+) -> Option<(wgpu::TextureView, [ProbeUniform; MOST], usize)> {
+	let probes = probes?;
+	let known = probes.ready();
+	if known.is_empty() {
+		return None;
+	}
+	let mut uniform = [ProbeUniform::default(); MOST];
+	for (to, (layer, found)) in uniform.iter_mut().zip(&known) {
+		*to = ProbeUniform::new(*layer, found, camera);
+	}
+	Some((all_layers(&pictures_of(probes, device)), uniform, known.len()))
 }
 
 fn all_layers(texture: &wgpu::Texture) -> wgpu::TextureView {
@@ -418,15 +438,10 @@ impl Reflections {
 		let device = ctx.device;
 		let mut kept = std::mem::take(ctx.view_state::<ViewReflections>());
 
-		let known: Vec<_> = probes.map_or_else(Vec::new, ReflectionProbes::ready);
-		let probe_pictures = probes.filter(|_| !known.is_empty()).map_or_else(
-			|| defaults.pictures.clone(),
-			|probes| all_layers(&pictures_of(probes, device)),
-		);
-		let mut uniform = [ProbeUniform::default(); MOST];
-		for (to, (layer, found)) in uniform.iter_mut().zip(&known) {
-			*to = ProbeUniform::new(*layer, found, camera.position);
-		}
+		let mirrors = mirrors(probes, device, camera.position);
+		let known = mirrors.as_ref().map_or(0, |(_, _, known)| *known);
+		let (probe_pictures, uniform, _) =
+			mirrors.unwrap_or_else(|| (defaults.pictures.clone(), [ProbeUniform::default(); MOST], 0));
 		let probe_buffer = kept
 			.probes
 			.get_or_insert_with(|| {
@@ -496,12 +511,7 @@ impl Reflections {
 					f32::from(u8::from(has_history)),
 					scale as f32,
 				],
-				[
-					intensity,
-					self.max_brightness,
-					known.len() as f32,
-					(ROUGH_LEVELS - 1) as f32,
-				],
+				[intensity, self.max_brightness, known as f32, (ROUGH_LEVELS - 1) as f32],
 			]
 		};
 		let made = (|| {

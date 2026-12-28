@@ -196,7 +196,12 @@ impl MaterialUniform {
 			}),
 			glass: data.transmission.map_or([0.0; 4], |glass| {
 				let strength = glass.strength.clamp(0.0, 1.0);
-				[strength, glass.thickness.max(0.0), data.ior.max(1.0), 0.0]
+				[
+					strength,
+					glass.thickness.max(0.0),
+					data.ior.max(1.0),
+					glass.shadow.clamp(0.0, 1.0),
+				]
 			}),
 			absorption: data
 				.transmission
@@ -441,6 +446,7 @@ pub struct GpuMaterial {
 	/// kept while it is used.
 	pub textures: [Option<AssetId>; TextureSlot::ALL.len()],
 	label: String,
+	shading_glass: bool,
 }
 
 impl GpuMaterial {
@@ -460,6 +466,9 @@ impl GpuMaterial {
 			usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
 		});
 		Self {
+			shading_glass: data
+				.transmission
+				.is_some_and(|glass| glass.strength > 0.0 && glass.shadow > 0.0),
 			bind_group: Self::group(device, layout, label, &uniform, textures),
 			uniform,
 			blend: data.blend,
@@ -520,6 +529,12 @@ impl GpuMaterial {
 	/// of their picture (`zenith.scene_color`).
 	pub fn is_glass(&self) -> bool {
 		self.features.contains(&(TRANSMISSION, true))
+	}
+
+	/// Whether it is a glass with a shadow
+	/// ([`Transmission::shadow`](crate::assets::json::Transmission)).
+	pub const fn is_shading_glass(&self) -> bool {
+		self.shading_glass
 	}
 
 	/// What it takes of the memory of the GPU (its textures are counted on

@@ -11,7 +11,10 @@ use glam::{DVec3, Quat, Vec3};
 use zenith_components::Transform;
 use zenith_filesystem::ZPath;
 use zenith_renderer::{
-	assets::{AssetId, builtin, json::MaterialData},
+	assets::{
+		AssetId, builtin,
+		json::{MaterialData, Transmission},
+	},
 	components::{Decal, DirectionalLight, Model, ReflectionProbe},
 	graph::{NodeId, SlotRef, desc::LinkDesc},
 	reflection::ReflectionProbes,
@@ -29,6 +32,8 @@ const RED: u8 = 0;
 const GREEN: u8 = 1;
 const DARK: u8 = 2;
 const MIRROR: u8 = 3;
+/// A dark glass: what it shows is what it mirrors.
+const GLASS: u8 = 4;
 /// The light of the walls that glow.
 const GLOW: f32 = 0.5;
 /// Half of the default field of view.
@@ -63,6 +68,18 @@ fn scene() -> Option<Scene> {
 			let text = data.to_text().expect("the text");
 			project.write(&path, text.as_bytes()).expect("write a material");
 		}
+		let glass = MaterialData {
+			uuid: material(GLASS),
+			base_color: [0.0, 0.0, 0.0, 1.0],
+			ior: 2.4,
+			roughness: 0.0,
+			metallic: 0.0,
+			transmission: Some(Transmission::default()),
+			..MaterialData::default()
+		};
+		let path = ZPath::new("Assets://Materials/glass.zenithmaterial").expect("a path");
+		let text = glass.to_text().expect("the text");
+		project.write(&path, text.as_bytes()).expect("write a material");
 	})?;
 	edit_graph(&mut scene, |desc| set_param(desc, TONEMAP, "operator", "none"));
 	Some(scene)
@@ -227,6 +244,48 @@ fn a_metal_ball_in_a_room_mirrors_the_room_and_not_the_sky() {
 	for (at, [_, _, blue, _]) in with.iter().enumerate() {
 		assert!(*blue < 60, "the sky is at pixel {}, {}", at % 64, at / 64);
 	}
+}
+
+/// A glass is not in the depth `zenith.reflections` works on: it had the sky on
+/// it in a closed room.
+#[test]
+fn a_glass_ball_in_a_room_mirrors_the_room_and_not_the_sky() {
+	let Some(mut scene) = scene() else {
+		return;
+	};
+	room(&mut scene, DARK);
+	let middle = DVec3::new(0.0, 1.5, -1.0);
+	scene.world.world_mut().spawn((
+		Model {
+			mesh: builtin::SPHERE,
+			material: material(GLASS),
+		},
+		Transform {
+			position: middle,
+			scale: DVec3::splat(2.0),
+			..Transform::default()
+		},
+	));
+	let eye = DVec3::new(0.0, 1.5, 1.5);
+	scene.look(eye, 0.0, 0.0);
+	reflect(&mut scene, true, true);
+	scene.render_frames(20);
+	let without = scene.image();
+	probe(&mut scene, DVec3::new(0.0, 1.5, 1.0));
+	settle(&mut scene);
+	let with = scene.image();
+	keep("reflections-glass", &[without.clone(), with.clone()]);
+
+	let side = |to: f64| pixel_of(eye, middle + DVec3::new(to, 0.0, 1.0).normalize());
+	let sky = light_at(&without, side(-1.0));
+	assert!(sky.z > 0.01, "without the probe it mirrors the sky: {sky}");
+	let (left, right) = (light_at(&with, side(-1.0)), light_at(&with, side(1.0)));
+	// It gives back a sixth of the light that meets it straight on, a bit more
+	// from the side.
+	assert!(left.x > 0.14 * GLOW && left.x < 0.3 * GLOW, "the left side: {left}");
+	assert!(right.y > 0.14 * GLOW && right.y < 0.3 * GLOW, "the right side: {right}");
+	assert!(left.y.max(left.z) < 0.01, "the left side: {left}");
+	assert!(right.x.max(right.z) < 0.01, "the right side: {right}");
 }
 
 #[test]

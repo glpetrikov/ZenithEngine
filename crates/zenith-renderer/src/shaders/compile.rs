@@ -106,6 +106,9 @@ mod tests {
 			let set: Vec<_> = set.into_iter().map(|(name, on)| (name.to_string(), on)).collect();
 			for shader in MATERIAL_SHADERS {
 				compile(shader, &sources, &set).unwrap_or_else(|e| panic!("{set:?}: {e}"));
+				let mut in_front = set.clone();
+				in_front.push(("in_front".into(), true));
+				compile(shader, &sources, &in_front).unwrap_or_else(|e| panic!("{in_front:?}: {e}"));
 			}
 		}
 	}

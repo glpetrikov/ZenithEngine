@@ -12,11 +12,11 @@ use zenith_filesystem::ZPath;
 use zenith_renderer::{
 	RenderSettings,
 	assets::{
-		AssetId,
-		json::{BlendMode, MaterialData},
+		AssetId, builtin,
+		json::{BlendMode, MaterialData, Transmission},
 		ops,
 	},
-	components::{DirectionalLight, LampUnit, PointLight, SpotLight},
+	components::{DirectionalLight, LampUnit, Model, PointLight, SpotLight},
 	graph::NodeId,
 	units::NITS,
 };
@@ -507,6 +507,81 @@ fn grate_scene() -> Option<(Scene, AssetId)> {
 		grate = Some(id);
 	})?;
 	Some((scene, grate?))
+}
+
+/// The shadow of a ball of glass is dark with a light spot in the middle, where
+/// the light is gathered; that of a glass that does not ask for one is not
+/// there.
+#[test]
+fn a_glass_ball_has_a_shadow_with_a_light_spot_in_the_middle() {
+	const SHADING: AssetId = AssetId::from_bytes([0xa1; 16]);
+	const CLEAR: AssetId = AssetId::from_bytes([0xa2; 16]);
+	for lamp in [false, true] {
+		for (material, shades) in [(SHADING, true), (CLEAR, false)] {
+			let Some(mut scene) = Scene::with_own_assets(|project, _, _| {
+				for (id, shadow) in [(SHADING, 1.0), (CLEAR, 0.0)] {
+					let data = MaterialData {
+						transmission: Some(Transmission {
+							shadow,
+							..Transmission::default()
+						}),
+						..MaterialData::new(id)
+					};
+					let path = ZPath::new(&format!("Assets://glass{shadow}.zenithmaterial")).expect("a path");
+					let text = data.to_text().expect("the text");
+					project.write(&path, text.as_bytes()).expect("write a material");
+				}
+			}) else {
+				return;
+			};
+			small_maps(&mut scene);
+			scene.spawn_box(DVec3::new(0.0, 0.0, -1.1), DVec3::new(20.0, 20.0, 0.2));
+			// Behind the camera. A lamp makes the shadow 2.5 times larger.
+			let size = if lamp { 0.64 } else { 1.6 };
+			scene.world.world_mut().spawn((
+				Model {
+					mesh: builtin::SPHERE,
+					material,
+				},
+				Transform {
+					position: DVec3::new(0.0, 0.0, 2.0),
+					scale: DVec3::splat(size),
+					..Transform::default()
+				},
+			));
+			scene.look(DVec3::new(0.0, 0.0, 1.5), 0.0, 0.0);
+			if lamp {
+				spawn_lamp(&mut scene, DVec3::new(0.0, 0.0, 4.0), None);
+			} else {
+				spawn_sun(&mut scene, 0.0, 0.0);
+			}
+			scene.render_frames(6);
+			let mut row = |on| {
+				set_lamp_shadows(&mut scene, on);
+				set_shadows(&mut scene, on);
+				scene.render_frames(4);
+				let at = (SIZE / 2 * SIZE) as usize;
+				scene.image()[at..at + SIZE as usize].to_vec()
+			};
+			let (shaded, lit) = (row(true), row(false));
+			let loss: Vec<i32> = lit
+				.iter()
+				.zip(&shaded)
+				.map(|(lit, shaded)| brightness(*lit) - brightness(*shaded))
+				.collect();
+			let dark = loss.iter().filter(|loss| **loss > 30).count();
+			if shades {
+				let middle = loss.len() / 2;
+				assert!(loss[middle].abs() <= 6, "lamp {lamp}, the spot: {loss:?}");
+				assert!(loss[2].abs() <= 3, "lamp {lamp}, beside it: {loss:?}");
+				assert!(dark > loss.len() / 4, "lamp {lamp}, the shadow: {loss:?}");
+				let edges = loss.windows(2).filter(|w| (w[0] > 15) != (w[1] > 15)).count();
+				assert_eq!(edges, 4, "lamp {lamp}, a ring: {loss:?}");
+			} else {
+				assert_eq!(dark, 0, "lamp {lamp}, no shadow: {loss:?}");
+			}
+		}
+	}
 }
 
 #[test]

@@ -75,6 +75,19 @@
       }
     },
     {
+      "id": 39,
+      "pass": "zenith.input_meshes",
+      "params": {
+        "phase": "transparent"
+      },
+      "editor": {
+        "pos": [
+          -480.0,
+          -240.0
+        ]
+      }
+    },
+    {
       "id": 15,
       "pass": "zenith.light_cull",
       "editor": {
@@ -1226,6 +1239,26 @@
       "to": [
         27,
         "motion"
+      ]
+    },
+    {
+      "from": [
+        39,
+        "meshes"
+      ],
+      "to": [
+        8,
+        "glass"
+      ]
+    },
+    {
+      "from": [
+        39,
+        "meshes"
+      ],
+      "to": [
+        20,
+        "glass"
       ]
     }
   ]

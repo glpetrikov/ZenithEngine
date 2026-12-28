@@ -45,6 +45,8 @@ pub const PROBE_FILL: &str = "Zenith/probe_fill";
 /// The bounced light of each pixel.
 pub const BOUNCED_LIGHT: &str = "Zenith/bounced_light";
 /// What glossy surfaces mirror.
+/// The pictures of the reflection probes, as a surface mirrors them.
+pub const MIRROR_PROBES: &str = "Zenith/mirror_probes";
 pub const REFLECTIONS: &str = "Zenith/reflections";
 /// The six views of a reflection probe as one picture (compute).
 pub const PROBE_PICTURE: &str = "Zenith/probe_picture";
@@ -136,7 +138,7 @@ pub const COMPRESS_SOURCE: &str = include_str!("compress.wesl");
 pub const MAGENTA: &str = "Zenith/magenta";
 
 /// The engine's copies, by name.
-pub const ENGINE: [(&str, &str); 55] = [
+pub const ENGINE: [(&str, &str); 56] = [
 	(COMMON, include_str!("common.wesl")),
 	(BRDF, include_str!("brdf.wesl")),
 	(SURFACE, include_str!("surface.wesl")),
@@ -153,6 +155,7 @@ pub const ENGINE: [(&str, &str); 55] = [
 	(VOXEL_GAPS, include_str!("voxel_gaps.wesl")),
 	(PROBE_FILL, include_str!("probe_fill.wesl")),
 	(BOUNCED_LIGHT, include_str!("bounced_light.wesl")),
+	(MIRROR_PROBES, include_str!("mirror_probes.wesl")),
 	(REFLECTIONS, include_str!("reflections.wesl")),
 	(PROBE_PICTURE, include_str!("probe_picture.wesl")),
 	(SKY, include_str!("sky.wesl")),

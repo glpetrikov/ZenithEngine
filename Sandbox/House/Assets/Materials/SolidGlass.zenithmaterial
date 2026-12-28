@@ -36,7 +36,8 @@
       0.85,
       0.8
     ],
-    "attenuation_distance": 0.12
+    "attenuation_distance": 0.12,
+    "shadow": 1.0
   },
   "uv": {
     "scale": [

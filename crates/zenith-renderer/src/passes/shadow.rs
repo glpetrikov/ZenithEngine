@@ -92,6 +92,8 @@ impl RenderPass for Shadow {
 	fn describe() -> PassDesc {
 		PassDesc::new("zenith.shadow", "Shadow", PassCategory::Lighting)
 			.input(InputDesc::read("meshes", SlotKind::data(data::MESHES)))
+			// The transparent meshes: glass casts the shadow its material asks for.
+			.input(InputDesc::read("glass", SlotKind::data(data::MESHES)).optional())
 			.output(OutputDesc::create(
 				"shadow_map",
 				SlotKind::Depth,

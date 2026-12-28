@@ -11,7 +11,7 @@ use zenith_error::{ZResult, ZenithError};
 use super::inputs::MeshesData;
 use crate::{
 	assets::{AssetId, json::BlendMode},
-	cache::{GpuMesh, LayoutId, PipelineId, PipelineKey},
+	cache::{GpuMaterial, GpuMesh, LayoutId, PipelineId, PipelineKey},
 	graph::{ExecContext, InitContext, PrepareContext},
 	prepare::{Fade, InstanceData, culling::Frustum},
 	shaders,
@@ -51,7 +51,7 @@ pub struct CasterView {
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct CasterUniform {
 	view_proj: [[f32; 4]; 4],
-	/// x: 1 for a directional light.
+	/// x: 1 for a directional light; the way to it, or the place of a lamp.
 	params: [f32; 4],
 }
 
@@ -126,6 +126,9 @@ struct Item {
 	masked: Option<AssetId>,
 	/// It goes over to another level of detail.
 	fades: bool,
+	/// Light goes through it: it is of the `glass` slot, and `masked` is its
+	/// material.
+	glass: bool,
 	instances: std::ops::Range<u32>,
 }
 
@@ -145,6 +148,8 @@ pub struct Casters {
 	masked_pipeline: Option<PipelineId>,
 	/// The two for what goes over to another level of detail.
 	fading: [Option<PipelineId>; 2],
+	/// The one for what light goes through.
+	glass_pipeline: Option<PipelineId>,
 	group: Option<wgpu::BindGroup>,
 	tiles: Vec<DrawnTile>,
 }
@@ -182,6 +187,7 @@ impl Casters {
 		self.pipeline = None;
 		self.masked_pipeline = None;
 		self.fading = [None; 2];
+		self.glass_pipeline = None;
 		self.group = None;
 		self.tiles.clear();
 		let meshes = ctx.data::<MeshesData>("meshes").cloned()?;
@@ -193,9 +199,13 @@ impl Casters {
 			.next_multiple_of(ctx.device.limits().min_uniform_buffer_offset_alignment.max(16));
 		let mut bytes = vec![0_u8; stride as usize * views.len().max(1)];
 		for (view, bytes) in views.iter().zip(bytes.chunks_mut(stride as usize)) {
+			// The depth grows toward a light that is far away.
+			let light = view
+				.reach
+				.map_or_else(|| view.view_proj.row(2).truncate().normalize_or_zero(), |(at, _)| at);
 			let uniform = CasterUniform {
 				view_proj: view.view_proj.to_cols_array_2d(),
-				params: [f32::from(u8::from(view.directional)), 0.0, 0.0, 0.0],
+				params: [f32::from(u8::from(view.directional)), light.x, light.y, light.z],
 			};
 			bytes[..size_of::<CasterUniform>()].copy_from_slice(bytemuck::bytes_of(&uniform));
 		}
@@ -245,6 +255,20 @@ impl Casters {
 			..key.clone()
 		};
 		self.masked_pipeline = Some(ctx.cache.pipeline(&masked_key));
+		// Glass with a shadow, if there is any.
+		let glass = ctx.data::<MeshesData>("glass").cloned().filter(|glass| {
+			glass.list.batches.iter().any(|batch| {
+				let material = ctx.cache.material(batch.material);
+				material.is_some_and(GpuMaterial::is_shading_glass)
+			})
+		});
+		if glass.is_some() {
+			self.glass_pipeline = Some(ctx.cache.pipeline(&PipelineKey {
+				vertex_entry: "vs_glass",
+				fragment_entry: Some("fs_glass"),
+				..masked_key.clone()
+			}));
+		}
 		if meshes.list.batches.iter().any(|batch| batch.fade != Fade::Whole) {
 			let keys = [
 				PipelineKey {
@@ -289,6 +313,27 @@ impl Casters {
 						posed: batch.posed,
 						masked,
 						fades: batch.fade != Fade::Whole,
+						glass: false,
+						instances,
+					});
+				}
+			}
+			for (glass, batch) in glass
+				.iter()
+				.flat_map(|glass| glass.list.batches.iter().map(move |b| (glass, b)))
+			{
+				let material = ctx.cache.material(batch.material);
+				if ctx.cache.mesh(batch.mesh).is_none() || !material.is_some_and(GpuMaterial::is_shading_glass) {
+					continue;
+				}
+				for instances in lit_ranges(&frustum, view.reach, &glass.spheres, &batch.instances) {
+					items.push(Item {
+						mesh: batch.mesh,
+						submeshes: batch.submeshes.clone(),
+						posed: batch.posed,
+						masked: Some(batch.material),
+						fades: false,
+						glass: true,
 						instances,
 					});
 				}
@@ -309,6 +354,7 @@ impl Casters {
 	#[allow(clippy::cast_precision_loss)] // texels
 	pub fn exec(&self, ctx: &mut ExecContext<'_>, label: &str, slot: &str) -> ZResult<()> {
 		let cache = ctx.cache;
+		// The glass is another list of the same instances.
 		let instances = ctx
 			.data::<MeshesData>("meshes")
 			.and_then(|meshes| meshes.instances.as_ref());
@@ -331,6 +377,7 @@ impl Casters {
 			fading[0].unwrap_or(pipeline),
 			fading[1].unwrap_or(masked_pipeline),
 		];
+		let glass = self.glass_pipeline.and_then(|id| cache.get_pipeline(id));
 		let mut last = usize::MAX;
 		pass.set_vertex_buffer(1, instances.slice(..));
 		for tile in &self.tiles {
@@ -343,10 +390,17 @@ impl Casters {
 					continue;
 				};
 				let material = item.masked.and_then(|material| cache.material(material));
-				let kind = usize::from(material.is_some()) + 2 * usize::from(item.fades);
+				let kind = if item.glass {
+					kinds.len()
+				} else {
+					usize::from(material.is_some()) + 2 * usize::from(item.fades)
+				};
 				if kind != last {
+					let Some(pipeline) = kinds.get(kind).copied().or(glass) else {
+						continue;
+					};
 					last = kind;
-					pass.set_pipeline(kinds[kind]);
+					pass.set_pipeline(pipeline);
 				}
 				if let Some(material) = material {
 					pass.set_bind_group(1, &material.bind_group, &[]);

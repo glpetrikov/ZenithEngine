@@ -78,8 +78,14 @@ final grade) is part of the plan.
   from the picture of the probe, then from the sky. Params: `intensity` (0 sends no
   rays), `distance`, `steps`, `thickness`, `max_roughness`, `max_brightness`,
   `half_size`, `probes`. A changed room is photographed again when `Refresh` gets
-  another number. The views of a probe are drawn by `probe_graph.json`. Glass does
-  not use it yet.
+  another number. The views of a probe are drawn by `probe_graph.json`. What light
+  goes through looks at the probes itself (not at the screen), with no link in the graph.
+- **The shadow of glass (stage 42).** `shadow` in the `transmission` of a material, 0 to
+  1, says how dark it is: 0 (the default) for a pane, 1 for a ball or a bottle, whose
+  shadow is dark but for a light spot where the surface faces the light. It needs a
+  `zenith.input_meshes` with the phase `transparent` linked to `glass` of `shadow` and
+  `light_shadows`. The spot is no brighter than the light beside the shadow, and the
+  shadow has no color (stage 34.1).
 - **Volumetric fog (stage 19).** `volumetric_fog` lights a fog of cells with the sun,
   the lamps and the bounced light, with their shadows: shafts through a window, a
   cone under a lamp. `Volumetric` of a light says how strong it is in it. Params:

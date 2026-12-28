@@ -1229,7 +1229,8 @@ only be turned on by editing JSON.
 34. **Caustics.** *Not started.* The light that glass gathers. The design, the
     costs and the limits are in "Caustics" in section 22. In two pieces, each
     useful alone:
-    - **34.1 Shadows of glass, with a bright spot** (the imitation). Glass casts
+    - **34.1 Shadows of glass, with a bright spot** (the imitation). *A first piece is
+      done with 42: a dark shadow with a hole in the middle.* Glass casts
       a tinted shadow, brighter in the middle where the material asks for it.
       Software profile, no ray tracing. **[proposed]** After stage 29, as the size
       and the units of the lamps say how soft and how bright the spot is; besides
@@ -1345,6 +1346,16 @@ only be turned on by editing JSON.
       no narrower than a cell, and the volume is read with a cubic curve (four looks for
       one). Checked: on a ring around a lamp the glow differs by less than 4 percent (25
       before, `the_glow_around_a_lamp_is_round`).
+    - **The glass ball on the table.** *Done, before 42.* It is the sample of thick glass:
+      what is behind it is bent, and it is the check of 34. It was no test of reflections,
+      and showed two gaps. It mirrored the sky, as `zenith.reflections` works on the depth,
+      where glass is not: now `zenith.transparent` reads the pictures of the reflection
+      probes (`mirror_probes.wesl`, shared by both). And it had no shadow: now a material
+      can ask for one (`shadow` in its `transmission`), drawn into the shadow maps with a
+      hole in the middle. Checked: `a_glass_ball_in_a_room_mirrors_the_room_and_not_the_sky`,
+      `a_glass_ball_has_a_shadow_with_a_light_spot_in_the_middle`, and by eye
+      (`pictures/house/42-glass-ball.png`). Not there: rays through the screen for glass,
+      and a spot brighter than the light beside it or tinted (34.1).
 
 **The limit of 16 textures.** A stage of a shader may read 16 textures, and the
 material (8) and the scene (8) take all of them since stage 26: the bounced light and

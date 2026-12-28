@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/standard 24
+// zenith-shader: Zenith/standard 25
 // The standard material, as drawn by `zenith.opaque` and `zenith.transparent`.
 //
 // Group 0: what the pass was given (camera, lights, scene, environment,
@@ -24,6 +24,7 @@ import package::Zenith::brdf::{
 @if(transmission) import package::Zenith::surface::BLENDED;
 import package::Zenith::surface::{material, DOUBLE_SIDED, Place, Surface, placed_uv, surface_at, is_cut};
 import package::Zenith::area_light::{Lobe, lobe_of, axes_of, shape_of, covered};
+@if(in_front) import package::Zenith::mirror_probes::{Probe, from_probe};
 import package::Zenith::shadows::{pixel_noise, sun_tile_light, point_side, light_tile_light};
 
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -46,8 +47,12 @@ import package::Zenith::shadows::{pixel_noise, sun_tile_light, point_side, light
 // The light from all sides (`pack_bounced`).
 @group(0) @binding(15) var bounced_light: texture_2d<u32>;
 // What a glossy surface mirrors, and how much of it is known.
-@group(0) @binding(16) var reflections: texture_2d<f32>;
+@if(!in_front) @group(0) @binding(16) var reflections: texture_2d<f32>;
+// What `zenith.transparent` draws is not in the depth the reflections are made of: it
+// looks at the probes itself.
+@if(in_front) @group(0) @binding(16) var probe_pictures: texture_2d_array<f32>;
 // 17 is the table of `area_light.wesl`.
+@if(in_front) @group(0) @binding(18) var<uniform> mirror_probes: array<Probe, 16>;
 
 struct Vertex {
 	@location(0) position: vec3<f32>,
@@ -354,16 +359,24 @@ struct Around {
 	sky: f32,
 	// What was found that is mirrored at this pixel, and how much of it is known.
 	mirrored: vec4<f32>,
+	@if(in_front) world: vec3<f32>,
+	@if(in_front) face: vec3<f32>,
 }
 
 // The light from all sides at a pixel: that of the probes, and where there are none that
 // of the sky. `face` is the normal without the normal map.
-fn around(frag: vec4<f32>, normal: vec3<f32>, face: vec3<f32>) -> Around {
+fn around(frag: vec4<f32>, world: vec3<f32>, normal: vec3<f32>, face: vec3<f32>) -> Around {
 	var out: Around;
 	out.flat_light = scene.ambient.rgb;
 	out.sky = 1.0;
-	if (scene.cluster.w > 0.5) {
-		out.mirrored = textureLoad(reflections, vec2<i32>(frag.xy), 0);
+	@if(!in_front) {
+		if (scene.cluster.w > 0.5) {
+			out.mirrored = textureLoad(reflections, vec2<i32>(frag.xy), 0);
+		}
+	}
+	@if(in_front) {
+		out.world = world;
+		out.face = face;
 	}
 	if (scene.params.y > 0.5) {
 		out.matte = scene.params.z * irradiance_at(normal);
@@ -396,7 +409,18 @@ fn mirrored_light(direction: vec3<f32>, roughness: f32, light: Around) -> vec3<f
 	if (scene.params.y > 0.5) {
 		sky = scene.params.x * sky_reflection(direction, roughness);
 	}
-	return mix(mix(light.room, sky, light.sky), light.mirrored.rgb, light.mirrored.a);
+	var mirrored = light.mirrored;
+	@if(in_front) {
+		let level = roughness * f32(textureNumLevels(probe_pictures) - 1u);
+		for (var i = 0u; i < u32(scene.cluster.w) && mirrored.a < 0.999; i++) {
+			mirrored += from_probe(
+				mirror_probes[i], probe_pictures, env_sampler, light.world, light.face, direction, level, 1.0 - mirrored.a,
+			);
+		}
+		// The light of the probes is times their share already.
+		return mix(light.room, sky, light.sky) * (1.0 - mirrored.a) + mirrored.rgb;
+	}
+	return mix(mix(light.room, sky, light.sky), mirrored.rgb, mirrored.a);
 }
 
 // The light from all sides that a surface gives back. `occlusion` is how open the point
@@ -591,7 +615,7 @@ fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0)
 		color += reflected(ready, to_light) * light.color.rgb * visibility;
 	}
 	color += lamps(in.clip, in.world, face, noise, ready);
-	let from_all_sides = around(in.clip, ready.normal, face);
+	let from_all_sides = around(in.clip, in.world, ready.normal, face);
 	color += ambient(ready, face, surface.roughness, openness(in.clip, surface.occlusion), stretch, from_all_sides);
 	var alpha = surface.albedo.a;
 	@if(transmission) {
