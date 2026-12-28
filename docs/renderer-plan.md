@@ -1349,6 +1349,12 @@ only be turned on by editing JSON.
     blades, the colors) and by eye in the yard of the house (`pictures/house/42-flare.png`).
     Limits: clouds, fog and glass before the sun do not dim it; the sun just outside of the
     picture makes none; what it costs was not measured.
+    - **42.1 The vulnerabilities.** *Done.* GitHub listed 21, all in the lock file of the
+      script tools of `Sandbox/Test`: 19 of `tar`, 2 of `minimatch`. Newer versions of
+      `jco` and `weval` do without `tar` and take a repaired `minimatch`, so only
+      `package-lock.json` changed. Forcing a new `tar` on the old `weval` was no way: it
+      could not unpack its archive on Linux and macOS any more. Checked: `npm audit` finds
+      nothing, the scripts build, and the component imports and exports the same.
     - **42.2 The square behind the street lamp.** *Done, before 42.* With the bloom, the
       depth of field and the upscaler taken out one by one it stayed; without
       `zenith.volumetric_fog` it was gone. The light of a lamp in the fog grows without an
