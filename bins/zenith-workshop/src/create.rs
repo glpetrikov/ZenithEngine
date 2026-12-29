@@ -28,13 +28,13 @@ pub enum Kind {
 }
 
 impl Kind {
-	pub fn label(self) -> &'static str {
+	pub const fn label(self) -> &'static str {
 		match self {
-			Kind::Empty => "Empty",
-			Kind::Mesh(index) => builtin::MESHES[index].1,
-			Kind::DirectionalLight => "Directional Light",
-			Kind::PointLight => "Point Light",
-			Kind::SpotLight => "Spot Light",
+			Self::Empty => "Empty",
+			Self::Mesh(index) => builtin::MESHES[index].1,
+			Self::DirectionalLight => "Directional Light",
+			Self::PointLight => "Point Light",
+			Self::SpotLight => "Spot Light",
 		}
 	}
 }
@@ -88,8 +88,8 @@ struct Create {
 }
 
 impl Command for Create {
-	fn name(&self) -> &str {
-		"Create"
+	fn name(&self) -> String {
+		"Create".to_string()
 	}
 
 	fn apply(&mut self, cx: &mut App) {

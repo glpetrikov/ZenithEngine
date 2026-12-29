@@ -292,7 +292,10 @@ impl Render for Hierarchy {
 
 		// The empty space under the rows creates at the root too.
 		let list = div()
+			.id("hierarchy-list")
 			.flex_1()
+			.min_h_0()
+			.overflow_y_scroll()
 			.flex()
 			.flex_col()
 			.on_mouse_down(

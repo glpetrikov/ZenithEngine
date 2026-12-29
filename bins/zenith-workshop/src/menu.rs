@@ -1,4 +1,4 @@
-use gpui::{App, Deferred, Div, Pixels, Point, SharedString, Stateful, anchored, deferred, div, prelude::*};
+use gpui::{App, Div, SharedString, Stateful, div, prelude::*};
 
 use crate::{layout, theme};
 
@@ -20,9 +20,4 @@ pub fn row(label: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
 		.id(label)
 		.hover(move |style| style.bg(hover))
 		.child(text)
-}
-
-/// Puts a menu at a window position and keeps it inside the window.
-pub fn popup(position: Point<Pixels>, content: Div) -> Deferred {
-	deferred(anchored().position(position).snap_to_window().child(content))
 }

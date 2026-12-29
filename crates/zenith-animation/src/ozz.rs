@@ -574,7 +574,7 @@ const fn as_ozz(matrices: &mut [Mat4]) -> &mut [OzzMat4] {
 			size_of::<Mat4>() == size_of::<OzzMat4>(),
 			"they are one after the other"
 		);
-		assert!(align_of::<Mat4>() == align_of::<OzzMat4>(), "they can start anywhere");
+		assert!(align_of::<Mat4>() >= align_of::<OzzMat4>(), "they can start anywhere");
 		assert!(
 			size_of::<Mat4>() == 16 * size_of::<f32>(),
 			"nothing is between the numbers"

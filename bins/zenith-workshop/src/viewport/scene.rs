@@ -67,7 +67,7 @@ pub fn open_sample(world: &mut zenith_world::World) -> EditorCamera {
 	EditorCamera::at(place.position, place.orientation)
 }
 
-fn load_sample(world: &mut zenith_world::World) -> ZResult<()> {
+pub fn load_sample(world: &mut zenith_world::World) -> ZResult<()> {
 	let project = Arc::new(Project::open(concat!(
 		env!("CARGO_MANIFEST_DIR"),
 		"/../../Sandbox/House"

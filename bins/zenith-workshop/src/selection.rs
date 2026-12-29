@@ -15,8 +15,8 @@ struct Select {
 }
 
 impl Command for Select {
-	fn name(&self) -> &str {
-		"Select"
+	fn name(&self) -> String {
+		"Select".to_string()
 	}
 
 	fn apply(&mut self, cx: &mut App) {

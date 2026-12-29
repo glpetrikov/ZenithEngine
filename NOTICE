@@ -7,7 +7,8 @@ Apache-2.0 OR BlueOak-1.0.0.
 https://github.com/glpetrikov/ZenithEngine
 
 This file contains third-party software notices and licenses
-required by dependencies & fonts used in ZenithEngine & ZenithEditor.
+required by dependencies and fonts used in the ZenithEngine
+project, including all of its crates and binaries.
 
 The components are listed first. The full text of each license they use
 is given once at the end of this file: MIT, Apache-2.0, OFL-1.1.

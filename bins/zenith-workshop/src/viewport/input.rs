@@ -6,7 +6,7 @@ use zenith_input::{InputEvent, Vec2, ZKeyCode, ZMouseButton};
 /// Pixels a trackpad scrolls for one line of a wheel.
 const PIXELS_PER_LINE: f32 = 20.0;
 
-pub fn mouse_button(button: MouseButton) -> Option<ZMouseButton> {
+pub const fn mouse_button(button: MouseButton) -> Option<ZMouseButton> {
 	match button {
 		MouseButton::Left => Some(ZMouseButton::Left),
 		MouseButton::Right => Some(ZMouseButton::Right),

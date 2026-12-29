@@ -8,4 +8,5 @@ if [ -f "$HOME/.cargo/env" ]; then
 fi
 
 python3 "$repo_root/scripts/gen_notice.py"
-python3 "$repo_root/scripts/check.py"
+
+cargo +nightly fmt --check

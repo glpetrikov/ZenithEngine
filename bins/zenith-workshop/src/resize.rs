@@ -21,8 +21,8 @@ impl ResizeSide {
 }
 
 impl Command for ResizeSide {
-	fn name(&self) -> &str {
-		"Resize panel"
+	fn name(&self) -> String {
+		"Resize panel".to_string()
 	}
 
 	fn apply(&mut self, cx: &mut App) {

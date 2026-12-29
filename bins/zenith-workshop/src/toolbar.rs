@@ -1,6 +1,6 @@
 use gpui::{
-	Action, App, Context, Div, Rgba, Stateful, Window, WindowControlArea, deferred, div, linear_color_stop,
-	linear_gradient, prelude::*, px, svg,
+	Action, App, Context, Div, Window, WindowControlArea, deferred, div, linear_color_stop, linear_gradient,
+	prelude::*, px, svg,
 };
 
 use crate::{
@@ -60,7 +60,7 @@ impl Toolbar {
 		cx.notify();
 	}
 
-	fn menu(&self, index: usize, name: &'static str, entries: Vec<Entry>, cx: &mut Context<Self>) -> Div {
+	fn menu(&self, index: usize, name: &'static str, entries: Vec<Entry>, cx: &Context<Self>) -> Div {
 		let hover = theme::color(cx, "toolbar.button.hover");
 
 		let button = theme::styled(div(), cx, "toolbar.button")
@@ -79,7 +79,7 @@ impl Toolbar {
 		div().relative().child(button).children(dropdown)
 	}
 
-	fn dropdown(&self, entries: Vec<Entry>, cx: &mut Context<Self>) -> gpui::Deferred {
+	fn dropdown(&self, entries: Vec<Entry>, cx: &Context<Self>) -> gpui::Deferred {
 		let mut list = panel(cx);
 
 		for entry in entries {
@@ -148,7 +148,7 @@ impl Toolbar {
 		list
 	}
 	/// File, Edit, ..., the drag area and the window buttons.
-	fn title_row(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+	fn title_row(&self, window: &Window, cx: &Context<Self>) -> Div {
 		let buttons: Vec<_> = menus(mcp::is_running(cx))
 			.into_iter()
 			.enumerate()
@@ -166,15 +166,6 @@ impl Toolbar {
 			.child(window_buttons(window, cx))
 	}
 
-	/// Play, Pause and Stop in the middle.
-	fn play_row(&self, cx: &mut Context<Self>) -> Div {
-		div()
-			.flex()
-			.items_center()
-			.justify_center()
-			.gap_1()
-			.h(layout::ROW_HEIGHT)
-	}
 	/// Second row: empty for now, tools will live here later.
 	fn tools_row(&self, _cx: &mut Context<Self>) -> Div {
 		div().flex().items_center().gap_1().h(layout::ROW_HEIGHT)
@@ -212,7 +203,7 @@ impl Render for Toolbar {
 			.flex()
 			.flex_col()
 			.child(self.title_row(window, cx))
-			.child(self.play_row(cx));
+			.child(self.tools_row(cx));
 
 		theme::styled(div(), cx, "toolbar")
 			.relative()

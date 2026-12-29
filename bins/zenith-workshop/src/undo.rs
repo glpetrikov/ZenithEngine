@@ -4,7 +4,8 @@ use crate::history::History;
 
 /// A reversible editor action.
 pub trait Command: 'static {
-	fn name(&self) -> &str;
+	#[allow(dead_code)]
+	fn name(&self) -> String;
 	fn apply(&mut self, cx: &mut App);
 	fn revert(&mut self, cx: &mut App);
 }
@@ -32,6 +33,17 @@ impl UndoStack {
 	/// How many undone actions can be redone.
 	pub fn redo_count(&self) -> usize {
 		self.redo.len()
+	}
+
+	// undo.rs, in impl UndoStack
+	/// What the next undo reverts.
+	pub fn undo_name(&self) -> Option<String> {
+		self.undo.last().map(|cmd| cmd.name())
+	}
+
+	/// What the next redo applies.
+	pub fn redo_name(&self) -> Option<String> {
+		self.redo.last().map(|cmd| cmd.name())
 	}
 }
 

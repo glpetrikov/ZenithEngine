@@ -105,7 +105,7 @@ pub fn toggle(cx: &mut App) {
 }
 
 /// Handles requests on the main thread, where GPUI state lives.
-fn pump(receiver: Receiver<Request>, flag: Arc<AtomicBool>, cx: &mut App) {
+fn pump(receiver: Receiver<Request>, flag: Arc<AtomicBool>, cx: &App) {
 	cx.spawn(async move |cx: &mut AsyncApp| {
 		while flag.load(Ordering::Relaxed) {
 			cx.background_executor().timer(Duration::from_millis(10)).await;

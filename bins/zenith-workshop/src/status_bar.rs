@@ -5,7 +5,13 @@ use crate::{theme, undo::UndoStack};
 /// The bar along the bottom of the window.
 pub fn status_bar(cx: &App) -> Div {
 	let stack = cx.global::<UndoStack>();
-	let history = format!("Undo {}  ·  Redo {}", stack.undo_count(), stack.redo_count());
+	let history = format!(
+		"Undo {} ({}) · Redo {} ({})",
+		stack.undo_name().unwrap_or_else(|| "-".to_string()),
+		stack.undo_count(),
+		stack.redo_name().unwrap_or_else(|| "-".to_string()),
+		stack.redo_count(),
+	);
 	let version = concat!("Zenith Workshop ", env!("CARGO_PKG_VERSION"));
 
 	div()

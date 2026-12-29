@@ -17,6 +17,11 @@ impl<T> History<T> {
 		self.items.len()
 	}
 
+	/// The newest entry.
+	pub fn last(&self) -> Option<&T> {
+		self.items.back()
+	}
+
 	/// Push a new entry, dropping the oldest one when full.
 	pub fn push(&mut self, item: T) {
 		if self.items.len() == self.cap {

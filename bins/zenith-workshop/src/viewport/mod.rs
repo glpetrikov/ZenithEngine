@@ -2,30 +2,39 @@
 //! texture, the texture is read back and GPUI shows it as an image.
 
 mod camera;
+mod gizmo;
 mod gpu;
 mod input;
+mod mode_bar;
 mod readback;
 mod scene;
 
 use std::{cell::Cell, rc::Rc, sync::Arc, time::Instant};
 
-use bevy_ecs::{prelude::IntoScheduleConfigs, schedule::Schedule};
+use bevy_ecs::{entity::Entity as EcsEntity, prelude::IntoScheduleConfigs, schedule::Schedule};
+use glam::{DVec2, DVec3, Vec3};
 use gpui::{
-	Bounds, Context, Corners, DispatchPhase, Entity, FocusHandle, IntoElement, KeyDownEvent, KeyUpEvent, Modifiers,
-	ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Render,
-	RenderImage, ScrollEvent, Window, canvas, div, prelude::*,
+	App, Bounds, Context, Corners, DispatchPhase, Entity, FocusHandle, Hitbox, HitboxBehavior, IntoElement,
+	KeyDownEvent, KeyUpEvent, Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
+	MouseUpEvent, Pixels, Point, Render, RenderImage, ScrollEvent, Window, canvas, div, prelude::*,
 };
 use readback::Readback;
-use zenith_input::InputEvent;
+use zenith_components::Transform;
+use zenith_input::{InputEvent, ZKeyCode, ZMouseButton};
 use zenith_renderer::{
-	RenderSet,
+	GpuCache, RenderSet,
+	extract::ExtractedMeshes,
+	passes::editor::GizmoLines,
 	pick::{Outlined, PickQuery, PickRequest, PickResult},
-	targets::{DisplayScale, RenderTargetId, RenderTargets},
+	targets::{RenderTargetId, RenderTargets},
 	wgpu,
 };
 use zenith_world::Time;
 
-use crate::{selection, selection::Selection};
+use crate::{
+	selection::{self, Selection},
+	undo::{self, Command},
+};
 
 /// What the viewport has once a GPU was found.
 struct Gpu {
@@ -51,13 +60,20 @@ pub struct Viewport {
 
 	/// Where the left button went down, while it is held.
 	press: Option<Point<Pixels>>,
+
+	/// The gizmo tool: move, rotate or scale.
+	mode: gizmo::Mode,
+	/// The handle being dragged, and whose it is.
+	drag: Option<(EcsEntity, gizmo::Drag)>,
+	/// The cursor over the panel, in device pixels.
+	cursor: Option<DVec2>,
 }
 impl Viewport {
 	pub fn new(cx: &mut Context<Self>) -> Self {
 		let gpu = gpu::open().map(|(device, queue)| {
 			let (mut world, target) = scene::world(&device, &queue, (1, 1));
-			let camera = scene::open_sample(&mut world);
-			world.world_mut().insert_resource(camera);
+			scene::open_sample(&mut world);
+			world.world_mut().insert_resource(camera::EditorCamera::default());
 			let mut schedule = zenith_renderer::schedule();
 			// The camera moves before the renderer takes the views.
 			schedule.add_systems(camera::editor_camera.before(RenderSet::Extract));
@@ -81,6 +97,9 @@ impl Viewport {
 			modifiers: Modifiers::default(),
 			last_frame: Instant::now(),
 			press: None,
+			mode: gizmo::Mode::default(),
+			drag: None,
+			cursor: None,
 		}
 	}
 
@@ -111,6 +130,114 @@ impl Viewport {
 		self.gpu.as_mut().map(|gpu| &mut gpu.world)
 	}
 
+	/// What the gizmo needs from the editor camera, at the size of the panel.
+	fn view(&self) -> Option<gizmo::View> {
+		let gpu = self.gpu.as_ref()?;
+		let (width, height) = self.size.get();
+		if width == 0 || height == 0 {
+			return None;
+		}
+		let camera = gpu.world.world().get_resource::<camera::EditorCamera>()?;
+		Some(gizmo::View {
+			position: camera.position(),
+			rotation: camera.rotation().as_dquat(),
+			// The editor camera uses the default projection.
+			fov_y: 60f64.to_radians(),
+			size: DVec2::new(f64::from(width), f64::from(height)),
+		})
+	}
+
+	//// The selected entity and what the gizmo needs to know about it.
+	fn target(&self, cx: &App) -> Option<(EcsEntity, gizmo::Target)> {
+		let entity = cx.global::<Selection>().0?;
+		let world = self.gpu.as_ref()?.world.world();
+		let transform = world.get::<Transform>(entity)?.clone();
+		Some((
+			entity,
+			gizmo::Target {
+				transform,
+				middle: middle_of(world, entity).unwrap_or_default(),
+			},
+		))
+	}
+
+	/// The gizmo of the selection for this frame.
+	fn gizmo_lines(&self, cx: &App) -> GizmoLines {
+		let mut lines = GizmoLines::default();
+		if let (Some(view), Some((_, target))) = (self.view(), self.target(cx)) {
+			let hot = match &self.drag {
+				Some((_, drag)) => Some(drag.handle),
+				None => self
+					.cursor
+					.and_then(|cursor| gizmo::hit(&view, &target, self.mode, cursor)),
+			};
+			gizmo::draw(&mut lines, &view, &target, self.mode, hot);
+		}
+		lines
+	}
+
+	/// Grabs the gizmo handle under `cursor`, if there is one.
+	fn begin_drag(&mut self, cursor: DVec2, cx: &App) -> bool {
+		let (Some(view), Some((entity, target))) = (self.view(), self.target(cx)) else {
+			return false;
+		};
+		let Some(handle) = gizmo::hit(&view, &target, self.mode, cursor) else {
+			return false;
+		};
+		self.drag = gizmo::Drag::begin(&view, &target, handle, cursor).map(|drag| (entity, drag));
+		self.drag.is_some()
+	}
+
+	/// W, E and R pick the gizmo, as in Unity, unless the camera is flying.
+	fn switch_mode(&mut self, key: ZKeyCode) {
+		let Some(gpu) = &self.gpu else { return };
+		if gpu.world.input().is_mouse_pressed(ZMouseButton::Right) {
+			return;
+		}
+		match key {
+			ZKeyCode::W => self.mode = gizmo::Mode::Move,
+			ZKeyCode::E => self.mode = gizmo::Mode::Rotate,
+			ZKeyCode::R => self.mode = gizmo::Mode::Scale,
+			ZKeyCode::T => self.mode = gizmo::Mode::All,
+			_ => {}
+		}
+	}
+
+	/// Moves the dragged handle to `cursor`.
+	fn update_drag(&mut self, cursor: DVec2) {
+		let Some(view) = self.view() else { return };
+		let Some((entity, drag)) = &mut self.drag else { return };
+		let Some(transform) = drag.update(&view, cursor) else {
+			return;
+		};
+		if let Some(gpu) = &mut self.gpu
+			&& let Some(mut current) = gpu.world.world_mut().get_mut::<Transform>(*entity)
+		{
+			*current = transform;
+		}
+	}
+
+	/// Lets go of the handle: the whole drag becomes one undo step.
+	fn end_drag(&mut self, cx: &mut Context<Self>) {
+		let Some((entity, drag)) = self.drag.take() else { return };
+		let Some(gpu) = &self.gpu else { return };
+		let Some(to) = gpu.world.world().get::<Transform>(entity).cloned() else {
+			return;
+		};
+		if to != drag.start.transform {
+			let viewport = cx.entity();
+			undo::record(
+				Box::new(SetTransform {
+					viewport,
+					entity,
+					from: drag.start.transform,
+					to,
+				}),
+				cx,
+			);
+		}
+	}
+
 	/// Gives an input event to the world of the viewport.
 	fn send(&mut self, event: InputEvent) {
 		if let Some(gpu) = &mut self.gpu {
@@ -124,6 +251,7 @@ impl Viewport {
 		// Clamped, so a long pause does not throw the camera across the world.
 		let dt = now.duration_since(self.last_frame).as_secs_f32().min(0.1);
 		self.last_frame = now;
+		let gizmo_lines = self.gizmo_lines(cx);
 		let Some(gpu) = &mut self.gpu else {
 			return;
 		};
@@ -138,7 +266,7 @@ impl Viewport {
 			.resize(&gpu.device, gpu.target, (width, height));
 		let selected = cx.global::<Selection>().0;
 		ecs.resource_mut::<Outlined>().0 = selected.into_iter().collect();
-		ecs.insert_resource(DisplayScale(window.scale_factor()));
+		*ecs.resource_mut::<GizmoLines>() = gizmo_lines;
 		gpu.schedule.run(ecs);
 		if let Some(target) = ecs.resource::<RenderTargets>().get(gpu.target) {
 			gpu.readback.copy(&gpu.device, &gpu.queue, &target.texture);
@@ -155,6 +283,7 @@ impl Viewport {
 		self.take_pick(cx);
 	}
 }
+
 impl Render for Viewport {
 	fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
 		self.frame(window, cx);
@@ -167,6 +296,7 @@ impl Render for Viewport {
 		let this = cx.entity();
 		let focus = self.focus.clone();
 		div()
+			.relative()
 			.size_full()
 			.track_focus(&self.focus)
 			.on_key_down(cx.listener(|this, event: &KeyDownEvent, _, _| {
@@ -174,6 +304,7 @@ impl Render for Viewport {
 				if !event.is_held
 					&& let Some(key) = input::key(&event.keystroke)
 				{
+					this.switch_mode(key);
 					this.send(InputEvent::KeyDown(key));
 				}
 			}))
@@ -195,9 +326,11 @@ impl Render for Viewport {
 						let width = u32::try_from(device.width.0).unwrap_or(0);
 						let height = u32::try_from(device.height.0).unwrap_or(0);
 						size.set((width, height));
+						// Knows about whatever lies above the viewport.
+						window.insert_hitbox(bounds, HitboxBehavior::Normal)
 					},
-					move |bounds, (), window, _| {
-						listen(bounds, &this, &focus, window);
+					move |bounds, hitbox, window, _| {
+						listen(bounds, &hitbox, &this, &focus, window);
 						let Some(image) = image else {
 							return;
 						};
@@ -208,22 +341,42 @@ impl Render for Viewport {
 				)
 				.size_full(),
 			)
+			.child(mode_bar::mode_bar(self.mode, cx))
 	}
 }
+
+/// The middle of the entity's model, in the space of the model.
+fn middle_of(world: &bevy_ecs::world::World, entity: EcsEntity) -> Option<DVec3> {
+	let meshes = world.get_resource::<ExtractedMeshes>()?;
+	let mesh = meshes.0.iter().find(|mesh| mesh.entity == entity)?;
+	let (min, max) = world.get_resource::<GpuCache>()?.mesh(mesh.mesh)?.bounds;
+	Some((Vec3::from(min) + Vec3::from(max)).as_dvec3() * 0.5)
+}
+
 /// Mouse events for the viewport. They are taken from the whole window, so a
 /// drag that leaves the panel keeps turning the camera; presses and the wheel
 /// count only inside the panel.
-fn listen(bounds: Bounds<Pixels>, viewport: &Entity<Viewport>, focus: &FocusHandle, window: &mut Window) {
+fn listen(
+	bounds: Bounds<Pixels>,
+	hitbox: &Hitbox,
+	viewport: &Entity<Viewport>,
+	focus: &FocusHandle,
+	window: &mut Window,
+) {
 	let scale = window.scale_factor();
 	let (this, focus) = (viewport.clone(), focus.clone());
+	let over = hitbox.clone();
 	window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
-		if phase != DispatchPhase::Bubble || !bounds.contains(&event.position) {
+		if phase != DispatchPhase::Bubble || !over.is_hovered(window) {
 			return;
 		}
 		focus.focus(window, cx);
 		let click = event.button == MouseButton::Left && !event.modifiers.alt;
-		this.update(cx, |this, _| {
-			this.press = click.then_some(event.position);
+		let local = local_pixel(event.position, bounds, scale);
+		this.update(cx, |this, cx| {
+			// A click on a gizmo handle drags it instead of picking.
+			let grabbed = click && this.begin_drag(local, cx);
+			this.press = (click && !grabbed).then_some(event.position);
 			if let Some(button) = input::mouse_button(event.button) {
 				this.send(InputEvent::MouseDown(button));
 			}
@@ -234,12 +387,16 @@ fn listen(bounds: Bounds<Pixels>, viewport: &Entity<Viewport>, focus: &FocusHand
 		if phase != DispatchPhase::Bubble {
 			return;
 		}
-		this.update(cx, |this, _| {
+		this.update(cx, |this, cx| {
+			if event.button == MouseButton::Left {
+				this.end_drag(cx);
+			}
 			if event.button == MouseButton::Left
 				&& let Some(start) = this.press.take()
 				&& (event.position - start).magnitude() < 4.0
 			{
 				let local = event.position - bounds.origin;
+				#[allow(clippy::cast_sign_loss)]
 				this.pick(((f32::from(local.x) * scale) as u32, (f32::from(local.y) * scale) as u32));
 			}
 			if let Some(button) = input::mouse_button(event.button) {
@@ -251,13 +408,66 @@ fn listen(bounds: Bounds<Pixels>, viewport: &Entity<Viewport>, focus: &FocusHand
 	window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
 		if phase == DispatchPhase::Bubble {
 			let position = input::position(event.position, scale);
-			this.update(cx, |this, _| this.send(InputEvent::MouseMoved(position)));
+			let local = local_pixel(event.position, bounds, scale);
+			let inside = bounds.contains(&event.position);
+			this.update(cx, |this, _| {
+				this.cursor = inside.then_some(local);
+				if this.drag.is_some() {
+					this.update_drag(local);
+				}
+				this.send(InputEvent::MouseMoved(position));
+			});
 		}
 	});
 	let this = viewport.clone();
-	window.on_mouse_event(move |event: &ScrollEvent, phase, _, cx| {
-		if phase == DispatchPhase::Bubble && bounds.contains(&event.position) {
+	let over = hitbox.clone();
+	window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
+		if phase == DispatchPhase::Bubble && over.should_handle_scroll(window) {
 			this.update(cx, |this, _| this.send(InputEvent::Scroll(input::scroll(event))));
 		}
 	});
+}
+
+/// A position in the window as device pixels from the corner of the panel.
+fn local_pixel(position: Point<Pixels>, bounds: Bounds<Pixels>, scale: f32) -> DVec2 {
+	let local = position - bounds.origin;
+	DVec2::new(
+		f64::from(f32::from(local.x) * scale),
+		f64::from(f32::from(local.y) * scale),
+	)
+}
+
+/// A change of an entity's transform, as one undo step.
+struct SetTransform {
+	viewport: Entity<Viewport>,
+	entity: EcsEntity,
+	from: Transform,
+	to: Transform,
+}
+
+impl SetTransform {
+	fn set(&self, transform: &Transform, cx: &mut App) {
+		let (entity, transform) = (self.entity, transform.clone());
+		self.viewport.update(cx, |viewport, _| {
+			if let Some(world) = viewport.world_mut()
+				&& let Some(mut current) = world.world_mut().get_mut::<Transform>(entity)
+			{
+				*current = transform;
+			}
+		});
+	}
+}
+
+impl Command for SetTransform {
+	fn name(&self) -> String {
+		"Transform".to_string()
+	}
+
+	fn apply(&mut self, cx: &mut App) {
+		self.set(&self.to, cx);
+	}
+
+	fn revert(&mut self, cx: &mut App) {
+		self.set(&self.from, cx);
+	}
 }
