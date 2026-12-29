@@ -84,7 +84,8 @@ fn search(dir: &Path, query: &str, depth: usize, found: &mut Vec<Item>) {
 impl Files {
 	pub fn new(root: PathBuf, cx: &mut Context<Self>) -> Self {
 		let search = cx.new(|cx| TextInput::new(cx).placeholder("Search..."));
-		cx.subscribe(&search, Self::on_search).detach();
+		cx.subscribe(&search, |files, search, event, cx| files.on_search(&search, event, cx))
+			.detach();
 
 		let mut files = Self {
 			current: root.clone(),
@@ -102,7 +103,7 @@ impl Files {
 		files
 	}
 
-	fn on_search(&mut self, search: Entity<TextInput>, event: &TextInputEvent, cx: &mut Context<Self>) {
+	fn on_search(&mut self, search: &Entity<TextInput>, event: &TextInputEvent, cx: &mut Context<Self>) {
 		match event {
 			TextInputEvent::Changed => self.query = search.read(cx).text().to_string(),
 			TextInputEvent::Cancelled => {

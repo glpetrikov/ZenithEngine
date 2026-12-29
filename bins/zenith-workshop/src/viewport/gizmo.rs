@@ -35,8 +35,8 @@ impl View {
 		}
 		let ndc = DVec2::new(local.x * self.focal() / self.aspect(), local.y * self.focal()) / -local.z;
 		Some(DVec2::new(
-			(ndc.x + 1.0) * 0.5 * self.size.x,
-			(1.0 - ndc.y) * 0.5 * self.size.y,
+			f64::midpoint(1.0, ndc.x) * self.size.x,
+			f64::midpoint(1.0, -ndc.y) * self.size.y,
 		))
 	}
 

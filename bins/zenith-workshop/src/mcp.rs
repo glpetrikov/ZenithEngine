@@ -192,8 +192,11 @@ fn process(text: &str, sender: &Sender<Request>) -> String {
 	let request: Value = serde_json::from_str(text).unwrap_or(Value::Null);
 	let id = request.get("id").cloned().unwrap_or(Value::Null);
 
-	let result = match request.get("command").and_then(Value::as_str) {
-		Some(command) => {
+	let result = request
+		.get("command")
+		.and_then(Value::as_str)
+		.ok_or_else(|| "bad request: no command".to_string())
+		.and_then(|command| {
 			let (reply, answer) = mpsc::channel();
 			let request = Request {
 				command: command.to_string(),
@@ -207,9 +210,7 @@ fn process(text: &str, sender: &Sender<Request>) -> String {
 					.recv_timeout(REPLY_TIMEOUT)
 					.unwrap_or_else(|_| Err("the editor did not answer in time".to_string()))
 			}
-		}
-		None => Err("bad request: no command".to_string()),
-	};
+		});
 
 	let (ok, result, error) = match result {
 		Ok(value) => (true, value, Value::Null),

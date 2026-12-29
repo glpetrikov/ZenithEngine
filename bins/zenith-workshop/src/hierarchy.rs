@@ -37,13 +37,12 @@ fn rows(world: &World, collapsed: &HashSet<Entity>) -> Vec<Row> {
 	// so the parent is checked per entity instead.
 	let mut roots: Vec<Entity> = world
 		.try_query_filtered::<Entity, With<Transform>>()
-		.map(|mut query| {
+		.map_or_default(|mut query| {
 			query
 				.iter(world)
 				.filter(|&entity| world.get::<ChildOf>(entity).is_none())
 				.collect()
-		})
-		.unwrap_or_default();
+		});
 	roots.sort_by_key(|entity| entity.index());
 
 	let mut out = Vec::new();

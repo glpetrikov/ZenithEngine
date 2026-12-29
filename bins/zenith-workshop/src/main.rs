@@ -1,5 +1,12 @@
 // The GUI code takes `&mut` and `self` the way GPUI asks for, and the draw
 // code reads better with plain arithmetic.
+#![allow(
+	clippy::needless_pass_by_ref_mut,
+	clippy::unused_self,
+	clippy::missing_const_for_fn,
+	clippy::suboptimal_flops,
+	clippy::derive_partial_eq_without_eq // from the `actions!` macro of GPUI
+)]
 
 mod assets;
 mod crash_log;
@@ -88,7 +95,7 @@ fn main() -> Result<(), Report> {
 				loop {
 					cx.background_executor().timer(Duration::from_millis(100)).await;
 					if interrupted.load(Ordering::SeqCst) {
-						let _ = cx.update(|cx| cx.quit());
+						cx.update(|cx| cx.quit());
 						break;
 					}
 				}

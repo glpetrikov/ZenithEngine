@@ -24,13 +24,13 @@ impl ActiveTheme {
 		let mut chain = Vec::new();
 		let mut next = Some(name.to_string());
 
-		while let Some(name) = next {
+		while let Some(name) = next.take() {
 			ensure!(
 				chain.len() < 8,
 				"theme `{name}`: the BasedOn chain is too long or loops"
 			);
 			let theme = read(&name)?;
-			next = theme.based_on.clone();
+			next.clone_from(&theme.based_on);
 			chain.push(theme);
 		}
 
@@ -206,8 +206,8 @@ pub fn label(cx: &App, key: &str, text: &str) -> String {
 	}
 }
 
-/// `[Style.window] appearance`: "opaque", "transparent", "blurred",
-/// "mica" or "mica_alt" (the last two are Windows 11 only).
+/// `[Style.window] appearance`: `opaque`, `transparent`, `blurred`,
+/// `mica` or `mica_alt` (the last two are Windows 11 only).
 pub fn appearance(cx: &App) -> WindowBackgroundAppearance {
 	match cx.global::<ActiveTheme>().theme.text("window.appearance") {
 		Some("transparent") => WindowBackgroundAppearance::Transparent,

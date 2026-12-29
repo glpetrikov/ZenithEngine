@@ -74,7 +74,9 @@ impl EditorCamera {
 		self.pivot = position - (self.rotation() * Vec3::Z).as_dvec3() * self.distance;
 	}
 }
+
 /// Moves the editor camera from the input and puts it into its view.
+#[allow(clippy::needless_pass_by_value)] // a system takes its parameters by value
 pub fn editor_camera(
 	input: Res<'_, Input>,
 	time: Res<'_, Time>,
