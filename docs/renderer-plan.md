@@ -1389,6 +1389,36 @@ only be turned on by editing JSON.
       `a_glass_ball_has_a_shadow_with_a_light_spot_in_the_middle`, and by eye
       (`pictures/house/42-glass-ball.png`). Not there: rays through the screen for glass,
       and a spot brighter than the light beside it or tinted (34.1).
+    - **42.3 Light that jumped, and glass.** *Done.* Found on a video of the house.
+      - *Spots on the walls jumped after the camera stopped, and a wall flashed orange.* The
+        probes took a step of the camera for a change of the scene (places in `f32` from the
+        camera, the level of detail), forgot what they knew and showed one filling of 128
+        rays, in which the small bright bulb is hit by one ray or by three. Now the things
+        are compared by their places in the world, one change is one hurry, and the bulb of
+        a lamp is not counted, as the lamp lights the room already. The red trace was the
+        same light going from probe to probe: after a change of the lights the first round
+        is lit by the lamps alone. The lists of the clusters and the places in the shadow
+        atlas keep nothing between frames, and were not the cause. Checked:
+        `a_still_camera_at_the_door_sees_a_still_room` and
+        `a_still_camera_in_the_yard_sees_still_walls` (neighboring frames differ by less than
+        5 of 255 in any square of 16 pixels; up to 92 and 96 before).
+      - *The shade of the lamp was gone behind the door.* The picture behind a glass was copied
+        before anything that blends was drawn, and the order was that of the origins of the
+        models, not of their middles. Checked: `what_blends_is_seen_through_a_glass`,
+        `a_glass_is_seen_through_a_glass`.
+      - *Blinding dots in the panes of the lantern.* The highlight of a lamp was that of a
+        point. Now a smooth surface shows a lamp as a disc with an edge, as bright as a bulb of
+        3 cm mirrored at 4 percent. In the dusk that is still far over white, so the glass
+        of the street lamp of the house has an `ior` of 1.1. Checked:
+        `a_glass_mirrors_a_lamp_no_brighter_than_glass_does`, and by eye from inside the lantern.
+      - *The blotches over the lamp.* The dark spot is right: it is the shadow of the metal cap.
+        The swirls in it were not: the short rays of `bounced_light` leaned to some sides in
+        each pixel for good. Seen by eye only, there is no test.
+      - *The mirror under the horizon* is no floor: the lawn ends 60 m from the house, and the
+        lower half of the picture of the sky is the sky mirrored. Left as it is.
+      - Limits: the metal of the lantern mirrors the bulb with some noise, which is close to
+        what the test of the yard allows (4.7 of 5); for up to two seconds after a stop the light still settles slowly (13 of 255 at
+        the most); what the second copy costs was not measured.
 
 **The limit of 16 textures.** A stage of a shader may read 16 textures, and the
 material (8) and the scene (8) take all of them since stage 26: the bounced light and

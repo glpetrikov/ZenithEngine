@@ -9,7 +9,7 @@ use std::{collections::HashSet, sync::Arc, time::Instant};
 
 use bevy_ecs::entity::Entity;
 use common::{Scene, edit_graph_of};
-use glam::{Quat, Vec3};
+use glam::{DVec3, Quat, Vec3};
 use zenith_components::{IsActive, Name, Transform};
 use zenith_filesystem::{Project, ZPath};
 use zenith_renderer::{
@@ -19,8 +19,9 @@ use zenith_renderer::{
 	components::{Camera, CameraTarget, Decal, DirectionalLight, Environment, Model},
 	debug_view::DebugView,
 	extract::{ExtraViews, ViewSource},
-	graph::{GraphDesc, GraphId, Severity, SlotRef},
+	graph::{Diagnostic, GraphDesc, GraphId, Severity, SlotRef},
 	pick::{Outlined, PickRequest, PickResult},
+	reflection::ReflectionProbes,
 	targets::{DisplayScale, RenderTargets},
 	timing::GpuTimings,
 };
@@ -382,4 +383,188 @@ fn write_house_debug_views() {
 	sheet
 		.save(format!("{folder}/house-{name}-debug.png"))
 		.expect("write the picture");
+}
+
+/// The camera of the yard, with a picture of its own that `scene` reads.
+fn look_through_the_yard_camera(scene: &mut Scene, size: (u32, u32)) -> Entity {
+	let target = AssetId::from_bytes([7; 16]);
+	let ecs = scene.world.world_mut();
+	let mut found = None;
+	for (entity, name, mut camera, mut is_active) in
+		ecs.query::<(Entity, &Name, &mut Camera, &mut IsActive)>().iter_mut(ecs)
+	{
+		is_active.active = name.name == "Camera Yard";
+		camera.target = CameraTarget::Texture {
+			id: target,
+			size: size.into(),
+		};
+		if is_active.active {
+			// What the view of the editor draws with.
+			camera.graph = Some(GraphId::EDITOR);
+			found = Some(entity);
+		}
+	}
+	let camera = found.expect("the camera");
+	// The eye goes on getting used to the light for a while: that is no
+	// flicker.
+	edit_graph_of(scene, GraphId::EDITOR, |desc| {
+		common::fix_exposure(desc);
+		// The light is looked at, not the lines of the editor.
+		let grid = desc
+			.nodes
+			.iter()
+			.find(|node| node.pass == "editor.grid")
+			.expect("the grid")
+			.id;
+		for slot in ["color", "depth"] {
+			let below = desc.links.iter().find(|link| link.to == SlotRef::new(grid, slot));
+			let below = below.expect("what it draws into").from.clone();
+			for link in &mut desc.links {
+				if link.from == SlotRef::new(grid, slot) {
+					link.from = below.clone();
+				}
+			}
+		}
+		desc.remove_node(grid);
+		for node in desc.nodes.iter_mut().filter(|node| node.pass == "zenith.tonemap") {
+			node.params.insert("ev100".into(), 6.5.into());
+		}
+	});
+	let renderer = scene.world.world().resource::<Renderer>();
+	let entry = renderer.graphs().get(GraphId::EDITOR).expect("the graph");
+	let is_error = |found: &&Diagnostic| found.severity == Severity::Error;
+	let errors: Vec<_> = entry.diagnostics.iter().filter(is_error).collect();
+	assert!(errors.is_empty(), "{errors:?}");
+	scene.render_frames(2);
+	while scene.world.world().resource::<GpuCache>().pending() > 0 {
+		scene.render_frames(1);
+	}
+	scene.target = scene
+		.world
+		.world()
+		.resource::<RenderTargets>()
+		.texture_target(target)
+		.expect("the camera has drawn");
+	camera
+}
+
+/// Puts the camera to `at`, turned by `yaw` and `pitch` degrees, and draws a
+/// frame.
+fn frame_from(scene: &mut Scene, camera: Entity, (at, yaw, pitch): (DVec3, f32, f32)) {
+	let mut place = scene.world.world_mut().get_mut::<Transform>(camera).expect("its place");
+	place.position = at;
+	place.orientation = Quat::from_rotation_y(yaw.to_radians()) * Quat::from_rotation_x(pitch.to_radians());
+	scene.world.world_mut().resource_mut::<Time>().advance(1.0 / 60.0);
+	scene.render_frames(1);
+}
+
+/// The means of the squares of 16 pixels of a picture.
+fn squares(image: &[[u8; 4]], width: usize) -> Vec<Vec3> {
+	let mut means = Vec::new();
+	for rows in image.chunks_exact(width * 16) {
+		for left in (0..width).step_by(16) {
+			let pixels = rows.chunks_exact(width).flat_map(|row| &row[left..left + 16]);
+			let sum: Vec3 = pixels
+				.map(|p| Vec3::new(f32::from(p[0]), f32::from(p[1]), f32::from(p[2])))
+				.sum();
+			means.push(sum / 256.0);
+		}
+	}
+	means
+}
+
+/// What was seen after the camera had stopped, in steps of 255.
+struct Still {
+	/// For each frame how much the square changed that changed most since the
+	/// one before.
+	changes: Vec<f32>,
+	/// The same against what is seen a while later.
+	off: Vec<f32>,
+}
+
+/// The camera goes from one place to another within a third of a second, and
+/// stops.
+fn after_a_stop(name: &str, from: (DVec3, f32, f32), to: (DVec3, f32, f32)) -> Option<Still> {
+	const SIZE: (u32, u32) = (640, 352);
+	let mut scene = scene()?;
+	let camera = look_through_the_yard_camera(&mut scene, SIZE);
+	// The picture of the reflection probe is taken once more a while after
+	// everything was loaded.
+	for frame in 0.. {
+		frame_from(&mut scene, camera, from);
+		if frame > 90 && scene.world.world().resource::<ReflectionProbes>().is_settled() {
+			break;
+		}
+		assert!(frame < 1000, "the reflection probe does not settle");
+	}
+	for step in 1..=20_u8 {
+		let share = f32::from(step) / 20.0;
+		let turn = |a: f32, b: f32| (b - a).mul_add(share, a);
+		let at = from.0.lerp(to.0, f64::from(share));
+		frame_from(&mut scene, camera, (at, turn(from.1, to.1), turn(from.2, to.2)));
+	}
+	let mut frames = Vec::new();
+	let mut pictures = Vec::new();
+	for frame in 0..120 {
+		frame_from(&mut scene, camera, to);
+		let image = scene.image();
+		frames.push(squares(&image, SIZE.0 as usize));
+		if matches!(frame, 0 | 4 | 9 | 14 | 19 | 119) {
+			pictures.push(image);
+		}
+	}
+	if std::env::var_os("ZENITH_PICTURES").is_some() {
+		common::write_sheet(&format!("still-{name}"), SIZE, &pictures);
+	}
+	let most = |a: &[Vec3], b: &[Vec3]| {
+		let changes = a.iter().zip(b).map(|(a, b)| (*a - *b).abs().max_element());
+		let (at, most) = (0..)
+			.zip(changes)
+			.max_by(|a: &(usize, f32), b| a.1.total_cmp(&b.1))
+			.expect("a square");
+		let across = SIZE.0 as usize / 16;
+		(most, (at % across * 16, at / across * 16))
+	};
+	let late = frames.last().expect("a frame").clone();
+	let changes: Vec<_> = frames.windows(2).map(|pair| most(&pair[0], &pair[1])).collect();
+	let off: Vec<_> = frames.iter().map(|frame| most(frame, &late)).collect();
+	eprintln!("{name}: from frame to frame {changes:.1?}\n{name}: against the last {off:.1?}");
+	Some(Still {
+		changes: changes.into_iter().map(|(most, _)| most).collect(),
+		off: off.into_iter().map(|(most, _)| most).collect(),
+	})
+}
+
+/// Nothing moves in the picture. The numbers left are of the edges, which the
+/// temporal anti-aliasing draws a bit otherwise in each of its frames, and of
+/// the light of probes the camera came to: it goes over from that of a coarser
+/// box to their own within two seconds, too slowly to be seen.
+fn is_still(seen: &Still) {
+	let Still { changes, off } = seen;
+	assert!(
+		changes.iter().skip(4).all(|change| *change < 5.0),
+		"it flickers: {changes:.1?}"
+	);
+	assert!(
+		off.iter().skip(4).all(|off| *off < 20.0),
+		"it was another picture: {off:.1?}"
+	);
+}
+
+#[test]
+fn a_still_camera_at_the_door_sees_a_still_room() {
+	let from = (DVec3::new(-0.6, 1.5, 5.0), -20.0, 0.0);
+	let to = (DVec3::new(-0.2, 1.5, 5.6), -8.0, 0.0);
+	if let Some(seen) = after_a_stop("room", from, to) {
+		is_still(&seen);
+	}
+}
+
+#[test]
+fn a_still_camera_in_the_yard_sees_still_walls() {
+	let from = (DVec3::new(1.5, 3.4, -1.0), 200.0, -8.0);
+	let to = (DVec3::new(-3.6, 2.6, 3.6), 170.0, -8.0);
+	if let Some(seen) = after_a_stop("yard", from, to) {
+		is_still(&seen);
+	}
 }

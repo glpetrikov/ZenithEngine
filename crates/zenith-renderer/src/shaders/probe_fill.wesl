@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/probe_fill 2
+// zenith-shader: Zenith/probe_fill 3
 // Fills the probes of `zenith.light_probes`, some of them each frame.
 //
 // `place` puts a probe on its place, and out of a wall if it is in one. `send`
@@ -9,11 +9,11 @@
 //
 // Group 0: the field. Group 1: what the lights are, and what is written.
 
-import package::Zenith::common::{Lights, GpuLight, ShadowTile, KIND_SPOT, sides_of, is_spot, lamp_strength};
+import package::Zenith::common::{Lights, GpuLight, ShadowTile, KIND_SPOT, KIND_TUBE, sides_of, is_spot, lamp_strength};
 import package::Zenith::shadows::{point_side, light_tile_light};
 import package::Zenith::probes::{
 	field, voxels, probes, probe_light, probe_sight, Probe, PROBES, PROBE_COUNT, STEP, VOXELS, LIGHT_SIDE, SIGHT_SIDE, TAU,
-	slot_of, probe_index, square_of, voxel_index, color_of, glow_of, from_octahedral, trace, sky_light, bounced_light,
+	slot_of, probe_index, square_of, voxel_index, color_of, glow_of, from_octahedral, trace, sky_light, bounced_light, air_light_from,
 };
 
 struct Lamps {
@@ -49,8 +49,32 @@ fn probe_of(i: u32) -> vec4<i32> {
 	return vec4<i32>(slot_of(slot - first), i32(box));
 }
 
+// Where a probe stands before it is moved out of a wall.
+fn stand_of(box: u32, cell: vec3<i32>) -> vec3<f32> {
+	return field.boxes[box].corner.xyz + (vec3<f32>(cell) + 0.5) * field.boxes[box].corner.w * f32(STEP);
+}
+
 fn gap_at(box: u32, cell: vec3<i32>) -> i32 {
 	return i32(voxels[voxel_index(box, clamp(cell, vec3<i32>(0), VOXELS - 1))].x >> 24u);
+}
+
+// As many fillings as this is the light worth that a new probe takes over from a coarser
+// box. With its first rays alone it would light up what is around it, or darken it, as
+// they happened to fall, and the light would jump wherever the camera goes.
+const TAKEN_OVER: i32 = 4;
+
+// Whether the coarser box around a place knows its light well.
+fn is_known(box: u32, world: vec3<f32>) -> bool {
+	if (box >= u32(field.counts.x) || field.boxes[box].first.w == 0) {
+		return false;
+	}
+	let cell = vec3<i32>(floor((world - field.boxes[box].corner.xyz) / (field.boxes[box].corner.w * f32(STEP))));
+	if (any(cell < vec3<i32>(0)) || any(cell >= PROBES)) {
+		return false;
+	}
+	let number = field.boxes[box].first.xyz + cell;
+	let probe = probes[probe_index(box, slot_of(number))];
+	return all(probe.number.xyz == number) && probe.moved.w >= f32(TAKEN_OVER);
 }
 
 @compute @workgroup_size(64)
@@ -86,6 +110,12 @@ fn place(@builtin(global_invocation_id) id: vec3<u32>) {
 	probe.moved = vec4<f32>(vec3<f32>(shift) * field.boxes[box].corner.w, 1.0);
 	if (all(before.number.xyz == number) && before.moved.w > 0.0) {
 		probe.moved.w = min(before.moved.w + 1.0, f32(field.work.z));
+		probe.number.w = before.number.w;
+	} else if (field.work.z >= u32(TAKEN_OVER) && is_known(box + 1u, stand_of(box, chosen.xyz) + probe.moved.xyz)) {
+		probe.number.w = TAKEN_OVER;
+	}
+	if (field.work.z < u32(TAKEN_OVER)) {
+		probe.number.w = 0;
 	}
 	if (gap == 0) {
 		probe.moved.w = -1.0;
@@ -152,6 +182,37 @@ const PI: f32 = 3.14159265;
 // More lamps than this do not bounce.
 const MOST_LAMPS: u32 = 64u;
 
+// What glows this near to a lamp, in meters, is the lamp as it is seen: its bulb.
+const BULB: f32 = 0.3;
+
+// Whether what glows in the voxel around `middle` is the bulb of a lamp. The lamp lights
+// the room already. The voxel is much larger than the bulb, and as bright: one ray of
+// a hundred would hit it and bring back more light than all the others, and the probes
+// would jump with every turn of the rays.
+fn is_bulb(middle: vec3<f32>, size: f32) -> bool {
+	for (var i = 0u; i < min(lights.counts.y, MOST_LAMPS); i++) {
+		let light = point_lights[i];
+		if (max(light.color.r, max(light.color.g, light.color.b)) <= 0.0) {
+			continue;
+		}
+		var away = middle - light.position.xyz;
+		if (light.color.w > KIND_SPOT + 0.5) {
+			// From the nearest place of its surface.
+			let long = length(light.axis.xyz);
+			let along = light.axis.xyz / max(long, 1e-4);
+			away -= along * clamp(dot(away, along), -long, long);
+			if (light.color.w < KIND_TUBE - 0.5) {
+				let across = cross(light.direction.xyz, along);
+				away -= across * clamp(dot(away, across), -light.axis.w, light.axis.w);
+			}
+		}
+		if (length(max(abs(away) - size * 0.5, vec3<f32>(0.0))) < BULB) {
+			return true;
+		}
+	}
+	return false;
+}
+
 @compute @workgroup_size(64)
 fn send(@builtin(global_invocation_id) id: vec3<u32>) {
 	let count = field.work.w;
@@ -169,8 +230,7 @@ fn send(@builtin(global_invocation_id) id: vec3<u32>) {
 		rays[at] = vec4<f32>(0.0);
 		return;
 	}
-	let size = field.boxes[box].corner.w;
-	let start = field.boxes[box].corner.xyz + (vec3<f32>(chosen.xyz) + 0.5) * size * f32(STEP) + probe.moved.xyz;
+	let start = stand_of(box, chosen.xyz) + probe.moved.xyz;
 	let direction = ray(id.x, count);
 	let hit = trace(start, direction, 0.0, 1e6);
 	if (hit.distance < 0.0) {
@@ -196,11 +256,16 @@ fn send(@builtin(global_invocation_id) id: vec3<u32>) {
 	}
 	light /= PI;
 	let sides = sides_of(normal);
-	let again = bounced_light(world, normal, -direction, sides[0], sides[1]);
-	light += again.light * again.known;
+	if (field.limits.z < 0.5) {
+		let again = bounced_light(world, normal, -direction, sides[0], sides[1]);
+		light += again.light * again.known;
+	}
 	// Nothing gives back all the light, or it would grow without end.
 	let color = min(color_of(hit.voxel.x), vec3<f32>(0.9));
-	let back = light * color + glow_of(hit.voxel.y);
+	var back = light * color;
+	if (hit.voxel.y != 0u && !is_bulb(hit.middle, hit.size)) {
+		back += glow_of(hit.voxel.y);
+	}
 	rays[at] = vec4<f32>(min(back, vec3<f32>(field.limits.x)), hit.distance);
 }
 
@@ -247,11 +312,15 @@ fn keep(@builtin(global_invocation_id) id: vec3<u32>) {
 	}
 	let texel = square_of(box, slot) * i32(LIGHT_SIDE) + vec2<i32>(id.xy);
 	let now = sum / max(whole, 1e-4);
-	let before = textureLoad(probe_light, texel, 0).rgb;
-	var share = 1.0 / probe.moved.w;
+	var before = textureLoad(probe_light, texel, 0).rgb;
+	var share = 1.0 / min(probe.moved.w + f32(probe.number.w), f32(max(field.work.z, 1u)));
+	if (probe.moved.w < 1.5 && probe.number.w > 0) {
+		let taken = air_light_from(box + 1u, stand_of(box, chosen.xyz) + probe.moved.xyz, direction);
+		before = select(now, taken.rgb, taken.a > 0.0);
+	}
 	let was = max(before.r, max(before.g, before.b));
 	let is = max(now.r, max(now.g, now.b));
-	if (field.limits.y > 0.5 && max(was, is) > 3.0 * min(was, is)) {
+	if (field.limits.y > 0.5 && was > 3.0 * is) {
 		// Right after a change what it remembers may be a thousand times too bright (the
 		// sun went down, a lamp went out): there is nothing to keep of it.
 		share = 1.0;

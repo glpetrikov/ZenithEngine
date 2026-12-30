@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/brdf 2
+// zenith-shader: Zenith/brdf 3
 // How a surface gives light back: the functions `standard.wesl` is made of, and
 // a shader of a project may use.
 //
@@ -24,6 +24,8 @@ const BRIGHTEST: f32 = 2048.0;
 
 // A surface, ready for the lights.
 struct Facets {
+	// The angle the lamp takes up to its edge, 0 for a point (`for_ball`).
+	ball: f32,
 	normal: vec3<f32>,
 	// To the camera.
 	view: vec3<f32>,
@@ -189,6 +191,29 @@ fn with_coat(s: Facets, normal: vec3<f32>, strength: f32, roughness: f32, for_li
 	return out;
 }
 
+// `s` for a lamp that is a ball of `radius` meters, `distance` away. A smooth surface shows
+// the ball as large as it is, with an edge, and as bright, less what it does not mirror:
+// with all the light of the lamp in a point it would be hundreds of times brighter.
+fn for_ball(s: Facets, radius: f32, distance: f32) -> Facets {
+	var out = s;
+	out.ball = min(radius / max(distance, 1e-4), 1.0);
+	return out;
+}
+
+// The place of the ball that a surface with this normal mirrors to the eye, or the nearest
+// to it.
+fn mirrored_place(s: Facets, normal: vec3<f32>, to_light: vec3<f32>) -> vec3<f32> {
+	let way = reflect(-s.view, normal);
+	let off = way * dot(to_light, way) - to_light;
+	return normalize(to_light + off * min(s.ball / max(length(off), 1e-5), 1.0));
+}
+
+// The share of a highlight that is left at each place, as it is as large as the ball.
+// Facets that lean by half the angle mirror its edge.
+fn thinned(s: Facets, a: f32) -> f32 {
+	return a / (a + 0.5 * s.ball);
+}
+
 // Does any part of the surface see the side `to_light`?
 fn is_lit(s: Facets, to_light: vec3<f32>) -> bool {
 	@if(coat) {
@@ -202,17 +227,19 @@ fn is_lit(s: Facets, to_light: vec3<f32>) -> bool {
 // The light a surface gives back of light from the side `to_light`, with the
 // cosine of the angle in it.
 fn reflected(s: Facets, to_light: vec3<f32>) -> vec3<f32> {
-	let h = normalize(to_light + s.view);
-	let l_dot_h = clamp(dot(to_light, h), 0.0, 1.0);
+	let place = mirrored_place(s, s.normal, to_light);
+	let h = normalize(place + s.view);
+	let l_dot_h = clamp(dot(place, h), 0.0, 1.0);
 	var light = vec3<f32>(0.0);
 	let n_dot_l = min(dot(s.normal, to_light), 1.0);
 	if (n_dot_l > 0.0) {
 		let f = fresnel(s.f0, s.f90, l_dot_h);
 		@if(anisotropy) {
-			let mirrored = stretched_highlight(s, to_light, h, n_dot_l);
+			let mirrored = stretched_highlight(s, place, h, n_dot_l) * thinned(s, s.stretch.x) * thinned(s, s.stretch.y);
 		}
 		@if(!anisotropy) {
-			let mirrored = ggx(clamp(dot(s.normal, h), 0.0, 1.0), s.a) * smith(s.n_dot_v, n_dot_l, s.a);
+			let mirrored = ggx(clamp(dot(s.normal, h), 0.0, 1.0), s.a) * smith(s.n_dot_v, n_dot_l, s.a)
+				* thinned(s, s.a) * thinned(s, s.a);
 		}
 		let highlight = min(f * s.again * mirrored, vec3<f32>(BRIGHTEST));
 		light = (s.diffuse * (vec3<f32>(1.0) - f) / PI + highlight) * n_dot_l;
@@ -229,8 +256,11 @@ fn reflected(s: Facets, to_light: vec3<f32>) -> vec3<f32> {
 		light *= s.under_coat;
 		let coat_n_dot_l = min(dot(s.coat_normal, to_light), 1.0);
 		if (coat_n_dot_l > 0.0) {
-			let varnish = s.coat * (COAT + (1.0 - COAT) * pow5(1.0 - l_dot_h))
-				* ggx(clamp(dot(s.coat_normal, h), 0.0, 1.0), s.coat_a) * smith(s.coat_n_dot_v, coat_n_dot_l, s.coat_a);
+			let coat_place = mirrored_place(s, s.coat_normal, to_light);
+			let coat_h = normalize(coat_place + s.view);
+			let varnish = s.coat * (COAT + (1.0 - COAT) * pow5(1.0 - clamp(dot(coat_place, coat_h), 0.0, 1.0)))
+				* ggx(clamp(dot(s.coat_normal, coat_h), 0.0, 1.0), s.coat_a) * smith(s.coat_n_dot_v, coat_n_dot_l, s.coat_a)
+				* thinned(s, s.coat_a) * thinned(s, s.coat_a);
 			light += vec3<f32>(min(varnish, BRIGHTEST) * coat_n_dot_l);
 		}
 	}

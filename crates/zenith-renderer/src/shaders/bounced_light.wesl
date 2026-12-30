@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/bounced_light 2
+// zenith-shader: Zenith/bounced_light 3
 // The light from all sides on each pixel: what the probes know (`probes.wesl`), and
 // on top of it the light that near things on the screen give each other, which is
 // finer than the probes.
@@ -55,14 +55,18 @@ fn view_position(p: vec2<i32>, d: f32) -> vec3<f32> {
 	return vec3<f32>(ndc.x * z / camera.proj[0][0], ndc.y * z / camera.proj[1][1], -z);
 }
 
-// Two numbers in 0..1 for a pixel, a ray and a frame.
+// Two numbers in 0..1 for a pixel, a ray and a frame. Each pixel begins at another place
+// and then goes the same way over the square, which fills it evenly after any number of
+// rays. If the frames were pixels of another part of the noise, the rays of a pixel would
+// lean to some sides more than to others for good, and leave swirls that do not go away.
 fn noise(p: vec2<i32>, i: f32) -> vec2<f32> {
-	let along = f32(i32(numbers.p[1].x) & 63) + i * 7.0;
-	let at = vec2<f32>(p) + 5.588238 * along;
-	return vec2<f32>(
+	let along = f32(i32(numbers.p[1].x) & 1023) * numbers.p[0].y + i;
+	let at = vec2<f32>(p);
+	let first = vec2<f32>(
 		fract(52.9829189 * fract(dot(at, vec2<f32>(0.06711056, 0.00583715)))),
 		fract(52.9829189 * fract(dot(at.yx + 31.7, vec2<f32>(0.06711056, 0.00583715)))),
 	);
+	return fract(first + fract(along * vec2<f32>(0.75487767, 0.56984029)));
 }
 
 // Sends the short rays of a pixel: the light they bring, and the share that hit.

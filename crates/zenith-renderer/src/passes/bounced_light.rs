@@ -292,7 +292,7 @@ impl BouncedLight {
 			kept.has_history = false;
 		}
 		let near_rays = match (&last, &velocity) {
-			(Some(_), Some(_)) => self.near_intensity,
+			(Some(_), Some(_)) if !field.relit => self.near_intensity,
 			_ => 0.0,
 		};
 		let ao = match (ctx.note::<AoInfo>("ao").copied(), ctx.texture("ao").cloned()) {
@@ -322,7 +322,16 @@ impl BouncedLight {
 				],
 				// Right after a change of the light what is remembered is
 				// wrong.
-				[if field.changed { 0.4 } else { 0.06 }, 0.0, 0.0, 0.0],
+				[
+					match (field.relit, field.changed) {
+						(true, _) => 1.0,
+						(false, true) => 0.4,
+						(false, false) => 0.06,
+					},
+					0.0,
+					0.0,
+					0.0,
+				],
 			]
 		};
 		let black = self.black.clone()?;

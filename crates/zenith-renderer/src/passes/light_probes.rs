@@ -26,14 +26,17 @@ use super::{
 	shared_light_field::SharedField,
 };
 use crate::{
-	assets::AssetId,
+	assets::{AssetId, json::BlendMode},
 	cache::{ComputeKey, ComputePipelineId, GpuMesh, LayoutId, PipelineId, PipelineKey, SamplerKey},
-	extract::ExtractedLights,
+	extract::{ExtractedLights, ExtractedMesh, ExtractedMeshes},
 	graph::{
 		ExecContext, InitContext, InputDesc, OutputDesc, ParamDesc, ParamMap, PassAction, PassCategory, PassDesc,
 		PrepareContext, RenderPass, SlotKind, pass::data,
 	},
-	prepare::{Fade, InstanceData, MeshBatch, culling::Frustum},
+	prepare::{
+		Fade, InstanceData, MeshBatch,
+		culling::{Frustum, transformed_box},
+	},
 	reflection::ReflectionProbes,
 	shaders,
 };
@@ -68,6 +71,9 @@ pub struct LightFieldData {
 	pub group: wgpu::BindGroup,
 	/// The light or the things have just changed: what is remembered is wrong.
 	pub changed: bool,
+	/// The lights changed, and the probes are filled for the first time since:
+	/// the picture of the last frame is lit by others.
+	pub relit: bool,
 }
 
 /// `Box` of `probes.wesl`.
@@ -141,6 +147,13 @@ struct Store {
 const NEW_ROUNDS: u32 = 8;
 const CHANGED_ROUNDS: u32 = 4;
 
+/// What makes the light of the probes wrong.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Change {
+	Things,
+	Lights,
+}
+
 /// What a view keeps between frames.
 #[derive(Default)]
 struct ViewField {
@@ -153,6 +166,11 @@ struct ViewField {
 	hurry: u32,
 	/// The frames since something changed.
 	calm: u32,
+	/// Something changed again after the probes began to hurry: a part of them
+	/// was filled too early.
+	again: Option<Change>,
+	/// The probes hurry since the lights changed.
+	relit: bool,
 	lit_by: u64,
 	frame: u32,
 }
@@ -421,19 +439,47 @@ impl ViewField {
 	/// quickly: when it comes and when it is over. While something changes all
 	/// the time (a thing that moves) they go on as always, or the light would
 	/// never be calm.
-	const fn react(&mut self, changed: bool) {
+	fn react(&mut self, change: Option<Change>) {
 		const CALM: u32 = 8;
-		if changed {
+		if let Some(change) = change {
 			if self.calm > CALM {
 				self.hurry = LAYERS * CHANGED_ROUNDS;
+				self.relit = change == Change::Lights;
+			} else {
+				self.again = self.again.max(Some(change));
 			}
 			self.calm = 0;
 			return;
 		}
 		self.calm = self.calm.saturating_add(1);
-		if self.calm == CALM && self.hurry < LAYERS * CHANGED_ROUNDS {
+		if self.calm == CALM
+			&& let Some(change) = self.again.take()
+		{
 			self.hurry = LAYERS * CHANGED_ROUNDS;
+			self.relit = change == Change::Lights;
 		}
+	}
+
+	/// Whether the light the probes have is still that of other lamps, in the
+	/// first round after they changed: nothing is lit by it, or it would go on
+	/// from probe to probe for seconds.
+	const fn is_of_before(&self) -> bool {
+		self.relit && self.hurry > LAYERS * (CHANGED_ROUNDS - 1)
+	}
+
+	/// The most fillings a probe remembers in this frame, of the `most` it may.
+	///
+	/// After a change it forgets all it knew, once. What it gets in the next
+	/// rounds is a mean again: with a short memory in all of them the light
+	/// would jump with the rays of each frame.
+	const fn memory(&self, most: u32) -> u32 {
+		let rounds_left = self.hurry.div_ceil(LAYERS);
+		let short = match CHANGED_ROUNDS.checked_sub(rounds_left) {
+			None | Some(0) => 1,
+			Some(1) => 2,
+			_ => return most,
+		};
+		if short < most { short } else { most }
 	}
 }
 
@@ -503,13 +549,77 @@ fn turn_of(frame: u32) -> Mat3 {
 	Mat3::from_quat(turn.normalize())
 }
 
-/// A number for the lights of the world: another one when a light changed.
-fn hash_of_lights(lights: &ExtractedLights, field: &FieldUniform) -> u64 {
+fn hash_of(value: impl Hash) -> u64 {
 	let mut hasher = DefaultHasher::new();
-	format!("{lights:?}").hash(&mut hasher);
-	bytemuck::bytes_of(&field.ambient).hash(&mut hasher);
-	field.counts[1].to_bits().hash(&mut hasher);
+	value.hash(&mut hasher);
 	hasher.finish()
+}
+
+/// A number that is another one when the light is. The order of the lights does
+/// not matter: an entity that gets a component goes to another place in it.
+fn hash_of_lights(lights: &ExtractedLights, field: &FieldUniform) -> u64 {
+	let one = |light: &dyn std::fmt::Debug| hash_of(format!("{light:?}"));
+	let suns = lights.directional.iter().map(|light| one(light));
+	let points = lights.point.iter().map(|light| one(light));
+	let spots = lights.spot.iter().map(|light| one(light));
+	let areas = lights.area.iter().map(|light| one(light));
+	let all = suns.chain(points).chain(spots).chain(areas).fold(0, u64::wrapping_add);
+	hash_of((all, bytemuck::bytes_of(&field.ambient), field.counts[1].to_bits()))
+}
+
+/// A thing that may be in a box: where it is in the world, and a number that is
+/// another one when it is moved or looks otherwise.
+struct Thing {
+	middle: DVec3,
+	half: DVec3,
+	hash: u64,
+}
+
+/// The things that go into the voxels.
+///
+/// Nothing here may depend on the camera: not the places relative to it, which
+/// are rounded otherwise wherever it is, nor the level of detail. Or each step
+/// of the camera would be a change, and the probes would forget what they know.
+#[allow(clippy::cast_possible_truncation)] // centimeters of a world
+fn things_of(ctx: &PrepareContext<'_>) -> Vec<Thing> {
+	let meshes = ctx.world.get_resource::<ExtractedMeshes>();
+	let still = meshes.map_or(&[][..], |meshes| &meshes.0);
+	let still = still.iter().filter(|mesh| ctx.cache.posed(mesh.entity).is_none());
+	let thing = |mesh: &ExtractedMesh| {
+		let gpu = ctx.cache.mesh(mesh.mesh)?;
+		let mut hasher = DefaultHasher::new();
+		let mut solid = false;
+		for submesh in &gpu.submeshes {
+			let material = ctx.cache.material(mesh.material_of(submesh));
+			if let Some(material) = material.filter(|found| found.blend != BlendMode::Blend && !found.is_glass()) {
+				material.bind_group.hash(&mut hasher);
+				solid = true;
+			}
+		}
+		if !solid {
+			return None;
+		}
+		// Where it stands, to a centimeter.
+		let steps = (mesh.position * 100.0).round().to_array().map(|at| at as i64);
+		let turned = mesh.linear.to_cols_array().map(|at| (at * 1000.0).round() as i64);
+		(mesh.entity, mesh.mesh, steps, turned).hash(&mut hasher);
+		let (middle, half) = transformed_box(Mat4::from_mat3(mesh.linear), gpu.bounds);
+		Some(Thing {
+			middle: mesh.position + middle.as_dvec3(),
+			half: half.as_dvec3(),
+			hash: hasher.finish(),
+		})
+	};
+	still.filter_map(thing).collect()
+}
+
+/// A number for the things that touch the box from `low` to `high`, in the
+/// world, whatever their order.
+fn things_in(things: &[Thing], low: DVec3, high: DVec3) -> u64 {
+	let touches =
+		|thing: &&Thing| (thing.middle + thing.half).cmpge(low).all() && (thing.middle - thing.half).cmple(high).all();
+	let inside = things.iter().filter(touches);
+	inside.map(|thing| thing.hash).fold(0, u64::wrapping_add)
 }
 
 impl RenderPass for LightProbes {
@@ -656,36 +766,19 @@ impl LightProbes {
 		})
 	}
 
-	/// What stands in the box from `corner` on, and a number for it: another
-	/// one when something in it moved, came or went, or was loaded.
-	fn things_in(
-		ctx: &PrepareContext<'_>,
-		meshes: &MeshesData,
-		camera: DVec3,
-		corner: Vec3,
-		size: Vec3,
-	) -> (Vec<Item>, u64) {
+	/// The things of the box at `corner` that are drawn into its voxels.
+	fn items_in(ctx: &PrepareContext<'_>, meshes: &MeshesData, corner: Vec3, size: Vec3) -> Vec<Item> {
 		let frustum = box_frustum(corner, size);
 		let mut items = Vec::new();
-		let mut hasher = DefaultHasher::new();
 		// What moves in itself is left out: the probes are filled over many
 		// frames, so its light would trail behind it.
 		// Of two levels of detail the old one is gone already.
 		let stays = |batch: &&MeshBatch| batch.posed.is_none() && batch.fade != Fade::Going;
 		for batch in meshes.list.batches.iter().filter(stays) {
-			let (Some(_), Some(material)) = (ctx.cache.mesh(batch.mesh), ctx.cache.material(batch.material)) else {
+			if ctx.cache.mesh(batch.mesh).is_none() || ctx.cache.material(batch.material).is_none() {
 				continue;
-			};
+			}
 			for instances in lit_ranges(&frustum, None, &meshes.spheres, &batch.instances) {
-				(batch.mesh, &batch.submeshes, &material.bind_group).hash(&mut hasher);
-				for index in instances.clone() {
-					if let Some(&[x, y, z, radius]) = meshes.spheres.get(index as usize) {
-						// Where it stands in the world, to a centimeter.
-						let place = (Vec3::new(x, y, z).as_dvec3() + camera) * 100.0;
-						place.round().to_array().map(|at| at as i64).hash(&mut hasher);
-						((radius * 100.0).round() as i64).hash(&mut hasher);
-					}
-				}
 				items.push(Item {
 					mesh: batch.mesh,
 					submeshes: batch.submeshes.clone(),
@@ -694,7 +787,7 @@ impl LightProbes {
 				});
 			}
 		}
-		(items, hasher.finish())
+		items
 	}
 
 	#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)] // small numbers
@@ -755,6 +848,7 @@ impl LightProbes {
 				.mul_add(DVec3::splat(spacing), -camera.position)
 				.as_vec3()
 		};
+		let things = things_of(ctx);
 		let mut drawn = None;
 		let mut changed = false;
 		for (index, filled) in boxes.iter_mut().enumerate() {
@@ -764,14 +858,17 @@ impl LightProbes {
 			let size = Vec3::from_array(PROBES.map(f32::from)) * STEP * voxel;
 			let corner = corner_of(first, voxel);
 			if drawn.is_none() {
-				let (items, things) = Self::things_in(ctx, &meshes, camera.position, corner, size);
-				let wanted = Filled { first, things };
+				let low = DVec3::from_array(first.map(f64::from)) * spacing;
+				let wanted = Filled {
+					first,
+					things: things_in(&things, low, low + size.as_dvec3()),
+				};
 				if *filled != Some(wanted) {
 					// A box that went on holds other things, but nothing
 					// happened.
 					changed |= filled.is_some_and(|filled| filled.first == first);
 					*filled = Some(wanted);
-					drawn = Some((index, corner, voxel, items));
+					drawn = Some((index, corner, voxel, Self::items_in(ctx, &meshes, corner, size)));
 				}
 			}
 		}
@@ -788,19 +885,22 @@ impl LightProbes {
 		// Which probes.
 		let state = ctx.view_state::<ViewField>();
 		state.boxes = boxes;
-		changed |= state.lit_by != lit_by;
+		let change = if state.lit_by == lit_by {
+			changed.then_some(Change::Things)
+		} else {
+			Some(Change::Lights)
+		};
 		state.lit_by = lit_by;
-		state.react(changed);
+		state.react(change);
+		let relit = state.is_of_before();
 		let wanted = self.probes_a_frame.div_ceil(LAYER) * if state.hurry > 0 { 4 } else { 1 };
 		let first_layer = state.layer;
 		let layers = wanted.min(most_layers(self.rays)).clamp(1, LAYERS - first_layer);
 		state.layer = (first_layer + layers) % LAYERS;
-		let memory = if state.hurry > 0 {
-			self.memory.min(3)
-		} else {
-			self.memory
-		};
+		let memory = state.memory(self.memory);
+		let forgets = memory < self.memory;
 		uniform.limits[1] = f32::from(u8::from(state.hurry > 0));
+		uniform.limits[2] = f32::from(u8::from(relit));
 		state.hurry = state.hurry.saturating_sub(layers);
 		state.frame = state.frame.wrapping_add(1);
 		let turn = turn_of(state.frame);
@@ -916,7 +1016,8 @@ impl LightProbes {
 			LightFieldData {
 				layout: layouts.field,
 				group: field_group.clone(),
-				changed: uniform.limits[1] > 0.5,
+				changed: forgets,
+				relit,
 			},
 		);
 		Some(Work {
@@ -1088,20 +1189,43 @@ mod tests {
 	fn the_probes_hurry_when_a_change_comes_and_when_it_is_over() {
 		let mut field = ViewField::default();
 		for _ in 0..100 {
-			field.react(false);
+			field.react(None);
 		}
 		field.hurry = 0;
-		field.react(true);
+		field.react(Some(Change::Lights));
 		assert_eq!(field.hurry, LAYERS * CHANGED_ROUNDS, "it comes");
 		field.hurry = 0;
 		for _ in 0..100 {
-			field.react(true);
+			field.react(Some(Change::Lights));
 		}
 		assert_eq!(field.hurry, 0, "it goes on");
 		for _ in 0..8 {
-			field.react(false);
+			field.react(None);
 		}
 		assert_eq!(field.hurry, LAYERS * CHANGED_ROUNDS, "it is over");
+		field.hurry = 0;
+		for _ in 0..100 {
+			field.react(None);
+		}
+		field.react(Some(Change::Lights));
+		field.hurry = 0;
+		for _ in 0..100 {
+			field.react(None);
+		}
+		assert_eq!(field.hurry, 0, "one change is one hurry");
+	}
+
+	#[test]
+	fn a_change_is_forgotten_once() {
+		let mut field = ViewField::default();
+		let rounds: Vec<u32> = (0..=NEW_ROUNDS)
+			.rev()
+			.map(|left| {
+				field.hurry = left * LAYERS;
+				field.memory(16)
+			})
+			.collect();
+		assert_eq!(rounds, [1, 1, 1, 1, 1, 2, 16, 16, 16]);
 	}
 
 	#[test]

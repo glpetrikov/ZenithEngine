@@ -6,9 +6,12 @@ use zenith_error::ZResult;
 
 use super::scene::MeshDraw;
 use crate::graph::{
-	ExecContext, InitContext, InputDesc, OutputDesc, PassAction, PassCategory, PassDesc, PrepareContext, RenderPass,
-	SlotKind, pass::data,
+	ExecContext, InitContext, InputDesc, OutputDesc, ParamDesc, ParamMap, PassAction, PassCategory, PassDesc,
+	PrepareContext, RenderPass, SlotKind, pass::data,
 };
+
+/// See `glass_layers`.
+const DEFAULT_COPIES: usize = 4;
 
 pub struct Transparent {
 	draw: MeshDraw,
@@ -16,9 +19,9 @@ pub struct Transparent {
 
 impl Default for Transparent {
 	fn default() -> Self {
-		Self {
-			draw: MeshDraw::new(true),
-		}
+		let mut draw = MeshDraw::new(true);
+		draw.copies = DEFAULT_COPIES;
+		Self { draw }
 	}
 }
 
@@ -37,6 +40,17 @@ impl RenderPass for Transparent {
 			.input(InputDesc::write("color", SlotKind::Color))
 			.input(InputDesc::read("depth", SlotKind::Depth))
 			.output(OutputDesc::pass_through("color", SlotKind::Color, "color"))
+			.param(ParamDesc::int("glass_layers", 4).range(0.0, 16.0).tooltip(
+				"How many times the picture behind the glass may be copied again in a frame, so that a lamp shade, smoke or another glass is seen through it. A copy is made only where such a thing is behind a glass",
+			))
+	}
+
+	fn set_params(&mut self, params: &ParamMap) -> ZResult<()> {
+		let copies = params
+			.int("glass_layers")
+			.and_then(|copies| usize::try_from(copies).ok());
+		self.draw.copies = copies.unwrap_or(DEFAULT_COPIES).min(16);
+		Ok(())
 	}
 
 	fn init(&mut self, ctx: &mut InitContext<'_>) -> ZResult<()> {

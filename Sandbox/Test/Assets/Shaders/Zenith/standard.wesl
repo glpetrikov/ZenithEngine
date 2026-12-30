@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/standard 25
+// zenith-shader: Zenith/standard 26
 // The standard material, as drawn by `zenith.opaque` and `zenith.transparent`.
 //
 // Group 0: what the pass was given (camera, lights, scene, environment,
@@ -16,7 +16,7 @@ import package::Zenith::common::{
 	BouncedLight, unpack_bounced, sides_of, is_faded, fade_shift, is_spot, lamp_strength, window_of, KIND_SPOT, KIND_TUBE,
 };
 import package::Zenith::brdf::{
-	PI, Facets, facets, reflected, is_lit, environment_brdf, widened, main_direction, mirror_occlusion,
+	PI, Facets, facets, reflected, for_ball, is_lit, environment_brdf, widened, main_direction, mirror_occlusion,
 };
 @if(anisotropy) import package::Zenith::brdf::{stretched, bent_normal};
 @if(cloth) import package::Zenith::brdf::with_cloth;
@@ -154,6 +154,10 @@ fn point_light_shadow(light: GpuLight, world: vec3<f32>, normal: vec3<f32>, nois
 	);
 }
 
+// The radius of a lamp in meters, for its highlight: that of a common bulb. Not that of the
+// shadows (`scene.lamps.x`), which is only there while a lamp in the picture has some.
+const BULB: f32 = 0.03;
+
 // The light of a point or a spot light that the surface gives back. `face` is the
 // normal without the normal map.
 fn point_light_color(light: GpuLight, world: vec3<f32>, face: vec3<f32>, noise: f32, s: Facets) -> vec3<f32> {
@@ -165,7 +169,7 @@ fn point_light_color(light: GpuLight, world: vec3<f32>, face: vec3<f32>, noise: 
 		return vec3<f32>(0.0);
 	}
 	strength *= point_light_shadow(light, world, face, noise);
-	return reflected(s, to_light) * light.color.rgb * strength;
+	return reflected(for_ball(s, BULB, distance), to_light) * light.color.rgb * strength;
 }
 
 // The surface of a pixel, ready for the area lights.

@@ -448,7 +448,7 @@ fn build(
 			.material(piece.material)
 			.is_some_and(|material| material.blend == BlendMode::Blend || material.is_glass());
 		if see_through {
-			transparent.push(((piece.stands.position - view.position).dot(forward), piece));
+			transparent.push(((middle_of(&piece) - view.position).dot(forward), piece));
 		} else {
 			opaque.push(piece);
 		}
@@ -504,6 +504,16 @@ fn build(
 		batch(&seen_transparent, &seen, gathered)
 	};
 	lists
+}
+
+/// The middle of a piece in the world: what the ones light goes through are
+/// ordered by. The place of a model may be far from it (the panes of a house
+/// stand at the origin of the house).
+fn middle_of(piece: &Piece<'_>) -> DVec3 {
+	let middle = piece
+		.bounds
+		.map_or(Vec3::ZERO, |(min, max)| (Vec3::from(min) + Vec3::from(max)) * 0.5);
+	piece.stands.position + (piece.stands.linear * middle).as_dvec3()
 }
 
 /// The models of `list` the camera is given.

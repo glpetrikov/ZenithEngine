@@ -10,6 +10,7 @@ use std::ops::Range;
 
 use bevy_ecs::entity::Entity;
 use bytemuck::{Pod, Zeroable};
+use glam::{Mat4, Vec2, Vec4};
 use wgpu::util::DeviceExt;
 use zenith_error::{ZResult, ZenithError};
 
@@ -514,6 +515,69 @@ struct DrawItem {
 	posed: Option<Entity>,
 	material: AssetId,
 	instances: Range<u32>,
+	/// Things that light goes through are behind it: the picture behind the
+	/// glass is copied once more before it is drawn.
+	copies: bool,
+}
+
+/// A part of the picture: the left, lower, right and upper edge, -1 to 1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Part([f32; 4]);
+
+impl Part {
+	const ALL: Self = Self([-1.0, -1.0, 1.0, 1.0]);
+
+	/// Where the things in the spheres are seen, as far as they are in the
+	/// picture.
+	fn of(camera: &CameraUniform, spheres: &[[f32; 4]]) -> Option<Self> {
+		let (view, proj) = (
+			Mat4::from_cols_array_2d(&camera.view),
+			Mat4::from_cols_array_2d(&camera.proj),
+		);
+		let parts = spheres.iter().filter_map(|&[x, y, z, radius]| {
+			let center = view * Vec4::new(x, y, z, 1.0);
+			let clip = proj * center;
+			let near = clip.w - if proj.w_axis.w == 0.0 { radius } else { 0.0 };
+			if radius < 0.0 || !clip.is_finite() || (near <= 1e-3 && clip.w > -radius) {
+				return Some(Self::ALL);
+			}
+			if near <= 0.0 {
+				// Behind the camera.
+				return None;
+			}
+			let middle = clip.truncate().truncate() / clip.w;
+			// The nearest point of it is the largest.
+			let half = Vec2::new(proj.x_axis.x, proj.y_axis.y).abs() * radius / near + middle.abs() * radius / near;
+			let (low, high) = ((middle - half).max(Vec2::NEG_ONE), (middle + half).min(Vec2::ONE));
+			low.cmplt(high).all().then_some(Self([low.x, low.y, high.x, high.y]))
+		});
+		parts.reduce(|Self(a), Self(b)| Self([a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]))
+	}
+
+	fn touches(self, other: Self) -> bool {
+		let (Self(a), Self(b)) = (self, other);
+		a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+	}
+}
+
+/// Before which of the things, drawn in this order, the picture behind the
+/// glass is copied once more: where each is seen, and whether it is a glass.
+/// Of more than `most` the last ones stay, with which nothing is missing in the
+/// nearest glass.
+fn copied_before(things: &[(Option<Part>, bool)], most: usize) -> Vec<usize> {
+	let mut drawn: Vec<Part> = Vec::new();
+	let mut copies = Vec::new();
+	for (index, (part, is_glass)) in things.iter().enumerate() {
+		let Some(part) = *part else {
+			continue;
+		};
+		if *is_glass && drawn.iter().any(|behind| behind.touches(part)) {
+			copies.push(index);
+			drawn.clear();
+		}
+		drawn.push(part);
+	}
+	copies.split_off(copies.len().saturating_sub(most))
 }
 
 /// The shader of a material: `standard` is `Zenith/standard`. One that the
@@ -535,6 +599,8 @@ pub struct MeshDraw {
 	blended: bool,
 	/// The depth it is drawn with if there is glass.
 	glass: GlassDepth,
+	/// How many times the picture behind the glass may be copied again.
+	pub copies: usize,
 	// The pass of one view is prepared and recorded before the next view's.
 	items: Vec<DrawItem>,
 }
@@ -660,7 +726,31 @@ impl MeshDraw {
 				posed: batch.posed,
 				material: batch.material,
 				instances: batch.instances.clone(),
+				copies: false,
 			});
+		}
+		if with_glass
+			&& self.copies > 0
+			&& let Some(camera) = ctx.data::<CameraData>("camera")
+		{
+			let things: Vec<_> = self
+				.items
+				.iter()
+				.map(|item| {
+					let spheres = meshes
+						.spheres
+						.get(item.instances.start as usize..item.instances.end as usize);
+					let part = spheres.map_or(Some(Part::ALL), |spheres| Part::of(&camera.uniform, spheres));
+					let is_glass = ctx
+						.cache
+						.material(item.material)
+						.is_some_and(crate::cache::GpuMaterial::is_glass);
+					(part, is_glass)
+				})
+				.collect();
+			for index in copied_before(&things, self.copies) {
+				self.items[index].copies = true;
+			}
 		}
 		PassAction::Run
 	}
@@ -674,40 +764,59 @@ impl MeshDraw {
 		let meshes = ctx.data::<MeshesData>("meshes");
 		let instances = meshes.and_then(|meshes| meshes.instances.as_ref());
 		let indirect = meshes.and_then(|meshes| meshes.indirect.as_ref());
-		let [r, g, b, a] = clear.map(f64::from);
 		self.glass.exec(ctx);
+		let (Some(group), Some(instances)) = (&self.scene.group, instances) else {
+			drop(self.begin(ctx, label, clear)?);
+			return Ok(());
+		};
+		let mut from = 0;
+		while from < self.items.len().max(1) {
+			// Up to the next glass that needs the picture anew.
+			let next = self.items.iter().skip(from + 1).position(|item| item.copies);
+			let to = next.map_or(self.items.len(), |next| from + 1 + next);
+			let items = self.items.get(from..to).unwrap_or_default();
+			if items.first().is_some_and(|item| item.copies)
+				&& let Some(picture) = ctx.data::<SceneColorData>("scene_color")
+			{
+				picture.copying.run(ctx)?;
+			}
+			let mut pass = self.begin(ctx, label, clear)?;
+			pass.set_bind_group(0, group, &[]);
+			for item in items {
+				let (Some(pipeline), Some(mesh), Some(material)) = (
+					cache.get_pipeline(item.pipeline),
+					cache.mesh(item.mesh),
+					cache.material(item.material),
+				) else {
+					continue;
+				};
+				pass.set_pipeline(pipeline);
+				pass.set_bind_group(1, &material.bind_group, &[]);
+				cache.bind_mesh(&mut pass, mesh, item.posed);
+				draw_batch(
+					&mut pass,
+					mesh.drawn(&item.submeshes),
+					instances,
+					item.batch,
+					&item.instances,
+					indirect,
+				);
+			}
+			from = to.max(from + 1);
+		}
+		Ok(())
+	}
+
+	/// Goes on drawing into the slots `color` and `depth`.
+	fn begin<'a>(&self, ctx: &'a mut ExecContext<'_>, label: &str, clear: [f32; 4]) -> ZResult<wgpu::RenderPass<'a>> {
+		let [r, g, b, a] = clear.map(f64::from);
 		let depth = self.glass.view().map_or_else(
 			|| ctx.depth_attachment("depth"),
 			|view| Some(GlassDepth::attachment(view, wgpu::LoadOp::Load)),
 		);
-		let mut pass = depth
+		depth
 			.and_then(|depth| ctx.begin_render_pass_with(label, &[("color", wgpu::Color { r, g, b, a })], Some(depth)))
-			.ok_or_else(|| ZenithError::Other(format!("{label}: the color or the depth is not bound")))?;
-		let (Some(group), Some(instances)) = (&self.scene.group, instances) else {
-			return Ok(());
-		};
-		pass.set_bind_group(0, group, &[]);
-		for item in &self.items {
-			let (Some(pipeline), Some(mesh), Some(material)) = (
-				cache.get_pipeline(item.pipeline),
-				cache.mesh(item.mesh),
-				cache.material(item.material),
-			) else {
-				continue;
-			};
-			pass.set_pipeline(pipeline);
-			pass.set_bind_group(1, &material.bind_group, &[]);
-			cache.bind_mesh(&mut pass, mesh, item.posed);
-			draw_batch(
-				&mut pass,
-				mesh.drawn(&item.submeshes),
-				instances,
-				item.batch,
-				&item.instances,
-				indirect,
-			);
-		}
-		Ok(())
+			.ok_or_else(|| ZenithError::Other(format!("{label}: the color or the depth is not bound")))
 	}
 }
 
@@ -768,4 +877,69 @@ fn put_sky(
 		environment.mip_levels.saturating_sub(1) as f32,
 	];
 	Some(view)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	const LEFT: Option<Part> = Some(Part([-1.0, -1.0, 0.0, 1.0]));
+	const RIGHT: Option<Part> = Some(Part([0.0, -1.0, 1.0, 1.0]));
+
+	#[test]
+	fn the_picture_is_copied_again_only_for_a_glass_in_front_of_something() {
+		let shade = |part| (part, false);
+		let glass = |part| (part, true);
+		assert_eq!(
+			copied_before(&[glass(LEFT), shade(LEFT)], 4),
+			[0; 0],
+			"nothing is behind it"
+		);
+		assert_eq!(copied_before(&[shade(LEFT), glass(RIGHT)], 4), [0; 0], "beside it");
+		assert_eq!(copied_before(&[shade(LEFT), glass(LEFT)], 4), [1]);
+		assert_eq!(
+			copied_before(&[shade(None), glass(LEFT)], 4),
+			[0; 0],
+			"not in the picture"
+		);
+		// One copy is enough for two glasses side by side.
+		let two = [shade(LEFT), shade(RIGHT), glass(LEFT), glass(RIGHT)];
+		assert_eq!(copied_before(&two, 4), [2]);
+		let many = [glass(LEFT); 6];
+		assert_eq!(copied_before(&many, 2), [4, 5], "the nearest ones");
+		assert_eq!(copied_before(&many, 0), [0; 0]);
+	}
+
+	#[test]
+	fn the_part_of_a_sphere_holds_all_of_it() {
+		let proj = glam::camera::rh::proj::directx::perspective_infinite_reverse(1.0, 1.0, 0.1);
+		let camera = CameraUniform {
+			view: Mat4::IDENTITY.to_cols_array_2d(),
+			proj: proj.to_cols_array_2d(),
+			..CameraUniform::zeroed()
+		};
+		let part = Part::of(&camera, &[[0.5, 0.2, -5.0, 1.0]]);
+		assert!(part.is_some_and(|part| part != Part::ALL), "{part:?}");
+		let part = part.unwrap_or(Part::ALL);
+		for step in 0..64_u8 {
+			let turn = f32::from(step) * 0.7;
+			let up = f32::from(step) / 32.0 - 1.0;
+			let flat = up.mul_add(-up, 1.0).max(0.0).sqrt();
+			let at = Vec4::new(
+				turn.cos().mul_add(flat, 0.5),
+				up + 0.2,
+				turn.sin().mul_add(flat, -5.0),
+				1.0,
+			);
+			let clip = proj * at;
+			let (x, y) = (clip.x / clip.w, clip.y / clip.w);
+			assert!(
+				part.0[0] <= x && x <= part.0[2] && part.0[1] <= y && y <= part.0[3],
+				"{at}"
+			);
+		}
+		assert_eq!(Part::of(&camera, &[[0.0, 0.0, 5.0, 1.0]]), None, "behind the camera");
+		assert_eq!(Part::of(&camera, &[[0.0, 0.0, 0.5, 1.0]]), Some(Part::ALL), "around it");
+		assert_eq!(Part::of(&camera, &[[50.0, 0.0, -5.0, 1.0]]), None, "beside the picture");
+	}
 }

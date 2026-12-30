@@ -1,4 +1,4 @@
-// zenith-shader: Zenith/probes 3
+// zenith-shader: Zenith/probes 4
 // The light field of `zenith.light_probes`: what the passes read that take the
 // bounced light from it.
 //
@@ -29,7 +29,8 @@ struct Field {
 	work: vec4<u32>,
 	// How the rays of this frame are turned.
 	turn: array<vec4<f32>, 3>,
-	// x: the brightest light a ray brings back, y: 1 right after the light changed.
+	// x: the brightest light a ray brings back, y: 1 for a while after the light changed,
+	// z: 1 while the light of the probes themselves is still that of before.
 	limits: vec4<f32>,
 }
 
@@ -37,7 +38,8 @@ struct Probe {
 	// xyz: how far it stands from its place, to be out of a wall, in meters. w: how many
 	// times it was filled, below 0: it is in a wall.
 	moved: vec4<f32>,
-	// xyz: which probe of the world it is.
+	// xyz: which probe of the world it is. w: how many fillings the light counts for that
+	// it began with, that of a coarser box.
 	number: vec4<i32>,
 }
 
@@ -126,7 +128,8 @@ struct Hit {
 	voxel: vec2<u32>,
 	// The side of the voxel the ray came in through.
 	normal: vec3<f32>,
-	// The side of a voxel there, in meters.
+	// The middle of the voxel, relative to the camera, and its side in meters.
+	middle: vec3<f32>,
 	size: f32,
 }
 
@@ -158,6 +161,7 @@ fn trace(start: vec3<f32>, direction: vec3<f32>, skip: f32, reach: f32) -> Hit {
 				hit.distance = t;
 				hit.voxel = voxel;
 				hit.normal = side;
+				hit.middle = field.boxes[i].corner.xyz + (vec3<f32>(cell) + 0.5) * size;
 				hit.size = size;
 				return hit;
 			}
@@ -325,10 +329,15 @@ fn bounced_light(
 // The light that comes to a point of the air from the half of the world around `side`
 // (rgb), and how much of it the probes know (a). It is `bounced_light` for no surface.
 fn air_light(world: vec3<f32>, side: vec3<f32>) -> vec4<f32> {
+	return air_light_from(0u, world, side);
+}
+
+// The same without the boxes before `first`.
+fn air_light_from(first: u32, world: vec3<f32>, side: vec3<f32>) -> vec4<f32> {
 	var out = vec4<f32>(0.0);
 	var left = 1.0;
 	let boxes = u32(field.counts.x);
-	for (var i = 0u; i < boxes && left > 0.001; i++) {
+	for (var i = first; i < boxes && left > 0.001; i++) {
 		if (field.boxes[i].first.w == 0) {
 			continue;
 		}

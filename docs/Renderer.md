@@ -60,6 +60,14 @@ final grade) is part of the plan.
   exposed, so bloom, grading and lines go after it, and `tonemap` gets no `exposure`.
   Both nodes are in the built-in graph and in that of the editor. A graph without them
   is exposed by the `ev100` of `tonemap`.
+- **The size of a lamp.** A point or a spot light is a ball of the radius `light_size` of
+  `light_shadows` for its shadows, and a bulb of 3 cm for its highlight, which is as large
+  and as bright as such a bulb gives: a pane a hand away from it shows a lamp and not a
+  blinding dot. A strong lamp in a lantern is still far over white in the panes at dusk:
+  an `ior` of 1.1 in the glass makes it mirror 17 times less than one of 1.5.
+- **A lamp and its bulb.** What glows within 0.3 m of a lamp lights nothing by itself in the
+  bounced light: the lamp does that already. A thing that glows with no lamp in it
+  lights the room as before.
 - **Area lights (stage 29).** `AreaLight` is a `Rectangle`, a `Disc` or a `Tube`:
   `Shape`, `Intensity` in lumens or nits (`Unit`), `Range`, `TwoSided`, `Shadows`,
   `Volumetric`. It shines along -Z, a tube to all sides. Its highlights have its shape
@@ -154,7 +162,10 @@ final grade) is part of the plan.
 - **Passes.** `input_meshes`, `input_sprites`, `shadow`, `opaque`, `sky`,
   `scene_color` (a copy of the picture, sharp and blurred, that `transparent`
   reads for the materials with a `transmission`; it works only while one is in
-  sight), `transparent`, `sprites`, `tonemap` (`operator`: aces, reinhard, agx, neutral, none; `ev100`,
+  sight), `transparent` (what blends and what light goes through, from far to near by the
+  middle of their bounds; `glass_layers`, 4: how many times a frame the copy may be made
+  again, so that a lamp shade or another glass is seen through a pane. It is made only
+  where such a thing is behind a glass), `sprites`, `tonemap` (`operator`: aces, reinhard, agx, neutral, none; `ev100`,
   `exposure`, `vignette`; reads the optional `exposure` data of `auto_exposure`, which
   takes the place of `ev100`),
   `bloom` (glow of bright light plus lens ghosts, halo and anamorphic streaks;

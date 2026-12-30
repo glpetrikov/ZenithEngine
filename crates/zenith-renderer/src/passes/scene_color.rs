@@ -5,6 +5,11 @@
 //! blur of the one before: a rough glass looks at a small one. It works only
 //! while a material with a `transmission` is in sight; without the node such a
 //! material mixes with what is behind it, as one that blends does.
+//!
+//! What blends is drawn after the copy, by `zenith.transparent`: it makes the
+//! copy once more ([`Copying`]) before a glass that such a thing is behind of.
+
+use std::sync::Arc;
 
 use zenith_error::{ZResult, ZenithError};
 
@@ -31,6 +36,58 @@ pub struct SceneColorData {
 	/// All the sizes.
 	pub texture: wgpu::TextureView,
 	pub levels: u32,
+	/// Makes the copy, once more too.
+	pub(super) copying: Arc<Copying>,
+}
+
+/// How the picture is copied.
+pub(super) struct Copying {
+	/// The largest size of the copy.
+	first: wgpu::TextureView,
+	/// What makes the smaller ones.
+	steps: Steps,
+}
+
+impl std::fmt::Debug for Copying {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		f.debug_struct("Copying")
+			.field("steps", &self.steps.len())
+			.finish_non_exhaustive()
+	}
+}
+
+impl Copying {
+	/// Records the copy of the slot `color`.
+	pub(super) fn run(&self, ctx: &mut ExecContext<'_>) -> ZResult<()> {
+		let Some(color) = ctx.texture("color").cloned() else {
+			return Err(ZenithError::Other("scene color: the color is not bound".into()));
+		};
+		if color.texture().sample_count() > 1 {
+			drop(ctx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+				label: Some("scene color"),
+				color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+					view: &color,
+					resolve_target: Some(&self.first),
+					depth_slice: None,
+					ops: wgpu::Operations {
+						load: wgpu::LoadOp::Load,
+						store: wgpu::StoreOp::Store,
+					},
+				})],
+				depth_stencil_attachment: None,
+				occlusion_query_set: None,
+				timestamp_writes: None,
+				multiview_mask: None,
+			}));
+		} else {
+			ctx.encoder.copy_texture_to_texture(
+				color.texture().as_image_copy(),
+				self.first.texture().as_image_copy(),
+				color.texture().size(),
+			);
+		}
+		self.steps.run(ctx, "scene color")
+	}
 }
 
 /// The copy a view keeps.
@@ -86,9 +143,8 @@ impl Chain {
 
 #[derive(Default)]
 pub struct SceneColor {
-	steps: Steps,
-	/// The largest size of the copy, this frame.
-	first: Option<wgpu::TextureView>,
+	/// What there is to do this frame.
+	copying: Option<Arc<Copying>>,
 }
 
 impl RenderPass for SceneColor {
@@ -109,8 +165,7 @@ impl RenderPass for SceneColor {
 
 	#[allow(clippy::cast_precision_loss)] // sizes of a picture are small
 	fn prepare(&mut self, ctx: &mut PrepareContext<'_>) -> PassAction {
-		self.steps.clear();
-		self.first = None;
+		self.copying = None;
 		let needed = ctx.data::<MeshesData>("meshes").is_some_and(|meshes| {
 			meshes.list.batches.iter().any(|batch| {
 				ctx.cache
@@ -139,6 +194,7 @@ impl RenderPass for SceneColor {
 			_ => kept.insert(Chain::new(device, format, size)),
 		};
 		let (whole, levels) = (chain.whole.clone(), chain.levels.clone());
+		let mut steps = Steps::default();
 		for (level, pair) in levels.windows(2).enumerate() {
 			let texel = |side: u32| 1.0 / (side >> level).max(1) as f32;
 			let step = StepDesc {
@@ -149,51 +205,29 @@ impl RenderPass for SceneColor {
 				params: &[[0.0; 4], [texel(size.0), texel(size.1), 0.0, 0.0]],
 				additive: false,
 			};
-			if !self.steps.add(ctx, &step, Target::View(pair[1].clone(), false)) {
+			if !steps.add(ctx, &step, Target::View(pair[1].clone(), false)) {
 				return PassAction::Skip;
 			}
 		}
-		self.first = levels.first().cloned();
+		let Some(first) = levels.first().cloned() else {
+			return PassAction::Skip;
+		};
+		let copying = Arc::new(Copying { first, steps });
+		self.copying = Some(Arc::clone(&copying));
 		let count = u32::try_from(levels.len()).unwrap_or(1);
 		ctx.set_data(
 			"scene_color",
 			SceneColorData {
 				texture: whole,
 				levels: count,
+				copying,
 			},
 		);
 		PassAction::Run
 	}
 
 	fn exec(&self, ctx: &mut ExecContext<'_>) -> ZResult<()> {
-		let (Some(color), Some(first)) = (ctx.texture("color").cloned(), &self.first) else {
-			return Err(ZenithError::Other("scene color: the color is not bound".into()));
-		};
-		if color.texture().sample_count() > 1 {
-			drop(ctx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-				label: Some("scene color"),
-				color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-					view: &color,
-					resolve_target: Some(first),
-					depth_slice: None,
-					ops: wgpu::Operations {
-						load: wgpu::LoadOp::Load,
-						store: wgpu::StoreOp::Store,
-					},
-				})],
-				depth_stencil_attachment: None,
-				occlusion_query_set: None,
-				timestamp_writes: None,
-				multiview_mask: None,
-			}));
-		} else {
-			ctx.encoder.copy_texture_to_texture(
-				color.texture().as_image_copy(),
-				first.texture().as_image_copy(),
-				color.texture().size(),
-			);
-		}
-		self.steps.run(ctx, "scene color")
+		self.copying.as_ref().map_or(Ok(()), |copying| copying.run(ctx))
 	}
 }
 

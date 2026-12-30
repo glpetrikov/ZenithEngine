@@ -100,6 +100,7 @@ impl RenderPass for SharedLightField {
 				group,
 				// The picture of a probe has no frame before.
 				changed: false,
+				relit: false,
 			},
 		);
 		PassAction::Run
