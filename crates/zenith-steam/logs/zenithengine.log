@@ -1,0 +1,42 @@
+2026-12-30T14:02:46.866648Z  INFO win: Hello, glpetrikov! Games before: Some(1)
+2026-12-30T14:02:46.871260Z  INFO system{[3mname[0m[2m=[0m"win::factory"}: win: The factory works
+2026-12-30T14:02:47.883208Z  INFO system{[3mname[0m[2m=[0m"win::factory"}: win: The factory works
+2026-12-30T14:02:48.891728Z  INFO system{[3mname[0m[2m=[0m"win::factory"}: win: The factory works
+2026-12-30T14:02:49.900924Z  INFO system{[3mname[0m[2m=[0m"win::factory"}: win: The factory works
+2026-12-30T14:02:50.913002Z  INFO system{[3mname[0m[2m=[0m"win::factory"}: win: The factory works
+2026-12-30T14:02:51.924476Z  INFO system{[3mname[0m[2m=[0m"win::factory"}: win: The factory works
+2026-12-30T14:02:51.925328Z  INFO win: 1. Bobsi: 2147483647
+2026-12-30T14:02:51.925455Z  INFO win: 2. Alfred: 2147483647
+2026-12-30T14:02:51.925580Z  INFO win: 3. nedeulers: 2147483647
+2026-12-30T14:02:51.925787Z  INFO win: 4. FailWhale404: 2147483647
+2026-12-30T14:02:51.925881Z  INFO win: 5. JSON: 2147483647
+2026-12-30T14:02:51.925975Z  INFO win: 6. Sillybilly2454: 2147483647
+2026-12-30T14:02:51.926090Z  INFO win: 7. UbuLobita: 2147483647
+2026-12-30T14:02:51.926258Z  INFO win: 8. narapidana: 2147483647
+2026-12-30T14:02:51.926386Z  INFO win: 9. Symo: 2147483647
+2026-12-30T14:02:51.926529Z  INFO win: 10. AuroraCorp: 2147483647
+2026-12-30T14:02:51.926786Z  INFO win: Games now: Some(2)
+2026-12-30T14:02:52.935657Z  INFO system{[3mname[0m[2m=[0m"win::factory"}: win: The factory works
+2026-12-30T14:02:53.945508Z  INFO system{[3mname[0m[2m=[0m"win::factory"}: win: The factory works
+2026-12-30T14:02:54.956440Z  INFO system{[3mname[0m[2m=[0m"win::factory"}: win: The factory works
+2026-12-30T14:02:55.966118Z  INFO system{[3mname[0m[2m=[0m"win::factory"}: win: The factory works
+2026-12-30T14:02:56.976721Z  INFO system{[3mname[0m[2m=[0m"win::factory"}: win: The factory works
+2026-12-30T14:02:57.986763Z  INFO system{[3mname[0m[2m=[0m"win::factory"}: win: The factory works
+2026-12-30T14:02:58.997017Z  INFO system{[3mname[0m[2m=[0m"win::factory"}: win: The factory works
+2026-12-30T14:03:00.006729Z  INFO system{[3mname[0m[2m=[0m"win::factory"}: win: The factory works
+2026-12-30T14:03:01.016945Z  INFO system{[3mname[0m[2m=[0m"win::factory"}: win: The factory works
+2026-12-30T14:03:02.026457Z  INFO system{[3mname[0m[2m=[0m"win::factory"}: win: The factory works
+2026-12-30T14:03:03.035913Z  INFO system{[3mname[0m[2m=[0m"win::factory"}: win: The factory works
+2026-12-30T14:03:04.047281Z  INFO system{[3mname[0m[2m=[0m"win::factory"}: win: The factory works
+2026-12-30T14:03:05.058603Z  INFO system{[3mname[0m[2m=[0m"win::factory"}: win: The factory works
+2026-12-30T14:03:06.067506Z  INFO system{[3mname[0m[2m=[0m"win::factory"}: win: The factory works
+2026-12-30T14:03:07.077963Z  INFO system{[3mname[0m[2m=[0m"win::factory"}: win: The factory works
+2026-12-30T14:03:08.088046Z  INFO system{[3mname[0m[2m=[0m"win::factory"}: win: The factory works
+2026-12-30T14:03:09.098242Z  INFO system{[3mname[0m[2m=[0m"win::factory"}: win: The factory works
+2026-12-30T14:03:10.108285Z  INFO system{[3mname[0m[2m=[0m"win::factory"}: win: The factory works
+2026-12-30T14:03:11.118167Z  INFO system{[3mname[0m[2m=[0m"win::factory"}: win: The factory works
+2026-12-30T14:03:12.131008Z  INFO system{[3mname[0m[2m=[0m"win::factory"}: win: The factory works
+2026-12-30T14:03:13.140100Z  INFO system{[3mname[0m[2m=[0m"win::factory"}: win: The factory works
+2026-12-30T14:03:14.148334Z  INFO system{[3mname[0m[2m=[0m"win::factory"}: win: The factory works
+2026-12-30T14:03:15.158768Z  INFO system{[3mname[0m[2m=[0m"win::factory"}: win: The factory works
+2026-12-30T14:03:16.170475Z  INFO system{[3mname[0m[2m=[0m"win::factory"}: win: The factory works

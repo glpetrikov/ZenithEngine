@@ -1,0 +1,17 @@
+[package]
+name = "zenith-steam"
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+version.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+bevy_ecs.workspace = true
+steamworks = "0.13.1"
+zenith_log = { version = "0.1.0", path = "../zenith_log" }
+
+[lints]
+workspace = true
