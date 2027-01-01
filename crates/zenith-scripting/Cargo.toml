@@ -20,6 +20,9 @@ toml = "1.2.1"
 bevy_ecs = { workspace = true }
 zenith_components = { version = "0.1.0", path = "../zenith_components" }
 # pollster = "1.0.3"
+zenith-steam = { version = "0.1.0", path = "../zenith-steam" }
+zenith_registry = { version = "0.1.0", path = "../zenith_registry" }
+zenith_types = { version = "0.1.0", path = "../zenith_types" }
 
 [dev-dependencies]
 zenith_world = { version = "0.1.0", path = "../zenith_world" }

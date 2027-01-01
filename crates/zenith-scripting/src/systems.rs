@@ -6,8 +6,10 @@ use bevy_ecs::{
 	world::World,
 };
 use zenith_components::Time;
+use zenith_steam::Steam;
 
 use crate::{
+	ScriptRef,
 	components::{PendingDestroy, Scripts, ScriptsCreated},
 	module::Hook,
 	scripting::{ScriptRuntime, Scripting},
@@ -41,10 +43,10 @@ pub fn fixed_schedule() -> Schedule {
 /// Makes instances for entities that got `Scripts` since the last frame
 fn create_new(world: &mut World, runtime: &mut ScriptRuntime) {
 	let mut query = world.query_filtered::<(Entity, &Scripts), Without<ScriptsCreated>>();
-	let new: Vec<(Entity, Vec<String>)> = query.iter(world).map(|(e, s)| (e, s.names.clone())).collect();
+	let new: Vec<(Entity, Vec<ScriptRef>)> = query.iter(world).map(|(e, s)| (e, s.list.clone())).collect();
 
-	for (entity, names) in new {
-		runtime.spawn(entity, &names);
+	for (entity, scripts) in new {
+		runtime.spawn(entity, &scripts);
 		world.entity_mut(entity).insert(ScriptsCreated);
 	}
 }
@@ -84,30 +86,34 @@ fn push_time(world: &World, runtime: &mut ScriptRuntime) {
 		module.push_time(time.delta, time.fixed_delta);
 	}
 }
-
-pub fn frame(world: &mut World) {
+/// Takes the runtime and Steam out of the world, so scripts can use them
+fn with_scripts(world: &mut World, f: impl FnOnce(&mut World, &mut ScriptRuntime)) {
 	world.try_resource_scope(|world, mut scripting: Mut<Scripting>| {
 		let runtime = scripting.get();
+		runtime.swap_steam(world.remove_resource::<Steam>());
+		f(world, runtime);
+		destroy_pending(world, runtime);
+		if let Some(steam) = runtime.swap_steam(None) {
+			world.insert_resource(steam);
+		}
+	});
+}
+
+pub fn frame(world: &mut World) {
+	with_scripts(world, |world, runtime| {
 		create_new(world, runtime);
 		push_time(world, runtime);
 		run_hook(runtime, Hook::Frame);
-		destroy_pending(world, runtime);
 	});
 }
 
 pub fn late_frame(world: &mut World) {
-	world.try_resource_scope(|world, mut scripting: Mut<Scripting>| {
-		let runtime = scripting.get();
-		run_hook(runtime, Hook::LateFrame);
-		destroy_pending(world, runtime);
-	});
+	with_scripts(world, |_, runtime| run_hook(runtime, Hook::LateFrame));
 }
 
 pub fn fixed_frame(world: &mut World) {
-	world.try_resource_scope(|world, mut scripting: Mut<Scripting>| {
-		let runtime = scripting.get();
+	with_scripts(world, |world, runtime| {
 		push_time(world, runtime);
 		run_hook(runtime, Hook::FixedFrame);
-		destroy_pending(world, runtime);
 	});
 }

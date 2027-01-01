@@ -1,0 +1,42 @@
+package zenith:steam@0.1.0;
+
+/// Everything here is safe without Steam: actions do nothing, questions
+/// answer `none`, `false` or an empty list.
+interface steam {
+    record score {
+        place: s32,
+        player: string,
+        score: s32,
+    }
+
+    is-available: func() -> bool;
+    player-name: func() -> option<string>;
+    /// Like "english" or "russian"
+    language: func() -> option<string>;
+    is-steam-deck: func() -> bool;
+
+    /// "friends", "achievements", "settings" and so on
+    open-overlay: func(page: string);
+    is-overlay-open: func() -> bool;
+
+    /// Rich Presence, `none` removes the key
+    set-status: func(key: string, value: option<string>) -> bool;
+
+    unlock: func(achievement: string);
+    /// Takes the achievement back, meant for testing
+    lock: func(achievement: string);
+
+    counter: func(name: string) -> option<s32>;
+    add: func(counter: string, amount: s32);
+
+    /// Steam keeps only the best score of the player
+    submit-score: func(leaderboard: string, score: s32);
+    /// Asks for the top 10, it comes to `top-scores` a bit later
+    refresh-scores: func(leaderboard: string);
+    top-scores: func(leaderboard: string) -> list<score>;
+
+    /// A mark on the game recording. Steam suggests a clip for `epic` ones
+    mark: func(icon: string, title: string, description: string, epic: bool);
+    /// The color of the recording: the game or a menu
+    set-playing: func(playing: bool);
+}

@@ -10,6 +10,7 @@ categories.workspace = true
 
 [dependencies]
 bevy_ecs.workspace = true
+libloading = "0.9.1"
 steamworks = "0.13.1"
 zenith_log = { version = "0.1.0", path = "../zenith_log" }
 

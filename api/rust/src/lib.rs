@@ -1,4 +1,7 @@
-use std::{cell::RefCell, sync::Once};
+use std::{
+	cell::{Cell, RefCell},
+	sync::Once,
+};
 
 static HOOK: Once = Once::new();
 
@@ -41,6 +44,12 @@ pub mod log {
 	pub use crate::bindings::zenith::logging::log::{debug, error, info, trace, warn};
 }
 
+/// Safe without Steam: actions do nothing, questions answer `None`, `false`
+/// or an empty list
+pub mod steam {
+	pub use crate::bindings::zenith::steam::steam::*;
+}
+
 pub mod time {
 	use std::cell::Cell;
 
@@ -67,11 +76,11 @@ pub mod time {
 }
 
 pub mod prelude {
-	pub use crate::{Script, debug, error, info, time, trace, warn, zenith_register};
+	pub use crate::{ZenithScript, debug, error, info, steam, time, trace, warn, zenith_register};
 }
 
 /// Trait every Zenith script implements
-pub trait Script: 'static {
+pub trait ZenithScript: 'static {
 	fn new() -> Self
 	where
 		Self: Sized;
@@ -87,13 +96,15 @@ pub trait Script: 'static {
 
 #[doc(hidden)]
 pub struct ScriptHost {
-	inner: RefCell<Box<dyn Script>>,
+	inner: RefCell<Box<dyn ZenithScript>>,
+	destroyed: Cell<bool>,
 }
 
 impl ScriptHost {
-	pub fn new(script: Box<dyn Script>) -> Self {
+	pub fn new(script: Box<dyn ZenithScript>) -> Self {
 		Self {
 			inner: RefCell::new(script),
+			destroyed: Cell::new(false),
 		}
 	}
 }
@@ -117,7 +128,9 @@ impl bindings::exports::zenith::main::zenith_script::GuestZenithScript for Scrip
 		self.inner.borrow_mut().on_disable();
 	}
 	fn on_destroy(&self) {
-		self.inner.borrow_mut().on_destroy();
+		if self.destroyed != true.into() {
+			self.inner.borrow_mut().on_destroy();
+		}
 	}
 }
 
@@ -138,7 +151,7 @@ macro_rules! zenith_register {
 
 				$(
 					if name == ::std::stringify!($ty) {
-						let script = <$ty as $crate::Script>::new();
+						let script = <$ty as $crate::ZenithScript>::new();
 						let host = $crate::__private::ScriptHost::new(::std::boxed::Box::new(script));
 						return ::std::option::Option::Some($crate::__private::ZenithScriptHandle::new(host));
 					}

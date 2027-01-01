@@ -4,8 +4,8 @@ The models, the textures of the materials and the sky come from
 [Poly Haven](https://polyhaven.com) and are
 [CC0](https://creativecommons.org/publicdomain/zero/1.0/): anyone may use them
 for anything, and naming the authors is a thank-you, not a duty. The textures
-are the 2K versions. The models are split by material, as a model of the engine
-has one material.
+are the 2K versions. The models are split by material, 
+as a model of the engine has one material.
 
 | Here | Asset | Author |
 |---|---|---|

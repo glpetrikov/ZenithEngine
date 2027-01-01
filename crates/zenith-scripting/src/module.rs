@@ -7,7 +7,10 @@ use wasmtime::{
 };
 use zenith_error::ZResult;
 
-use crate::{FUEL_FOR_LOAD, FUEL_PER_CALL, IntoZenithWasm, Script, state::State};
+use crate::{
+	FUEL_FOR_LOAD, FUEL_PER_CALL, IntoZenithWasm, Script,
+	state::{State, SteamSlot},
+};
 
 /// A lifecycle hook of a script
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,8 +41,10 @@ impl Hook {
 /// One WASM file: its Store and the names of the scripts it can create.
 /// The instances belong to entities, the module only runs them.
 pub struct ScriptModule {
+	pub name: String,
 	store: Store<State>,
 	bindings: Script,
+	#[allow(dead_code)]
 	names: Vec<String>,
 }
 
@@ -48,8 +53,14 @@ impl ScriptModule {
 	///
 	/// ## Errors
 	/// if the component cannot be loaded or instantiated
-	pub fn load(engine: &Engine, linker: &Linker<State>, wasm_path: impl AsRef<Path>) -> ZResult<Self> {
-		let mut store = Store::new(engine, State::default());
+	pub fn load(
+		name: String,
+		engine: &Engine,
+		linker: &Linker<State>,
+		steam: SteamSlot,
+		wasm_path: impl AsRef<Path>,
+	) -> ZResult<Self> {
+		let mut store = Store::new(engine, State::new(steam));
 		store.set_fuel(FUEL_FOR_LOAD).into_wasm_err()?;
 
 		let component = Component::from_file(engine, wasm_path).into_wasm_err()?;
@@ -59,11 +70,12 @@ impl ScriptModule {
 			.call_list_scripts(&mut store)
 			.into_wasm_err()?;
 
-		Ok(Self { store, bindings, names })
-	}
-
-	pub fn has(&self, name: &str) -> bool {
-		self.names.iter().any(|n| n == name)
+		Ok(Self {
+			name,
+			store,
+			bindings,
+			names,
+		})
 	}
 
 	/// ## Creates the script `name` for `entity`

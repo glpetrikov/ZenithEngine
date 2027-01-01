@@ -7,7 +7,7 @@ mod state;
 mod systems;
 
 pub use builder::{BuildSettings, TARGET_OS, TargetOs};
-pub use components::{PendingDestroy, Scripts, ScriptsCreated};
+pub use components::{PendingDestroy, ScriptRef, Scripts, ScriptsCreated, register_components};
 pub use scripting::{ScriptRuntime, Scripting, install};
 pub use systems::{FixedFrame, ScriptSet, add_systems, fixed_schedule};
 use zenith_error::{ZResult, ZenithError};

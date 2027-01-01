@@ -20,6 +20,7 @@ interface zenith-script {
 world script {
     import zenith:logging/log@0.1.0;
     import zenith:time/time@0.1.0;
+    import zenith:steam/steam@0.1.0;
 
     export zenith-script;
 }

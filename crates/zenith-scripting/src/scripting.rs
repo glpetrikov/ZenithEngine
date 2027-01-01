@@ -11,12 +11,13 @@ use wasmtime::{
 };
 use zenith_error::{ZResult, ZenithError};
 use zenith_filesystem::{Project, ZPath};
+use zenith_steam::Steam;
 
 use crate::{
-	IntoZenithWasm, PendingDestroy, Script,
+	IntoZenithWasm, PendingDestroy, Script, ScriptRef,
 	builder::{self, BuildSettings},
 	module::{Hook, ScriptModule},
-	state::State,
+	state::{State, SteamSlot},
 };
 
 /// One script on one entity
@@ -35,6 +36,7 @@ pub struct ScriptRuntime {
 	linker: Linker<State>,
 	pub modules: Vec<ScriptModule>,
 	pub instances: Vec<Instance>,
+	pub steam: SteamSlot,
 }
 
 impl ScriptRuntime {
@@ -66,6 +68,7 @@ impl ScriptRuntime {
 			linker,
 			modules: Vec::new(),
 			instances: Vec::new(),
+			steam: SteamSlot::default(),
 		};
 
 		for target in &build.targets {
@@ -73,7 +76,7 @@ impl ScriptRuntime {
 				.disk_path(&ZPath::new(&target.wasm_output_path)?)
 				.ok_or_else(|| ZenithError::InvalidProject(format!("Cannot resolve WASM path of {}", target.name)))?;
 
-			runtime.load_module(&wasm_path)?;
+			runtime.load_module(&target.name, &wasm_path)?;
 		}
 
 		Ok(runtime)
@@ -83,23 +86,44 @@ impl ScriptRuntime {
 	///
 	/// ## Errors
 	/// if the component cannot be loaded or instantiated
-	pub fn load_module(&mut self, wasm_path: impl AsRef<Path>) -> ZResult<()> {
-		let module = ScriptModule::load(&self.engine, &self.linker, wasm_path)?;
+	pub fn load_module(&mut self, name: &str, wasm_path: impl AsRef<Path>) -> ZResult<()> {
+		if self.modules.iter().any(|m| m.name == name) {
+			return Err(ZenithError::InvalidProject(format!(
+				"Two script modules are named {name}"
+			)));
+		}
+		let module = ScriptModule::load(
+			name.to_string(),
+			&self.engine,
+			&self.linker,
+			self.steam.clone(),
+			wasm_path,
+		)?;
 		self.modules.push(module);
 		Ok(())
 	}
-	/// Creates the scripts `names` for `entity` and enables them
-	pub fn spawn(&mut self, entity: Entity, names: &[String]) {
-		for name in names {
-			let Some((index, module)) = self.modules.iter_mut().enumerate().find(|(_, m)| m.has(name)) else {
-				zenith_log::error!(target: "zenith_script", script = %name, "no module has this script");
+
+	/// Creates `scripts` for `entity` and enables them
+	pub fn spawn(&mut self, entity: Entity, scripts: &[ScriptRef]) {
+		for ScriptRef {
+			module: module_name,
+			name,
+		} in scripts
+		{
+			let Some((index, module)) = self
+				.modules
+				.iter_mut()
+				.enumerate()
+				.find(|(_, m)| m.name == *module_name)
+			else {
+				zenith_log::error!(target: "zenith_script", module = %module_name, script = %name, "no such module");
 				continue;
 			};
 
 			let resource = match module.create(name, entity) {
 				Ok(Some(resource)) => resource,
 				Ok(None) => {
-					zenith_log::warn!(target: "zenith_script", script = %name, "listed but not created");
+					zenith_log::error!(target: "zenith_script", module = %module_name, script = %name, "the module has no such script");
 					continue;
 				}
 				Err(e) => {
@@ -140,6 +164,12 @@ impl ScriptRuntime {
 		}
 		module.run(&instance.name, instance.entity, instance.resource, Hook::OnDestroy);
 		module.drop_script(&instance.name, instance.resource);
+	}
+
+	/// Puts Steam in or takes it back, returns what was there before
+	pub fn swap_steam(&self, steam: Option<Steam>) -> Option<Steam> {
+		let mut slot = self.steam.lock().unwrap_or_else(PoisonError::into_inner);
+		std::mem::replace(&mut *slot, steam)
 	}
 }
 

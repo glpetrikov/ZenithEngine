@@ -2,15 +2,39 @@ use bevy_ecs::{
 	component::Component, entity::Entity, lifecycle::HookContext, resource::Resource, world::DeferredWorld,
 };
 use serde::{Deserialize, Serialize};
+use zenith_registry::ComponentRegistry;
+use zenith_types::Version;
 
 use crate::scripting::Scripting;
 
-/// Scripts on an entity, by name (`Player`, `Door`). Saved with the world.
+/// One script: the module (`name` in Build.toml) and the script inside it
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct ScriptRef {
+	pub module: String,
+	pub name: String,
+}
+
+impl ScriptRef {
+	pub fn new(module: &str, name: &str) -> Self {
+		Self {
+			module: module.to_string(),
+			name: name.to_string(),
+		}
+	}
+}
+
+/// Scripts on an entity. Saved with the world.
 #[derive(Component, Debug, Clone, Default, Serialize, Deserialize)]
 #[component(on_remove = scripts_removed)]
 #[serde(rename_all = "PascalCase")]
 pub struct Scripts {
-	pub names: Vec<String>,
+	pub list: Vec<ScriptRef>,
+}
+
+/// Lets worlds save and load [`Scripts`]
+pub fn register_components(registry: &mut ComponentRegistry) {
+	registry.register::<Scripts>("zenith_engine.scripts", Version::new(1, 0, 0));
 }
 
 /// The runtime has made instances for this entity's [`Scripts`]. Not saved.

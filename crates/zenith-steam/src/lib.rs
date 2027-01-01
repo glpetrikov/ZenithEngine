@@ -19,6 +19,13 @@ pub struct Steam {
 impl Steam {
 	/// Returns `None` if Steam is not running, the game must work without it.
 	pub fn new(app_id: u32) -> Option<Self> {
+		// A call into a missing delay-loaded DLL would crash the game
+		#[cfg(windows)]
+		if unsafe { libloading::Library::new("steam_api64.dll") }.is_err() {
+			zenith_log::warn!("There is no steam_api64.dll, running without Steam");
+			return None;
+		}
+
 		match Client::init_app(app_id) {
 			Ok(client) => Some(Self {
 				client,

@@ -1,6 +1,7 @@
 import * as log from "zenith:logging/log@0.1.0";
+import * as steam from "zenith:steam/steam@0.1.0";
 
-export { log };
+export { log, steam };
 
 let delta = 0;
 let fixedDelta = 0;
@@ -10,7 +11,7 @@ export const time = {
 	fixedDelta: () => fixedDelta,
 };
 
-export abstract class Script {
+export abstract class ZenithScript {
 	readyToGo(): void {}
 	frame(): void {}
 	fixedFrame(): void {}
@@ -20,31 +21,64 @@ export abstract class Script {
 	onDestroy(): void {}
 }
 
-type ScriptClass = new () => Script;
+type ScriptClass = new () => ZenithScript;
 
-class ZenithScript {
-	constructor(private inner: Script) {}
+class ZenithScriptResource implements Disposable {
+	private disposed = false;
 
-	readyToGo() { this.inner.readyToGo(); }
-	frame() { this.inner.frame(); }
-	fixedFrame() { this.inner.fixedFrame(); }
-	lateFrame() { this.inner.lateFrame(); }
-	onEnable() { this.inner.onEnable(); }
-	onDisable() { this.inner.onDisable(); }
-	onDestroy() { this.inner.onDestroy(); }
+	constructor(private inner: ZenithScript) {}
+
+	readyToGo(): void {
+		this.inner.readyToGo();
+	}
+	frame(): void {
+		this.inner.frame();
+	}
+	fixedFrame(): void {
+		this.inner.fixedFrame();
+	}
+	lateFrame(): void {
+		this.inner.lateFrame();
+	}
+	onEnable(): void {
+		this.inner.onEnable();
+	}
+	onDisable(): void {
+		this.inner.onDisable();
+	}
+	onDestroy(): void {
+		if (!this.disposed) {
+			this.disposed = true;
+			this.inner.onDestroy();
+		}
+	}
+
+	[Symbol.dispose](): void {
+		this.onDestroy();
+	}
 }
 
-export function zenithRegister(scripts: Record<string, ScriptClass>) {
-	return {
-		ZenithScript,
-		listScripts: () => Object.keys(scripts),
-		create(name: string) {
-			const ScriptType = scripts[name];
-			return ScriptType ? new ZenithScript(new ScriptType()) : undefined;
-		},
-		updateTime(newDelta: number, newFixedDelta: number) {
-			delta = newDelta;
-			fixedDelta = newFixedDelta;
-		},
-	};
+let scripts: Record<string, ScriptClass> = {};
+
+export const zenithScript = {
+	ZenithScript: ZenithScriptResource,
+
+	listScripts(): string[] {
+		return Object.keys(scripts);
+	},
+
+	create(name: string): ZenithScriptResource | undefined {
+		const ScriptType = scripts[name];
+		return ScriptType ? new ZenithScriptResource(new ScriptType()) : undefined;
+	},
+
+	updateTime(newDelta: number, newFixedDelta: number): void {
+		delta = newDelta;
+		fixedDelta = newFixedDelta;
+	},
+};
+
+export function zenithRegister(registry: Record<string, ScriptClass>) {
+	scripts = registry;
+	return zenithScript;
 }

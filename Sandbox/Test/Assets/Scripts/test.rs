@@ -4,12 +4,19 @@ struct Counter {
 	number: f32,
 }
 
-impl Script for Counter {
+impl ZenithScript for Counter {
 	fn new() -> Self {
 		Self { number: 42.0 }
 	}
 
 	fn ready_to_go(&mut self) {
+		info!(
+			"Player: {:?}, games: {:?}",
+			steam::player_name(),
+			steam::counter("NumGames")
+		);
+		steam::add("NumGames", 1);
+
 		info!("Counter is ready to go");
 	}
 
@@ -23,7 +30,7 @@ impl Script for Counter {
 
 struct Greeter;
 
-impl Script for Greeter {
+impl ZenithScript for Greeter {
 	fn new() -> Self {
 		Self
 	}

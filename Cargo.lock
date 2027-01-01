@@ -12947,10 +12947,13 @@ dependencies = [
  "tracing",
  "wasmtime",
  "wasmtime-wasi",
+ "zenith-steam",
  "zenith_components",
  "zenith_error",
  "zenith_filesystem",
  "zenith_log",
+ "zenith_registry",
+ "zenith_types",
  "zenith_world",
 ]
 
@@ -12959,6 +12962,7 @@ name = "zenith-steam"
 version = "0.1.0"
 dependencies = [
  "bevy_ecs",
+ "libloading 0.9.1",
  "steamworks",
  "zenith_log",
 ]

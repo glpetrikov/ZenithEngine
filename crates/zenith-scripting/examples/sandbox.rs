@@ -2,7 +2,8 @@ use std::time::{Duration, Instant};
 
 use zenith_filesystem::Project;
 use zenith_log::Rotation;
-use zenith_scripting::{PendingDestroy, ScriptRuntime, Scripting, Scripts, add_systems, fixed_schedule};
+use zenith_scripting::{PendingDestroy, ScriptRef, ScriptRuntime, Scripting, Scripts, add_systems, fixed_schedule};
+use zenith_steam::{Steam, update_steam};
 use zenith_world::World;
 
 const FIXED_STEP: Duration = Duration::from_micros(16_666);
@@ -19,19 +20,29 @@ fn main() {
 	zenith_scripting::install(world.world_mut(), runtime);
 	world.keep_resource::<Scripting>();
 	world.keep_resource::<PendingDestroy>();
+	world.keep_resource::<Steam>();
+
+	if let Some(steam) = Steam::new(480) {
+		world.world_mut().insert_resource(steam);
+	}
+	world.schedule_mut().add_systems(update_steam);
+
 	add_systems(world.schedule_mut());
 	let mut fixed = fixed_schedule();
 
 	let player = world.create_entity("Player");
-	let names = vec!["Counter".to_string(), "Greeter".to_string()];
-	world.add_component(player, Scripts { names }).unwrap();
+	// let names = vec!["Counter".to_string(), "Greeter".to_string()];
+	let list = vec![ScriptRef::new("rust", "Counter"), ScriptRef::new("rust", "Greeter")];
+	world.add_component(player, Scripts { list }).unwrap();
+	let list = vec![ScriptRef::new("ts", "Mover")];
+	world.add_component(player, Scripts { list }).unwrap();
 
 	let mover = world.create_entity("Mover");
 	world
 		.add_component(
 			mover,
 			Scripts {
-				names: vec!["Mover".to_string()],
+				list: vec![ScriptRef::new("ts", "Mover")],
 			},
 		)
 		.unwrap();
